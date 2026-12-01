@@ -29,6 +29,7 @@ include!("test/subscribe.rs");
 include!("test/upgrade.rs");
 include!("test/whitelist.rs");
 include!("test/multi_subscription.rs");
+include!("test/reentrancy.rs");
 use super::*;
 use soroban_sdk::{
     testutils::{Address as _, Events as _, Ledger},
