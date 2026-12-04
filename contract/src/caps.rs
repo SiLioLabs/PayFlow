@@ -79,39 +79,6 @@ pub const WHITELIST_PAGE_SIZE: u32 = 50;
 /// [`MAX_MERCHANT_SUB_COUNT_BATCH`]).
 pub const MAX_SUBSCRIPTIONS_BATCH: u32 = 50;
 
-/// Clamp a configured batch limit to the shared hard ceiling.
-///
-/// Returns `DEFAULT_BATCH_SIZE` when no override is configured, otherwise the
-/// configured value bounded by [`MAX_BATCH_SIZE_CEILING`].
-pub fn effective_batch_size(configured: Option<u32>) -> u32 {
-    match configured {
-        Some(size) => {
-            if size > MAX_BATCH_SIZE_CEILING {
-                MAX_BATCH_SIZE_CEILING
-            } else {
-                size
-            }
-        }
-        None => DEFAULT_BATCH_SIZE,
-    }
-}
-
-/// Clamp a configured whitelist batch limit to the shared hard ceiling.
-///
-/// Returns [`MAX_WHITELIST_BATCH_SIZE`] when no override is configured.
-pub fn effective_whitelist_batch_size(configured: Option<u32>) -> u32 {
-    match configured {
-        Some(size) => {
-            if size > MAX_BATCH_SIZE_CEILING {
-                MAX_BATCH_SIZE_CEILING
-            } else {
-                size
-            }
-        }
-        None => MAX_WHITELIST_BATCH_SIZE,
-    }
-}
-
 /// Clamp a requested page size to a page cap, falling back to the cap when the
 /// caller does not specify one.
 pub fn effective_page_size(requested: Option<u32>, cap: u32) -> u32 {

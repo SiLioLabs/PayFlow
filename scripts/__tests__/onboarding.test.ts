@@ -36,12 +36,12 @@ function createMockServer(options: {
       return new Account(publicKey, "1");
     },
     prepareTransaction: async (tx: any) => tx,
-    sendTransaction: async (tx: any) => {
+    sendTransaction: async (_tx: any) => {
       txSubmittedCount += 1;
       whitelisted = true; // simulate successful whitelist add
       return { hash: "mock-tx-hash" };
     },
-    getTransaction: async (hash: string) => ({ status: "SUCCESS" }),
+    getTransaction: async (_hash: string) => ({ status: "SUCCESS" }),
     wasTxSubmitted: () => txSubmittedCount > 0,
     txSubmittedCount: () => txSubmittedCount,
   } as any;

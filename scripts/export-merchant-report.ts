@@ -30,7 +30,6 @@ import {
   openMerchantDb,
   checkFreshness,
   computeMerchantReport,
-  type MerchantReportData,
   type FreshnessConfig,
 } from "./merchant-queries.js";
 

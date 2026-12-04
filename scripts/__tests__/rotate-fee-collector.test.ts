@@ -5,7 +5,7 @@ import { rotateFeeCollector, RotateContext } from "../rotate-fee-collector";
 // Define a test context to inject
 function createMockContext(): RotateContext {
   return {
-    readContractValue: async (config, server, method, args, decode) => {
+    readContractValue: async (_config, _server, method, _args, decode) => {
       const value =
         method === "get_fee_bounds"
           ? [100, 500]

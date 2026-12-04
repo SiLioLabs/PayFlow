@@ -35,17 +35,6 @@ function assert(condition: boolean, message: string): void {
   }
 }
 
-async function assertThrows(fn: () => Promise<unknown>, message: string): Promise<void> {
-  try {
-    await fn();
-    console.error(`  ✗  ${message} (expected throw but none occurred)`);
-    failed++;
-  } catch {
-    console.log(`  ✓  ${message}`);
-    passed++;
-  }
-}
-
 // ── fetchWithTimeout tests ────────────────────────────────────────────────────
 
 console.log("\n=== fetchWithTimeout ===");
@@ -80,12 +69,10 @@ await (async () => {
 // Test 2: Timer fires and aborts the request
 await (async () => {
   const originalFetch = globalThis.fetch;
-  let signalWasAborted = false;
 
-  globalThis.fetch = async (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+  globalThis.fetch = async (_input: string | URL | Request, _init?: RequestInit): Promise<Response> => {
     // Simulate a slow request — wait longer than the timeout
     await new Promise<void>((resolve) => setTimeout(resolve, 500));
-    signalWasAborted = init?.signal?.aborted ?? false;
     throw new Error("AbortError: simulated abort");
   };
 
@@ -124,7 +111,7 @@ await (async () => {
   const originalFetch = globalThis.fetch;
   const parent = new AbortController();
 
-  globalThis.fetch = async (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+  globalThis.fetch = async (_input: string | URL | Request, _init?: RequestInit): Promise<Response> => {
     // Parent aborts while "in flight"
     parent.abort();
     await new Promise<void>((resolve) => setTimeout(resolve, 200));
@@ -284,8 +271,6 @@ async function runTests() {
   setSleep(async () => {});
 
   const payload = { event_id: "123", type: "test" };
-  const bodyStr = JSON.stringify(payload);
-  const expectedSig = createHmac("sha256", secret).update(bodyStr).digest("hex");
 
   console.log("Testing successful delivery...");
   fetchCallCount = 0;

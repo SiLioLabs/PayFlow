@@ -119,7 +119,7 @@ const secretKeyRegex = /^S[A-Z2-7]{55}$/;
 export const ConfigSchema = z.object({
   /** Stellar Soroban contract ID (e.g. CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC) */
   CONTRACT_ID: z
-    .string({ required_error: "CONTRACT_ID is required" })
+    .string({ error: "CONTRACT_ID is required" })
     .min(1, "CONTRACT_ID must not be empty")
     .regex(
       contractIdRegex,
@@ -128,12 +128,12 @@ export const ConfigSchema = z.object({
 
   /** Soroban RPC endpoint (e.g. https://soroban-testnet.stellar.org) */
   RPC_URL: z
-    .string({ required_error: "RPC_URL is required" })
+    .string({ error: "RPC_URL is required" })
     .url("RPC_URL must be a valid URL with http:// or https:// protocol"),
 
   /** Stellar secret key for the keeper (starts with 'S', 56-char base32) */
   SECRET_KEY: z
-    .string({ required_error: "SECRET_KEY is required" })
+    .string({ error: "SECRET_KEY is required" })
     .min(1, "SECRET_KEY must not be empty")
     .regex(
       secretKeyRegex,
@@ -152,14 +152,14 @@ export const ConfigSchema = z.object({
    */
   BATCH_SIZE: z
     .coerce
-    .number({ invalid_type_error: "BATCH_SIZE must be a number" })
+    .number({ error: "BATCH_SIZE must be a number" })
     .int("BATCH_SIZE must be an integer")
     .min(1, "BATCH_SIZE must be at least 1")
     .max(200, "BATCH_SIZE must be at most 200"),
 
   /** Minimum interval in seconds between keeper charge cycles (≥ 60) */
   INTERVAL_SECONDS: z.coerce
-    .number({ invalid_type_error: "INTERVAL_SECONDS must be a number" })
+    .number({ error: "INTERVAL_SECONDS must be a number" })
     .int("INTERVAL_SECONDS must be an integer")
     .min(60, "INTERVAL_SECONDS must be at least 60 (1 minute)"),
 
@@ -191,27 +191,27 @@ export type KeeperConfig = z.infer<typeof ConfigSchema>;
 
 export const ManifestSchema = z.object({
   contractId: z
-    .string({ required_error: "contractId is required in manifest" })
+    .string({ error: "contractId is required in manifest" })
     .regex(contractIdRegex, "contractId must be a valid Stellar contract ID"),
 
   tokenAddress: z
-    .string({ required_error: "tokenAddress is required in manifest" })
+    .string({ error: "tokenAddress is required in manifest" })
     .min(1, "tokenAddress must not be empty"),
 
   adminAddress: z
-    .string({ required_error: "adminAddress is required in manifest" })
+    .string({ error: "adminAddress is required in manifest" })
     .min(1, "adminAddress must not be empty"),
 
   network: z
-    .string({ required_error: "network is required in manifest" })
+    .string({ error: "network is required in manifest" })
     .min(1, "network must not be empty"),
 
   rpcUrl: z
-    .string({ required_error: "rpcUrl is required in manifest" })
+    .string({ error: "rpcUrl is required in manifest" })
     .url("rpcUrl must be a valid URL"),
 
   networkPassphrase: z
-    .string({ required_error: "networkPassphrase is required in manifest" })
+    .string({ error: "networkPassphrase is required in manifest" })
     .min(1, "networkPassphrase must not be empty"),
 });
 

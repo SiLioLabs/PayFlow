@@ -1,3 +1,5 @@
+#![allow(deprecated)]
+
 use soroban_sdk::contracterror;
 
 /// Canonical contract error catalog: the numeric codes below are the wire

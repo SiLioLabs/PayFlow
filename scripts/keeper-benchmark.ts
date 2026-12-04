@@ -53,7 +53,6 @@ import {
   Address,
   xdr,
 } from "@stellar/stellar-sdk";
-import { Server } from "@stellar/stellar-sdk/rpc";
 import { logger, redactSecrets } from "./logger.js";
 import { MultiEndpointServer } from "./rpc-client.js";
 
@@ -201,7 +200,7 @@ function getBenchmarkSubscribers(
 }
 
 async function getBenchmarkSourceAccount(
-  server: MultiEndpointServer,
+  _server: MultiEndpointServer,
   secretKey: string,
 ): Promise<Keypair> {
   if (secretKey) {

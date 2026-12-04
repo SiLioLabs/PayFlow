@@ -16,7 +16,6 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -97,7 +96,6 @@ export interface FreshnessConfig {
 const DEFAULT_MAX_STALENESS_SECONDS = 3600;
 
 /** Default expected ledger close time (~5 seconds on Stellar). */
-const DEFAULT_LEDGER_CLOSE_TIME_SECONDS = 5;
 
 // ── Database Helpers ──────────────────────────────────────────────────────────
 
@@ -140,8 +138,6 @@ export function checkFreshness(
 ): FreshnessStatus {
   const maxStaleness =
     config?.maxStalenessSeconds ?? DEFAULT_MAX_STALENESS_SECONDS;
-  const ledgerCloseTime =
-    config?.ledgerCloseTimeSeconds ?? DEFAULT_LEDGER_CLOSE_TIME_SECONDS;
 
   const lastLedgerStr = getMeta(db, "last_ledger");
   if (lastLedgerStr === null) {

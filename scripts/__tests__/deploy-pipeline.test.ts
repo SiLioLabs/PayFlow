@@ -332,8 +332,6 @@ describe("runPipeline — fails fast on unhealthy RPC", () => {
     const summaryOut = tmpFile(".json");
 
     // Mock Server with unhealthy response
-    const { Server } = await import("@stellar/stellar-sdk/rpc");
-    const originalServer = Server;
 
     // Patch by running pipeline with a bad rpc URL that will fail
     // We simulate this by ensuring health check returns a failed gate

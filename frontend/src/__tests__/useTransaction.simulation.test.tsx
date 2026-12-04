@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mockEnqueue = vi.fn((..._args: unknown[]) => 1);
+const mockEnqueue = vi.fn((...args: unknown[]) => (args.length >= 0 ? 1 : 1));
 const mockEnqueueTransaction = vi.fn();
 
 vi.mock("../stellar", () => ({

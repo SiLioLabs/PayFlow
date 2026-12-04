@@ -34,7 +34,6 @@ import {
   scValToNative,
 } from "@stellar/stellar-sdk";
 import { MultiEndpointServer } from "./rpc-client.js";
-import { Server } from "@stellar/stellar-sdk/rpc";
 import { fileURLToPath } from "node:url";
 
 // ── Config ───────────────────────────────────────────────────────────────────

@@ -6,7 +6,7 @@
  */
 
 import { BATCH_SIZE } from "../config.js";
-import { createCoordinator, type ICoordinator } from "../lib/keeper-coordinator.js";
+import { createCoordinator } from "../lib/keeper-coordinator.js";
 import {
   updateCoordinationMetrics,
   recordLockAttempt,
@@ -37,7 +37,7 @@ updateCoordinationMetrics(coordMetadata);
 
 // ── In main cycle function ────────────────────────────────────────────────────
 
-async function runChargeCycle(): Promise<void> {
+export async function runChargeCycle(): Promise<void> {
   // 1. Try to acquire lock (if exclusive mode)
   const lockAcquired = await coordinator.acquireLock();
   

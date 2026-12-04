@@ -226,32 +226,6 @@ describe("decodeTopMerchantsResult", () => {
   });
 
   it("assigns rank starting at 1", () => {
-    // Simulate a Vec with two tuple-style entries
-    const addr1 = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN";
-    const addr2 = "GBCJYA7RYQPFCM5UXGWPQLBHWMYGZH7YST6YLZBNM3KCJDRLUBHKC7V";
-
-    const makeEntry = (address: string, count: number) => ({
-      switch: () => ({ name: "scvVec" }),
-      vec: () => [
-        {
-          // Address ScVal (mock)
-          switch: () => ({ name: "scvAddress" }),
-          address: () => ({
-            switch: () => ({ name: "scAccountId" }),
-            accountId: () => ({
-              ed25519: () => Buffer.from(address.slice(0, 32)),
-            }),
-          }),
-          // We'll rely on Address.fromScVal mock approach below
-        },
-        {
-          // u64 ScVal
-          switch: () => ({ name: "scvU64" }),
-          u64: () => BigInt(count),
-        },
-      ],
-    });
-
     // The function calls Address.fromScVal internally; for unit tests
     // we test the rank assignment logic by mocking vec() to return []
     // (the "no items decoded" path) and verifying structural contract.

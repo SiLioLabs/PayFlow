@@ -10,7 +10,7 @@
  *  - EnvSigner: signs a transaction
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Keypair } from "@stellar/stellar-sdk";
 
 // Mock @stellar/stellar-sdk/rpc before importing rpc-client
@@ -43,9 +43,8 @@ vi.mock("../metrics-server", () => ({
   adaptiveFeeHistogram: { observe: vi.fn() },
 }));
 
-import { calculateAdaptiveFee, simulateAndAssemble, signAndSend, EnvSigner } from "../rpc-client";
-import { assembleTransaction, Server } from "@stellar/stellar-sdk/rpc";
-import { rpcErrorCounter, feeBumpCounter } from "../metrics-server";
+import { calculateAdaptiveFee, EnvSigner } from "../rpc-client";
+import { assembleTransaction } from "@stellar/stellar-sdk/rpc";
 
 // ── calculateAdaptiveFee ──────────────────────────────────────────────────────
 
@@ -86,9 +85,6 @@ describe("simulateAndAssemble", () => {
   });
 
   it("returns assembled XDR and fee info on success", async () => {
-    // A minimal Transaction-like object
-    const mockTx = { toEnvelope: () => ({}) };
-
     // Server.simulateTransaction returns a success with minResourceFee
     const { Server: MockServer } = await import("@stellar/stellar-sdk/rpc");
     const instance = new (MockServer as any)();

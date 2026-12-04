@@ -1290,7 +1290,6 @@ async function runCycleOptimized(report: CycleReport, isDryRun: boolean): Promis
  * KEEPER_USE_LEGACY_PAGING=true for A/B comparison.
  */
 async function runCycleLegacy(report: CycleReport, isDryRun: boolean): Promise<void> {
-  const contract = new Contract(CONTRACT_ID);
   let totalSubscribers = 0;
   try {
     totalSubscribers = await getSubscriberCount();

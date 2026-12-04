@@ -1,4 +1,4 @@
-import { calculateChurnAnalysis, ChurnAnalysisReport } from "../churn-analysis.js";
+import { calculateChurnAnalysis } from "../churn-analysis.js";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,20 +16,6 @@ function assertEquals(actual: any, expected: any, message: string) {
   if (actual !== expected) {
     throw new Error(
       `Assertion Failed: ${message}\n  Expected: ${JSON.stringify(expected)}\n  Actual:   ${JSON.stringify(actual)}`,
-    );
-  } else {
-    console.log(`[PASS] ${message}`);
-  }
-}
-
-function deepEquals(actual: any, expected: any): boolean {
-  return JSON.stringify(actual) === JSON.stringify(expected);
-}
-
-function assertDeepEquals(actual: any, expected: any, message: string) {
-  if (!deepEquals(actual, expected)) {
-    throw new Error(
-      `Assertion Failed: ${message}\n  Expected: ${JSON.stringify(expected, null, 2)}\n  Actual:   ${JSON.stringify(actual, null, 2)}`,
     );
   } else {
     console.log(`[PASS] ${message}`);
@@ -570,6 +556,8 @@ function runAllTests() {
   console.log("==========================================");
 
   runAllFixtures();
+  testCohortAndResubscriptionLogic();
+  testMerchantChurnBreakdown();
   runAdditionalTests();
   runDatabaseAndRpcFallbackTests();
 

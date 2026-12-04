@@ -23,8 +23,6 @@ import {
   Networks,
   TransactionBuilder,
   BASE_FEE,
-  nativeToScVal,
-  Address,
   xdr,
 } from "@stellar/stellar-sdk";
 import { MultiEndpointServer } from "./rpc-client.js";
@@ -74,10 +72,6 @@ interface HeartbeatInfo {
   lastRunTimestamp: number | null;
   lastRunIso: string | null;
   isStaleOrMissing: boolean;
-}
-
-function addressVal(addr: string): xdr.ScVal {
-  return nativeToScVal(Address.fromString(addr), { type: "address" });
 }
 
 async function getKeeperHeartbeat(): Promise<HeartbeatInfo> {

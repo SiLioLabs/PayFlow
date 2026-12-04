@@ -188,14 +188,12 @@ export function computeWasmHash(wasmPath: string): string {
  * using the Soroban RPC `getLedgerEntries` endpoint.
  */
 export async function fetchOnChainWasmHash(
-  contractId: string,
+  _contractId: string,
   server: MultiEndpointServer
 ): Promise<string | null> {
   try {
     // Use getContractData or getLedgerEntries to read ContractCode
-    const entries = await (server as any).getLedgerEntries(
-      ...([] as any[])
-    );
+    void server;
     // Fallback: use server.getContractData if available (SDK v12+)
     // This is a best-effort query; the exact API varies by SDK version.
     // In production, use `soroban contract info --id <CONTRACT_ID>` output.

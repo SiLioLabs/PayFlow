@@ -692,6 +692,7 @@ enum ParityStateKind {
 
 #[derive(Clone, Copy, Debug)]
 struct ParitySubscription {
+    #[allow(dead_code)]
     kind: ParityStateKind,
     has_subscription: bool,
     amount: i128,

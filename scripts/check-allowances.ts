@@ -47,7 +47,6 @@ import { logger } from "./logger.js";
 import {
   withRetry,
   runConcurrent,
-  isTransientError,
   DefinitiveError,
   type AuditResult,
   type AllowanceCheckReport,

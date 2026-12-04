@@ -17,7 +17,6 @@ import {
   chargesTotalCounter,
   batchDurationHistogram,
   feeSpendGauge,
-  rpcErrorCounter,
   heartbeatCounter,
   dlqSizeGauge,
   startMetricsServer,
@@ -90,14 +89,13 @@ function fetchUrl(url: string): Promise<{ status: number; body: string; headers:
 }
 
 describe("metrics HTTP server", () => {
-  let server: ReturnType<typeof startMetricsServer>;
 
   afterEach(async () => {
     await stopMetricsServer();
   });
 
   it("serves /metrics with correct content-type", async () => {
-    server = startMetricsServer(19091);
+    startMetricsServer(19091);
     // Give the server a moment to start
     await new Promise((r) => setTimeout(r, 50));
 
@@ -110,7 +108,7 @@ describe("metrics HTTP server", () => {
   });
 
   it("serves /health with {status: ok}", async () => {
-    server = startMetricsServer(19092);
+    startMetricsServer(19092);
     await new Promise((r) => setTimeout(r, 50));
 
     const res = await fetchUrl("http://127.0.0.1:19092/health");
@@ -119,7 +117,7 @@ describe("metrics HTTP server", () => {
   });
 
   it("returns 404 for unknown paths", async () => {
-    server = startMetricsServer(19093);
+    startMetricsServer(19093);
     await new Promise((r) => setTimeout(r, 50));
 
     const res = await fetchUrl("http://127.0.0.1:19093/unknown");

@@ -58,14 +58,6 @@ pub fn get_subscriber_index_size(env: &Env) -> u64 {
         .unwrap_or(0u64)
 }
 
-/// Returns the number of active subscribers for a given merchant.
-///
-/// Thin delegation to the canonical reader in `merchant_stats` so every
-/// reader of `DataKey::MerchantSubCount` goes through one module.
-pub fn get_merchant_sub_count(env: &Env, merchant: &Address) -> u64 {
-    crate::merchant_stats::get_merchant_subscriber_count(env, merchant)
-}
-
 /// Appends `user` to the next available slot in the subscriber index and increments the size.
 pub fn append_subscriber_index(env: &Env, user: &Address) {
     let slot = get_subscriber_index_size(env);

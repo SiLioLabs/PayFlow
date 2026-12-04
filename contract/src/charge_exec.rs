@@ -119,18 +119,6 @@ impl DryRunSkipOutcome {
             DryRunSkipOutcome::ProceedToAllowance => ChargeSimResult::WouldSucceed,
         }
     }
-
-    pub(crate) fn into_batch_result(self) -> ChargeResult {
-        match self {
-            DryRunSkipOutcome::NoSubscription => ChargeResult::NoSubscription,
-            DryRunSkipOutcome::ContractPaused => ChargeResult::Inactive,
-            DryRunSkipOutcome::SubscriptionPaused => ChargeResult::Paused,
-            DryRunSkipOutcome::Inactive => ChargeResult::Inactive,
-            DryRunSkipOutcome::NotDue => ChargeResult::Skipped,
-            DryRunSkipOutcome::GracePeriodElapsed => ChargeResult::GracePeriodElapsed,
-            DryRunSkipOutcome::ProceedToAllowance => ChargeResult::Charged,
-        }
-    }
 }
 
 /// Resolves the `ProceedToAllowance` outcome of `dry_run_skip_precheck` into

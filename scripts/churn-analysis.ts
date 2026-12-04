@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { fetchEventsFromRpc, ParsedRpcEvent } from "./rpc-client.js";
+import { fetchEventsFromRpc } from "./rpc-client.js";
 
 // ── Interface Definitions ───────────────────────────────────────────────────
 
@@ -392,7 +392,7 @@ export function calculateChurnAnalysis(
     }
   } else {
     // A user is active if their latest event <= referenceTime is "subscribed"
-    for (const [user, history] of userEvents.entries()) {
+    for (const [, history] of userEvents.entries()) {
       const eventsBeforeRef = history
         .filter((h) => h.timestamp <= referenceTime)
         .sort((a, b) => a.timestamp - b.timestamp);

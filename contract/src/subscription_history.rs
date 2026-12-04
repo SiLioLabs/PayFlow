@@ -50,13 +50,6 @@ pub fn record_charge(env: &Env, user: &Address, timestamp: u64) {
     );
 }
 
-/// Removes the ChargeHistory entry for a subscriber entirely.
-pub fn prune_charge_history(env: &Env, user: &Address) {
-    env.storage()
-        .persistent()
-        .remove(&DataKey::ChargeHistory(user.clone()));
-}
-
 /// ChargeHistory TTL helper.
 ///
 /// - Test/testutils: real persistent TTL, or `0` if the key is absent.
