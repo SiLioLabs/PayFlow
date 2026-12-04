@@ -47,10 +47,10 @@ afterEach(() => {
 
 function contractEvent(contract: Buffer, name: string, amount: bigint): xdr.ContractEvent {
   return new xdr.ContractEvent({
-    ext: new xdr.ExtensionPoint(0),
+    ext: new (xdr.ExtensionPoint as any)(0),
     contractId: contract,
     type: xdr.ContractEventType.contract(),
-    body: new xdr.ContractEventBody(
+    body: new (xdr.ContractEventBody as any)(
       0,
       new xdr.ContractEventV0({
         topics: [
@@ -65,19 +65,19 @@ function contractEvent(contract: Buffer, name: string, amount: bigint): xdr.Cont
 
 function metaXdr(events: xdr.ContractEvent[]): string {
   const sorobanMeta = new xdr.SorobanTransactionMeta({
-    ext: new xdr.SorobanTransactionMetaExt(0),
+    ext: new (xdr.SorobanTransactionMetaExt as any)(0),
     events,
     returnValue: xdr.ScVal.scvVoid(),
     diagnosticEvents: [],
   });
   const v3 = new xdr.TransactionMetaV3({
-    ext: new xdr.ExtensionPoint(0),
+    ext: new (xdr.ExtensionPoint as any)(0),
     txChangesBefore: [],
     operations: [],
     txChangesAfter: [],
     sorobanMeta,
   });
-  return new xdr.TransactionMeta(3, v3).toXDR("base64");
+  return new (xdr.TransactionMeta as any)(3, v3).toXDR("base64");
 }
 
 function tx(ledger: number, order: number, events: xdr.ContractEvent[], successful = true): HorizonTransaction {

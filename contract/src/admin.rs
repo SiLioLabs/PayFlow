@@ -13,7 +13,7 @@ pub fn require_admin(env: &Env) {
 pub fn require_operator_or_admin(env: &Env, actor: &Address) {
     let operator: Option<Address> = env.storage().instance().get(&DataKey::Operator);
     if operator.as_ref() != Some(actor) && &get_admin(env) != actor {
-        env.panic_with_error(ContractError::Unauthorized);
+        env.panic_with_error(crate::errors::ContractErrorExt::Unauthorized);
     }
     actor.require_auth();
 }

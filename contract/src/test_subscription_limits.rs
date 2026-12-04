@@ -6,7 +6,6 @@
 #![cfg(test)]
 
 use super::*;
-use crate::errors::ContractErrorExt;
 use soroban_sdk::{
     testutils::{Address as _, Ledger},
     token::{Client as TokenClient, StellarAssetClient},
@@ -28,7 +27,7 @@ fn limits_setup() -> (Env, Address, Address, Address) {
         .register_stellar_asset_contract_v2(token_admin)
         .address();
 
-    let contract_id = env.register_contract(None, FlowPay);
+    let contract_id = env.register(FlowPay, ());
     let admin = Address::generate(&env);
     let merchant = Address::generate(&env);
 
@@ -282,7 +281,7 @@ fn test_invalid_end_conditions_rejected() {
     let client = FlowPayClient::new(&env, &contract_id);
     let user = funded_subscriber(&env, &contract_id, &token_addr);
     let invalid = Err(Ok(contract_err(
-        ContractErrorExt::InvalidEndCondition as u32,
+        crate::errors::ContractErrorExt::InvalidEndCondition as u32,
     )));
 
     assert_eq!(
@@ -370,7 +369,7 @@ fn test_pause_until_rejects_expiry_beyond_cap() {
     assert_eq!(
         client.try_pause_until(&user, &(START + cap + 1)),
         Err(Ok(contract_err(
-            ContractErrorExt::PauseExceedsMaxDuration as u32
+            crate::errors::ContractErrorExt::PauseExceedsMaxDuration as u32
         )))
     );
     assert!(!client.get_subscription(&user).unwrap().paused);

@@ -3,15 +3,12 @@
  * check-allowances.ts — Audit subscriber token allowances against FlowPay
  * subscription amounts.
  *
- * Accepts a list of G-addresses (from args or --file) and checks whether each subscriber's
- * allowance for their subscription token covers the next charge amount.
- *
- * Rate-limit and retry defaults are imported from allowance-utils.ts.
- * Previously they were re-declared inline here — see issue #1301.
  * Accepts a list of G-addresses (from args or --file) and checks whether each
  * subscriber's allowance for their subscription token covers the next charge
  * amount.  Checks run concurrently under a configurable cap; transient RPC
  * errors are retried with exponential backoff.
+ *
+ * Rate-limit and retry defaults are imported from allowance-utils.ts (issue #1301).
  *
  * Usage:
  *   tsx check-allowances.ts [options] [addresses...]
@@ -44,24 +41,12 @@ import {
   xdr,
   Account,
 } from "@stellar/stellar-sdk";
-import {
-  DEFAULT_REQUESTS_PER_SECOND,
-  DEFAULT_BURST,
-  DEFAULT_WINDOW_MS,
-} from "./allowance-utils.js";
 import { STROOPS_PER_XLM } from "./lib/contract-limits.js";
-
-// ── Configuration ────────────────────────────────────────────────────────────────
-
-const RPC_URL = process.env.RPC_URL || "https://soroban-testnet.stellar.org";
-const CONTRACT_ID = process.env.CONTRACT_ID || "";
-const NETWORK_PASSPHRASE = (process.env.NETWORK_PASSPHRASE ?? Networks.TESTNET) as string;
 import { MultiEndpointServer } from "./rpc-client.js";
 import { logger } from "./logger.js";
 import {
   withRetry,
   runConcurrent,
-  isTransientError,
   DefinitiveError,
   type AuditResult,
   type AllowanceCheckReport,
@@ -79,12 +64,6 @@ const RETRY_BASE_MS = Math.max(
   0,
   parseInt(process.env.RETRY_BASE_MS ?? "300", 10),
 );
-
-// Rate-limit settings — imported from allowance-utils.ts (issue #1301).
-// Previously re-declared inline; now sourced from the single canonical definition.
-const REQUESTS_PER_SECOND = DEFAULT_REQUESTS_PER_SECOND;
-const BURST = DEFAULT_BURST;
-const WINDOW_MS = DEFAULT_WINDOW_MS;
 
 if (!CONTRACT_ID) {
   logger.error(
@@ -110,8 +89,6 @@ const FlowPayAddress = Address.fromString(CONTRACT_ID);
 function stroopsToXlm(stroops: string | bigint): string {
   const value = typeof stroops === "bigint" ? Number(stroops) : Number(stroops);
   return (value / STROOPS_PER_XLM).toFixed(7);
-function stroopsToXlm(stroops: string): string {
-  return (Number(stroops) / 10_000_000).toFixed(7);
 }
 
 function addressVal(addr: string): xdr.ScVal {

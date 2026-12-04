@@ -2270,6 +2270,3 @@ export async function buildCancelPendingUpgradeTx(adminPublicKey: string): Promi
 export async function buildCommitUpgradeTx(adminPublicKey: string): Promise<string> {
   return buildTx(adminPublicKey, "commit_upgrade", []);
 }
-export * from "./services/rpc";
-export * from "./services/builders";
-export * from "./services/reads";

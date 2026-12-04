@@ -1,7 +1,6 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { Keypair, Networks } from "@stellar/stellar-sdk";
+import { join } from "node:path";
+import { Keypair } from "@stellar/stellar-sdk";
 import { MultiEndpointServer } from "./rpc-client.js";
 import { logger } from "./logger";
 import { projectPath, readJsonFile } from "./soroban-admin.js";
@@ -9,11 +8,6 @@ import { ManifestSchema } from "./config.js";
 
 // ── Configuration ────────────────────────────────────────────────────────────
 
-const RPC_URL = process.env.RPC_URL || "https://soroban-testnet.stellar.org";
-const FRIENDBOT_URL =
-  process.env.FRIENDBOT_URL || "https://friendbot.stellar.org";
-
-const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
 // ── Configuration ────────────────────────────────────────────────────────────
 
@@ -24,12 +18,6 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
 // ── Deterministic identity derivation ────────────────────────────────────────
 
-interface Identity {
-  role: "user" | "merchant";
-  index: number;
-}
-const NETWORK_PASSPHRASE = process.env.NETWORK_PASSPHRASE || process.env.VITE_NETWORK_PASSPHRASE || Networks.TESTNET;
-const DEFAULT_TOKEN = process.env.VITE_DEFAULT_TOKEN || "CB64D3BV7P25CBZ76AEGY2FJD2N2Z35TXTLA2HO7DS4SYYBZWAZZTACC"; // Native XLM SAC on Testnet
 
 // IMPORTANT: Account secrets are generated locally and stored in data/testnet-accounts.json
 // This file is .gitignored and must NEVER be committed to version control.
@@ -125,7 +113,7 @@ async function main(): Promise<void> {
   }
   const deploymentManifestResult = ManifestSchema.safeParse(rawDeploymentManifest);
   if (!deploymentManifestResult.success) {
-    throw new Error(`Deployment manifest is invalid: ${deploymentManifestResult.error.errors[0].message}`);
+    throw new Error(`Deployment manifest is invalid: ${deploymentManifestResult.error.issues[0].message}`);
   }
   const deploymentManifest = deploymentManifestResult.data;
 

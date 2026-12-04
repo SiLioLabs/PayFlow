@@ -106,7 +106,7 @@ function saveToSession(notifications: Notification[]): void {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-function createLocalToastState() {
+function useLocalToastState() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>(loadFromSession);
 
@@ -319,7 +319,9 @@ export function useToast() {
     // Fall back to local state if not within a ToastProvider
     // This maintains backward compatibility with tests that mock useToast directly
     return {
-      ...createLocalToastState(),
+      // Provider presence is stable for a component's lifetime, so hook order is too.
+      // eslint-disable-next-line react-hooks/rules-of-hooks
+      ...useLocalToastState(),
       notificationPreferences: { success: true, error: true, info: true },
       setNotificationPreference: () => true,
     };

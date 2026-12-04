@@ -43,9 +43,9 @@ npm run docs:test-limits
 npm run docs:test-tables
 ```
 
-## In CI
+## Running the guards
 
-The `.github/workflows/docs.yml` workflow runs all five guards on:
+There is no CI workflow for these guards; run `npm run docs:check-all` locally whenever you change:
 
 - Push to `master` with `*.md` or `docs/**` changes
 - Pull requests to `master` with `*.md` or `docs/**` changes
@@ -206,9 +206,8 @@ After pushing a branch or opening a PR:
 These guards can be extended with new checks:
 
 1. Add a new script in `scripts/` following the existing patterns
-2. Add it to `.github/workflows/docs.yml` in the matrix
-3. Add an npm script entry in `package.json`
-4. Document it in this file
+2. Add an npm script entry in `package.json`
+3. Document it in this file
 
 Example new guard idea: checking that code examples in docs are syntactically valid.
 
@@ -216,14 +215,12 @@ Example new guard idea: checking that code examples in docs are syntactically va
 
 If a guard is producing false positives and needs fixes:
 
-1. **Temporary disable:** Comment out the job in `.github/workflows/docs.yml`
-2. **Fix the guard:** Update the script logic
-3. **Re-enable:** Uncomment and test locally first with `npm run docs:check-all`
+1. **Fix the guard:** Update the script logic
+2. **Verify:** Run `npm run docs:check-all` locally
 
 Do not merge PRs that disable guards permanently without discussion.
 
 ## References
 
 - Guard scripts: `scripts/check-*.mjs`, `scripts/test-*.mjs`
-- CI workflow: `.github/workflows/docs.yml`
 - Local npm scripts: `package.json` (search for `docs:`)

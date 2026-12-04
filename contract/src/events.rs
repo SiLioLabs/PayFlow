@@ -877,11 +877,7 @@ pub fn publish_subscription_completed(env: &Env, user: &Address, total_charges: 
 /// Publishes `max_pause_seconds_set(old, new)` when the admin updates the
 /// maximum pause duration cap (issue #1401).
 pub fn publish_max_pause_seconds_set(env: &Env, old: u64, new: u64) {
-    publish_versioned(
-        env,
-        (Symbol::new(env, "max_pause_set"),),
-        (old, new),
-    );
+    publish_versioned(env, (Symbol::new(env, "max_pause_set"),), (old, new));
 }
 
 /// Publishes `migration_progress(migrated_accounts)` after a `migrate` batch

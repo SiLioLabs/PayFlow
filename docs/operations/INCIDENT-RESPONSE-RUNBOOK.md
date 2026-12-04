@@ -1,6 +1,6 @@
 # Incident Response Runbook
 
-Use this runbook for suspected exploits, accounting discrepancies, unexpected contract state, or compromised operational credentials. It complements the [keeper runbook](keeper_runbook.md) and [two-step admin playbooks](two_step_admin_playbooks.md).
+Use this runbook for suspected exploits, accounting discrepancies, unexpected contract state, or compromised operational credentials. It complements the [keeper runbook](KEEPER-RUNBOOK.md) and [two-step admin playbooks](TWO-STEP-ADMIN-PLAYBOOKS.md).
 
 ## Severity and roles
 
@@ -92,7 +92,7 @@ soroban contract invoke \
 
 ### Upgrade to a corrective release
 
-A corrective upgrade is a separate, verified maintenance action. Build the exact tagged source, record the SHA-256, and perform the two-step ceremony in [two_step_admin_playbooks.md](two_step_admin_playbooks.md).
+A corrective upgrade is a separate, verified maintenance action. Build the exact tagged source, record the SHA-256, and perform the two-step ceremony in [two_step_admin_playbooks.md](TWO-STEP-ADMIN-PLAYBOOKS.md).
 
 ```bash
 sha256sum contract/target/wasm32-unknown-unknown/release/payflow.wasm

@@ -100,7 +100,7 @@ describe("config normalization", () => {
 
     it("should not emit warnings when only canonical names are used", () => {
       const env = { SECRET_KEY: "S222", NETWORK_PASSPHRASE: "Correct" };
-      const normalized = normalizeEnv(env);
+      normalizeEnv(env);
       const warnings = getDeprecationWarnings();
       expect(warnings.length).toBe(0);
     });

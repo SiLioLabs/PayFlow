@@ -82,7 +82,7 @@ The contract admin is a highly trusted role. An admin-compromised deployment may
 | `propose_upgrade`, `cancel_pending_upgrade`, `commit_upgrade` | Queues, removes, or installs replacement contract WASM. | Proposal is pending for roughly 24 hours (17,280 ledgers); commit performs the upgrade. |
 | `migrate` | Applies storage schema migrations for supplied subscriptions. | Direct, after deployment of compatible WASM; callers supply the affected user set. |
 
-See [Security specification and threat matrix](security/threat_matrix.md) for role boundaries and mitigations. The table above is an operator summary; the contract source and [Auth Model](#auth-model) remain authoritative.
+See [Security specification and threat matrix](security/THREAT-MATRIX.md) for role boundaries and mitigations. The table above is an operator summary; the contract source and [Auth Model](#auth-model) remain authoritative.
 
 ---
 

@@ -52,343 +52,14 @@ mod views;
 mod whitelist;
 
 use crate::errors::ContractError;
-use soroban_sdk::{
-    contract, contractimpl, token, Address, BytesN, Env, String, Symbol, Vec,
-};
+use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, String, Symbol, Vec};
 
 pub use batch::CancelResult;
 pub use batch::ChargeResult;
 pub use charge_exec::ChargeSimResult;
 pub use charge_exec::PayPerUseSimResult;
 
-// ─────────────────────────────────────────────────────────────
-// Storage keys
-// ─────────────────────────────────────────────────────────────
-
-#[contracttype]
-#[derive(Clone)]
-pub enum DataKey {
-    Subscription(Address),
-    LastInstanceBumpLedger,
-    MigratedToV4(Address),
-    MigratedToV4Count,
-    SubscriptionById(Address, u64),
-    NextSubscriptionId(Address),
-    SettledRevenueByToken(Address, Address),
-    Token,
-    // Admin
-    Admin,
-    // Grace period
-    GracePeriod,
-    // Merchant whitelist
-    MerchantWhitelist(Address),
-    WhitelistEnabled,
-    WhitelistIndex(u32),
-    WhitelistIndexSize,
-    // Reverse lookup of a merchant's whitelist slot, used for O(1) removal
-    WhitelistIndexSlot(Address),
-    // Merchant freeze: blocks new subscriptions, independent of whitelist status
-    MerchantFrozen(Address),
-    MerchantFreezeReason(Address),
-    // Protocol fee
-    FeeCollector,
-    FeeBps,
-    // Feature: subscription count
-    ActiveCount,
-    // Feature: merchant revenue stats
-    MerchantRevenue(Address),
-    // Per-day merchant revenue buckets (keyed by Unix day)
-    MerchantRevenueDay(Address, u64),
-    // Index of which days have revenue buckets for a merchant
-    MerchantRevenueDayIndex(Address),
-    // Feature: daily spending limits (temporary storage)
-    DailyLimit(Address),
-    DailySpent(Address),
-    DayStart(Address),
-    // Feature: referral tracking
-    Referral(Address),
-    // Feature: state migration
-    SchemaVersion,
-    // Feature: subscription metadata labels
-    SubscriptionMeta(Address),
-    // Feature: charge history
-    ChargeHistory(Address),
-    // Feature: global volume cap
-    GlobalVolumeWindow,
-    // Feature: batch size limit override
-    MaxBatchSize,
-    // Feature: contract pause
-    ContractPaused,
-    // Feature: minimum subscription interval floor
-    MinInterval,
-    // Feature: consolidated merchant revenue history (Vec<i128>)
-    MerchantRevenueHistory(Address),
-    // Feature: subscriber index (append-only log)
-    SubscriberIndex(u64),
-    SubscriberIndexSize,
-    // Reverse lookup of a subscriber's slot, used to prune on cancel
-    SubscriberIndexSlot(Address),
-    // Tombstone marking a pruned (cancelled) subscriber index slot
-    SubscriberIndexRemoved(u64),
-    // Feature: per-merchant subscriber count
-    MerchantSubCount(Address),
-    // Feature: merchant index for governance/ranking
-    MerchantIndex(u32),
-    MerchantIndexSize,
-    MerchantKnown(Address),
-    // Pending admin for two-step transfer
-    PendingAdmin,
-    // Two-step auth for protocol fee
-    PendingFee,
-    // Per-merchant custom fee recipient (merchant -> destination)
-    MerchantFeeRecipient(Address),
-    // Two-step auth for grace period
-    PendingGracePeriod,
-    // Two-step auth for upgrade
-    PendingUpgrade,
-    // Feature: pause expiry (bounded pause with auto-resume)
-    PauseExpiry(Address),
-    // Feature: cumulative protocol fees collected across all merchants
-    TotalProtocolFees,
-    // Feature: configurable global hourly volume cap override
-    GlobalVolumeCapOverride,
-    // Feature: configurable min/max fee bps bounds
-    MinFeeBps,
-    MaxFeeBps,
-    // Feature: configurable whitelist batch size limit override
-    MaxWhitelistBatchSize,
-    // Feature: counter for merchants with pending (unwithdrawn) revenue > 0
-    PendingMerchantRevCount,
-    // Feature: per-user billing extras (last charge snapshot + last skip)
-    BillingState(Address),
-    // Feature: keeper tip, in bps of the protocol fee paid to a `charge_with_tip` caller
-    KeeperTipBps,
-    // Feature: paged schema migration. Per-account marker set once `migrate` has
-    // processed that account, so re-sending a batch never migrates it twice.
-    MigratedAccount(Address),
-    // Feature: number of accounts processed by `migrate` in the current upgrade
-    MigratedAccountCount,
-    // Feature: one-trial-per-user-per-merchant tracking (persistent, set at
-    // trial grant time so cancel + re-subscribe cannot reset eligibility)
-    TrialUsed(Address, Address),
-    // Feature: pay_per_use idempotency nonces (temporary storage, bounded TTL)
-    PayPerUseNonce(Address, u64),
-    // Feature: per-merchant maximum pay_per_use amount
-    MerchantMaxPerUse(Address),
-    // New keys are appended to preserve the established DataKey discriminants.
-    Operator,
-    MerchantFeeBps(Address),
-    ReferralReward(Address, Address),
-    ReferralRewardChargeCount(Address),
-    ReferralRewardBps,
-    ReferralRewardMaxCharges,
-}
-
-// ─────────────────────────────────────────────────────────────
-// Constants
-// ─────────────────────────────────────────────────────────────
-
-pub const SUBSCRIPTION_TTL_LEDGERS: u32 = 6307200; // ~1 year (assuming 5s blocks)
-
-/// TTL for merchant state keys (revenue, per-day buckets, revenue history,
-/// subscriber counts, whitelist entries, freeze markers, merchant index):
-/// ~90 days at 5 s/ledgers.
-///
-/// Deliberately shorter than [`SUBSCRIPTION_TTL_LEDGERS`] (~1 year): the
-/// subscription that produced the revenue outlives the merchant's analytics
-/// keys. The 90-day vs 1-year mismatch is intended — merchant state is a
-/// derived, recomputable cache tied to the merchant's lifetime, while the
-/// subscription is the source of truth and must persist for the full billing
-/// cycle. If this value is ever retuned, every writer below must change with
-/// it; it is not a separate runtime knob. See docs/architecture/STORAGE-AND-TTL.md.
-pub const MERCHANT_STATE_TTL_LEDGERS: u32 = 1_555_200; // ~90 days (assuming 5s blocks)
-
-pub use caps::{
-    MAX_BATCH_PAUSE_SUBSCRIPTIONS, MAX_BATCH_SIZE_CEILING, MAX_MERCHANT_SUB_COUNT_BATCH,
-    MAX_SUBSCRIPTIONS_BATCH, MAX_WHITELIST_BATCH_SIZE, REVENUE_DAY_PAGE_SIZE, SUBSCRIBER_PAGE_SIZE,
-    TOP_MERCHANTS_PAGE_SIZE,
-};
-
-/// The default cap for the admin batch charge/extend entrypoints, sourced from
-/// [`caps::DEFAULT_BATCH_SIZE`] so there is exactly one place to change it.
-pub use caps::DEFAULT_BATCH_SIZE as MAX_BATCH_SIZE;
-pub const GLOBAL_MAX_VOLUME_PER_HOUR: i128 = 50_000_000_000_000; // 50 trillion stroops
-pub const HOUR_IN_SECONDS: u64 = 3600;
-pub const MAX_AMOUNT: i128 = 100_000_000_000;
-pub const MAX_SUBSCRIPTION_AMOUNT: i128 = 100_000_000_000_000;
-/// Maximum permitted subscription billing interval in seconds (400 years).
-///
-/// Rationale: `last_charged + interval` and `last_charged + interval + grace_period`
-/// are `u64` additions. An interval near `u64::MAX` wraps those expressions,
-/// causing every charge call for that subscription to abort. Inside `batch_charge`
-/// that abort was historically transaction-wide (a self-inflicted DoS). Even after
-/// per-user abort isolation the keeper cannot collect from such a subscription,
-/// making it an operational hazard.
-///
-/// 400 years (≈ 12 623 040 000 s) is far beyond any real billing cycle and keeps
-/// all timestamp arithmetic safely within the representable `u64` range for any
-/// foreseeable ledger timestamp. Mirrors the `MAX_SUBSCRIPTION_AMOUNT` precedent.
-pub const MAX_SUBSCRIPTION_INTERVAL: u64 = 12_623_040_000; // 400 years in seconds
-
-// ─────────────────────────────────────────────────────────────
-// Data types
-// ─────────────────────────────────────────────────────────────
-
-#[contracttype]
-#[derive(Clone, Debug, PartialEq)]
-pub struct Subscription {
-    pub merchant: Address,
-    pub amount: i128,
-    pub interval: u64,
-    pub last_charged: u64,
-    pub active: bool,
-    pub paused: bool,              // true if paused, false otherwise
-    pub token: Address,            // SAC token used for this subscription
-    pub referrer: Option<Address>, // optional referral address
-    pub label: Symbol,             // user-assigned label for this subscription
-    pub trial_duration: u64,       // optional trial duration in seconds
-    pub created_at: u64,           // timestamp of subscription creation
-}
-
-/// Snapshot of the most recent scheduled charge, used by
-/// `refund_last_charge` to reverse the merchant's revenue and the protocol's
-/// fee accounting by exactly the amounts booked at charge time.
-#[contracttype]
-#[derive(Clone, Debug, PartialEq)]
-pub struct LastChargeRecord {
-    /// Merchant that received the charge's net leg.
-    pub merchant: Address,
-    /// SAC token used for that charge (guards a resubscribe under a new token).
-    pub token: Address,
-    /// Gross amount moved from the subscriber.
-    pub amount: i128,
-    /// Protocol fee booked for that charge (0 when no fee was configured).
-    pub fee: i128,
-    /// Amount added to the merchant's revenue for that charge.
-    pub net: i128,
-    /// Ledger timestamp at which the charge executed.
-    pub charged_at: u64,
-}
-
-/// One per-subscriber storage key in the rent footprint returned by
-/// `get_storage_footprint`.
-#[contracttype]
-#[derive(Clone, Debug, PartialEq)]
-pub struct StorageEntryFootprint {
-    /// Short name of the per-user key (e.g. `subscription`, `referral`).
-    pub key: Symbol,
-    /// Whether the entry currently exists in storage.
-    pub present: bool,
-    /// Remaining TTL in ledgers. Real value under `cfg(test)` / the
-    /// `testutils` feature; always `0` in production because Soroban does not
-    /// expose `get_ttl()` on-chain. `0` must not be read as "expired".
-    pub ttl_ledgers: u32,
-}
-
-/// Per-subscriber auxiliary billing state, stored under a single key so the
-/// `DataKey` enum stays within Soroban's 50-variant XDR limit.
-#[contracttype]
-#[derive(Clone, Debug, PartialEq)]
-pub struct BillingState {
-    /// Most recent scheduled charge, flattened. `last_charge_merchant` is
-    /// `Some` exactly when a charge snapshot exists; the other fields are then
-    /// meaningful. Flattening avoids `Option<LastChargeRecord>`, which the
-    /// contracttype macro cannot encode as a nested struct option.
-    pub last_charge_merchant: Option<Address>,
-    pub last_charge_token: Option<Address>,
-    pub last_charge_amount: i128,
-    pub last_charge_fee: i128,
-    pub last_charge_net: i128,
-    pub last_charge_at: u64,
-    /// Timestamp of the last `skip_next_charge` call (cooldown guard).
-    pub last_skip_at: Option<u64>,
-}
-
-/// Rent-estimation helper result: every per-subscriber key the contract can
-/// create, with presence flags and (in test builds) TTLs.
-#[contracttype]
-#[derive(Clone, Debug, PartialEq)]
-pub struct StorageFootprint {
-    pub entries: Vec<StorageEntryFootprint>,
-}
-
-#[contracttype]
-#[derive(Clone, Debug, PartialEq)]
-pub struct SubscriptionHealth {
-    pub active: bool,
-    pub charge_due: bool,
-    pub within_grace: bool,
-    pub has_sufficient_allowance: bool,
-    pub is_paused: bool,
-    pub trial_active: bool,
-    pub daily_limit_set: bool,
-}
-
-#[contracttype]
-#[derive(Clone, Debug, PartialEq)]
-pub struct DailyLimitStatus {
-    pub limit: Option<i128>,
-    pub spent: i128,
-    pub day_start: Option<u64>,
-    pub remaining: Option<i128>,
-}
-
-#[contracttype]
-#[derive(Clone, Debug, PartialEq)]
-pub struct HealthReport {
-    pub is_healthy: bool,
-    pub contract_paused: bool,
-    pub token_configured: bool,
-    pub admin_configured: bool,
-    /// Ledgers since the last committed instance TTL maintenance request.
-    /// None until a request is recorded. The host can satisfy a request without extending TTL.
-    pub instance_bump_age_ledgers: Option<u32>,
-    pub active_subscription_count: u64,
-    pub schema_version: u32,
-    pub fee_collector_set: bool,
-    pub global_volume_utilization_pct: u32,
-    /// Number of merchants with unwithdrawn revenue > 0.
-    pub pending_merchant_rev_count: u32,
-}
-
-#[contracttype]
-#[derive(Clone, Debug, PartialEq)]
-pub struct GlobalVolumeWindow {
-    pub current_window_start: u64,
-    pub accumulated_volume: i128,
-}
-
-#[contracttype]
-#[derive(Clone, Debug, PartialEq)]
-pub struct ProtocolStats {
-    pub active_count: u64,
-    pub fee_bps: u32,
-    pub fee_collector: Option<Address>,
-    pub grace_period: u64,
-    pub whitelist_enabled: bool,
-    pub schema_version: u32,
-    pub contract_paused: bool,
-}
-
-#[contracttype]
-#[derive(Clone, Debug, PartialEq)]
-pub struct ContractConfig {
-    pub fee_bps: u32,
-    pub fee_collector: Option<Address>,
-    pub grace_period: u64,
-    pub min_interval: u64,
-    pub max_batch_size: u32,
-    pub global_volume_cap: i128,
-    pub whitelist_enabled: bool,
-    pub paused: bool,
-    pub schema_version: u32,
-    /// Release version of this WASM (`contract/Cargo.toml` `version`), same as `get_version`.
-    pub version: String,
-}
-
-/// Semver of the build, embedded at compile time from `contract/Cargo.toml`
-/// so a deployed WASM can be tied to a release.
-pub const CONTRACT_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub use types::*;
 
 // ─────────────────────────────────────────────────────────────
 // Contract
@@ -504,22 +175,7 @@ impl FlowPay {
     }
 
     pub fn get_contract_config(env: Env) -> ContractConfig {
-        ContractConfig {
-            fee_bps: fee::get_fee_bps(&env),
-            fee_collector: fee::get_fee_collector(&env),
-            grace_period: grace::get_grace_period(&env),
-            min_interval: min_interval::get_min_interval(&env),
-            max_batch_size: batch::get_max_batch_size(&env),
-            global_volume_cap: effective_global_volume_cap(&env),
-            whitelist_enabled: whitelist::is_whitelist_enabled(&env),
-            paused: is_contract_paused(&env),
-            schema_version: env
-                .storage()
-                .instance()
-                .get(&DataKey::SchemaVersion)
-                .unwrap_or(1),
-            version: String::from_str(&env, CONTRACT_VERSION),
-        }
+        views::get_contract_config(&env)
     }
 
     pub fn get_batch_charge_estimate(env: Env, users: Vec<Address>) -> Vec<ChargeResult> {
@@ -1327,6 +983,10 @@ impl FlowPay {
             env.panic_with_error(ContractError::InvalidPauseExpiry);
         }
 
+        // Issue #1401: enforce the admin-configured max pause duration.
+        // When max_pause_seconds == 0 (default), no limit applies.
+        enforce_max_pause(&env, now, expiry);
+
         let key = storage::subscription_key(&env, &user);
 
         let mut sub: Subscription = env
@@ -1622,7 +1282,7 @@ impl FlowPay {
     /// Matches the exact validation logic in `charge` and `validation::has_sufficient_allowance`:
     /// allowance must cover the gross subscription amount per cycle.
     pub fn get_required_allowance(env: Env, user: Address, cycles: u32) -> i128 {
-        let sub: Option<Subscription> = env.storage().persistent().get(&DataKey::Subscription(user));
+        let sub = storage::get_subscription(&env, &user);
         match sub {
             Some(s) => s.amount.saturating_mul(cycles as i128),
             None => 0,
@@ -1642,9 +1302,7 @@ impl FlowPay {
 
         let mut result = Vec::new(&env);
         for user in users.iter() {
-            let sub: Option<Subscription> =
-                env.storage().persistent().get(&DataKey::Subscription(user));
-            result.push_back(sub);
+            result.push_back(storage::get_subscription(&env, &user));
         }
         result
     }
@@ -2489,7 +2147,12 @@ impl FlowPay {
     /// subscribes or cancels happen between calls.
     ///
     /// No auth required.
-    pub fn get_merchant_subscribers(env: Env, merchant: Address, offset: u64, limit: u32) -> Vec<Address> {
+    pub fn get_merchant_subscribers(
+        env: Env,
+        merchant: Address,
+        offset: u64,
+        limit: u32,
+    ) -> Vec<Address> {
         merchant_stats::get_merchant_subscribers(&env, &merchant, offset, limit)
     }
 
@@ -2730,7 +2393,7 @@ impl FlowPay {
             .as_ref()
             .is_some_and(|a| a == &env.current_contract_address())
         {
-            env.panic_with_error(ContractError::InvalidOperatorAddress);
+            env.panic_with_error(crate::errors::ContractErrorExt::InvalidOperatorAddress);
         }
         if let Some(ref address) = operator {
             env.storage().instance().set(&DataKey::Operator, address);
@@ -2776,48 +2439,7 @@ impl FlowPay {
 
     /// Returns a snapshot of contract health. Safe to call at any time — no auth required, no storage writes.
     pub fn contract_health_check(env: Env) -> HealthReport {
-        let contract_paused = storage::is_contract_paused(&env);
-        let token_configured = storage::get_token(&env).is_some();
-        let admin_configured = storage::get_admin_optional(&env).is_some();
-        let fee_collector_set = fee::get_fee_collector(&env).is_some();
-
-        let instance_bump_age_ledgers = env
-            .storage()
-            .instance()
-            .get::<_, u32>(&DataKey::LastInstanceBumpLedger)
-            .map(|ledger| env.ledger().sequence().saturating_sub(ledger));
-
-        let active_subscription_count = subscription_count::get_active_count(&env);
-        let schema_version = migration::get_schema_version(&env);
-
-        let window: Option<GlobalVolumeWindow> =
-            env.storage().instance().get(&DataKey::GlobalVolumeWindow);
-        let accumulated_volume = window.map(|w| w.accumulated_volume).unwrap_or(0);
-        let cap = effective_global_volume_cap(&env);
-
-        let pct = if cap > 0 {
-            ((accumulated_volume * 100) / cap) as u32
-        } else {
-            0
-        };
-        let global_volume_utilization_pct = if pct > 100 { 100 } else { pct };
-
-        let pending_merchant_rev_count = merchant_stats::get_pending_merchant_rev_count(&env);
-
-        let is_healthy = !contract_paused && token_configured && admin_configured;
-
-        HealthReport {
-            is_healthy,
-            contract_paused,
-            token_configured,
-            admin_configured,
-            instance_bump_age_ledgers,
-            active_subscription_count,
-            schema_version,
-            fee_collector_set,
-            global_volume_utilization_pct,
-            pending_merchant_rev_count,
-        }
+        views::contract_health_check(&env)
     }
 
     /// Clears the charge history for a subscriber.
@@ -3234,10 +2856,10 @@ fn subscribe_inner(
         // Marked used here, at grant time — not on trial completion — so a
         // cancel followed by re-subscribing with a new trial_period cannot
         // reset eligibility and grant unlimited free trials.
-        trial::require_trial_unused(env, &user, &merchant);
-        trial::mark_trial_used(env, &user, &merchant);
+        trial::require_trial_unused(env, &user, merchant);
+        trial::mark_trial_used(env, &user, merchant);
     }
-    let last_charged = now + trial_duration;
+    let _last_charged = now + trial_duration;
 
     let existing = storage::get_subscription(env, &user);
     // sub.active required here: paused subscriptions must not be charged/acted upon —
@@ -3256,13 +2878,33 @@ fn subscribe_inner(
         // sub.active required here: paused subscriptions must not be charged/acted upon —
         // decrement the old merchant's count only when switching from an active subscription.
         if existing_sub.active && &existing_sub.merchant != merchant {
-            merchant_stats::decrement_subscriber_count(env, &existing_sub.merchant);
+            merchant_stats::decrement_subscriber_count_with_user(
+                env,
+                &existing_sub.merchant,
+                &user,
+            );
         }
     }
 
     env.storage()
         .persistent()
         .set(&storage::subscription_key(env, &user), &sub);
+
+    // Every subscribe replaces the end conditions: a plain `subscribe` after a
+    // fixed-term one must not inherit the old cycle count or end date.
+    if max_cycles.is_some() || end_at.is_some() {
+        storage::set_subscription_terms(
+            env,
+            &user,
+            &SubscriptionTerms {
+                max_cycles,
+                end_at,
+                charges_made: 0,
+            },
+        );
+    } else {
+        storage::remove_subscription_terms(env, &user);
+    }
 
     // Every subscribe replaces the end conditions: a plain `subscribe` after a
     // fixed-term one must not inherit the old cycle count or end date.
@@ -3484,6 +3126,13 @@ fn charge_inner(env: Env, user: Address, keeper: Option<Address>, id: u64) {
     let grace_period = grace::get_grace_period(&env);
     if grace_period > 0 && now > next.saturating_add(grace_period) {
         env.panic_with_error(ContractError::GracePeriodElapsed);
+    }
+
+    if charge_exec::end_condition_reached(
+        storage::get_subscription_terms(&env, &user).as_ref(),
+        now,
+    ) {
+        env.panic_with_error(ContractError::SubscriptionInactive);
     }
 
     if id == 0 {

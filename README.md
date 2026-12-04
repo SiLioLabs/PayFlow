@@ -276,7 +276,7 @@ npm install
 npm run typecheck
 ```
 
-See [`docs/ONBOARDING.md`](docs/ONBOARDING.md) for a contributor walkthrough and [`docs/development/network-matrix.md`](docs/development/network-matrix.md) for aligning frontend, scripts, and contract on the same network.
+See [`docs/ONBOARDING.md`](docs/ONBOARDING.md) for a contributor walkthrough and [`docs/development/NETWORK-MATRIX.md`](docs/development/NETWORK-MATRIX.md) for aligning frontend, scripts, and contract on the same network.
 
 ## Documentation
 
@@ -290,7 +290,7 @@ See [`docs/ONBOARDING.md`](docs/ONBOARDING.md) for a contributor walkthrough and
 | [`docs/MAINNET-DEPLOYMENT.md`](docs/MAINNET-DEPLOYMENT.md) | Mainnet go-live checklist |
 | [`docs/REFERRALS.md`](docs/REFERRALS.md) | Referral system (canonical guide) |
 | [`docs/DAILY-LIMITS.md`](docs/DAILY-LIMITS.md) | Daily spending limits for pay-per-use |
-| [`docs/limits.md`](docs/limits.md) | Batch and pagination caps |
+| [`docs/LIMITS.md`](docs/LIMITS.md) | Batch and pagination caps |
 | [`docs/FRONTEND.md`](docs/FRONTEND.md) | Frontend architecture guide |
 | [`docs/FRONTEND-COMPONENTS.md`](docs/FRONTEND-COMPONENTS.md) | Component reference |
 | [`docs/KEEPER.md`](docs/KEEPER.md) | Keeper runtime and configuration |

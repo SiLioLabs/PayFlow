@@ -7,7 +7,7 @@
 //! All functions in this module are side-effect-free; they do not write to
 //! storage, emit events, or require auth.
 
-use soroban_sdk::{Address, Env, Vec};
+use soroban_sdk::{Address, Env, String, Vec};
 
 use crate::batch;
 use crate::caps;
@@ -47,6 +47,7 @@ pub fn get_contract_config(env: &Env) -> ContractConfig {
             .get(&DataKey::SchemaVersion)
             .unwrap_or(1),
         max_pause_seconds: get_max_pause_seconds(env),
+        version: String::from_str(env, crate::CONTRACT_VERSION),
     }
 }
 
@@ -119,13 +120,11 @@ pub fn contract_health_check(env: &Env) -> HealthReport {
     let admin_configured = storage::get_admin_optional(env).is_some();
     let fee_collector_set = fee::get_fee_collector(env).is_some();
 
-    #[cfg(any(test, feature = "testutils"))]
-    let instance_ttl_ledgers = {
-        use soroban_sdk::testutils::storage::Instance as _;
-        env.storage().instance().get_ttl()
-    };
-    #[cfg(not(any(test, feature = "testutils")))]
-    let instance_ttl_ledgers = 100_000; // placeholder: get_ttl is not available on-chain
+    let instance_bump_age_ledgers = env
+        .storage()
+        .instance()
+        .get::<_, u32>(&DataKey::LastInstanceBumpLedger)
+        .map(|ledger| env.ledger().sequence().saturating_sub(ledger));
 
     let active_subscription_count = subscription_count::get_active_count(env);
     let schema_version = migration::get_schema_version(env);
@@ -144,8 +143,8 @@ pub fn contract_health_check(env: &Env) -> HealthReport {
 
     let pending_merchant_rev_count = merchant_stats::get_pending_merchant_rev_count(env);
 
-    // Healthy when not paused and fully configured. Instance TTL is reported
-    // separately and is not part of this decision (on-chain it is a constant).
+    // Healthy when not paused and fully configured. Instance TTL maintenance age
+    // is reported separately and is not part of this decision.
     let is_healthy = !contract_paused && token_configured && admin_configured;
 
     HealthReport {
@@ -153,7 +152,7 @@ pub fn contract_health_check(env: &Env) -> HealthReport {
         contract_paused,
         token_configured,
         admin_configured,
-        instance_ttl_ledgers,
+        instance_bump_age_ledgers,
         active_subscription_count,
         schema_version,
         fee_collector_set,

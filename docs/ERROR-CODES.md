@@ -70,16 +70,15 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 52   | `MigrationIncomplete`       | State        | `finalize_migration` called before `expected_total` accounts were migrated |
 | 53   | `InvalidKeeperTipBps`       | Validation   | `set_keeper_tip_bps` above the 5000 bps cap |
 | 54   | `InvalidAdminAddress`       | Validation   | New admin is current admin or contract address |
-| 48   | `MigrationIncomplete`       | State        | `finalize_migration` called before `expected_total` accounts were migrated |
-| 49   | `InvalidKeeperTipBps`       | Validation   | `set_keeper_tip_bps` above the 5000 bps cap |
-| 52   | `InvalidAdminAddress`       | Validation   | New admin is current admin or contract address |
-| 53   | `MigrationIncomplete`       | State        | `finalize_migration` called before `expected_total` accounts were migrated |
-| 54   | `InvalidKeeperTipBps`       | Validation   | `set_keeper_tip_bps` above the 5000 bps cap |
 | 55   | `InvalidMerchantFeeBps`     | Validation   | Merchant override (or referral reward policy) is outside configured bounds |
-| 56   | `PauseExceedsMaxDuration`   | Limit / timing | `pause_until` expiry is more than `max_pause_seconds` away |
-| 57   | `InvalidEndCondition`       | Validation   | `subscribe_with_end_conditions` with `max_cycles = 0` or `end_at` not in the future |
+| 56   | `SubscriptionIdAlreadyExists` | State      | A live record already occupies the next allocated subscription ID |
+| 57   | `Unauthorized`              | Auth         | The named emergency actor is neither the operator nor the admin |
+| 58   | `NonceAlreadyUsed`          | State        | `pay_per_use_with_nonce` replayed a (user, nonce) pair |
+| 59   | `InvalidOperatorAddress`    | Validation   | Operator cannot be the contract itself |
+| 60   | `PauseExceedsMaxDuration`   | Limit / timing | `pause_until` expiry is more than `max_pause_seconds` away |
+| 61   | `InvalidEndCondition`       | Validation   | `subscribe_with_end_conditions` with `max_cycles = 0` or `end_at` not in the future |
 
-> **Two enums, one catalog:** Soroban limits an exported error enum to 50 cases. Codes 1–50 and 52 are `ContractError`; codes 51 and 53+ are `ContractErrorExt`. Both are in the contract spec, and codes are unique across them. Codes 53–55 previously collided with 48–50 (`MigrationIncomplete`, `InvalidKeeperTipBps`, `InvalidMerchantFeeBps`) and were given their own numbers.
+> **Two enums, one catalog:** Soroban limits an exported error enum to 50 cases. Codes 1–50 and 54 are `ContractError`; codes 51–53 and 55+ are `ContractErrorExt`. Both are in the contract spec, and codes are unique across them. Earlier branches reused several of these numbers for different errors; the table above is the single resolved assignment and matches `contract/src/errors.rs`.
 
 > **Compatibility:** code 18 (`ContractPaused`) is the sole canonical contract-paused error and is emitted by every pause guard. `ContractPausedError` remains a deprecated Rust enum variant at code 30 only for source/wire compatibility with clients that published that value; it is never emitted by current WASM. Codes 31 and 37 have deprecated `Reserved31` / `Reserved37` Rust enum variants that claim the reserved wire-map slots; neither is emitted by contract logic. The numeric sequence has **no undeclared gaps**: `scripts/check-error-codes.mjs` fails if a code between 1 and the highest code is missing from `errors.rs`, and fails if any deprecated variant is referenced outside `errors.rs`. New errors must use the next free code and update this table, frontend handling, and mapping tests together. Removal timeline for 30 and 31: [Deprecation schedule](#deprecation-schedule). Source of truth: [`contract/src/errors.rs`](../contract/src/errors.rs).
 
@@ -915,6 +914,42 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 
 1. Confirm a scheduled `charge` or `batch_charge` has succeeded for the subscriber.
 2. Refund only once per charge; a new charge creates a new refundable snapshot.
+### 51 — `TrialAlreadyUsed`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `subscribe` or `subscribe_with_referral` requests a trial for a (user, merchant) pair that already used its one trial. |
+| **Immediate cause** | The `TrialUsed(user, merchant)` marker is written when a trial is granted and survives cancel and re-subscribe. |
+
+**Recovery steps**
+
+1. Re-subscribe with `trial_duration = 0` (no trial) to start paid billing immediately.
+2. Pick a different merchant if a fresh trial is wanted.
+
+### 52 — `MigrationIncomplete`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `finalize_migration` is called before `expected_total` accounts have been migrated. |
+| **Immediate cause** | Fewer accounts have been processed by `migrate` than the operator-supplied total. |
+
+**Recovery steps**
+
+1. Call `migrate` with the remaining accounts until the migrated count reaches `expected_total`.
+2. Retry `finalize_migration`; repeated calls after completion are no-ops.
+
+### 53 — `InvalidKeeperTipBps`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `set_keeper_tip_bps` is called with a value above the 5000 bps cap (half of the protocol fee). |
+| **Immediate cause** | The requested tip exceeds `MAX_KEEPER_TIP_BPS`; nothing is stored. |
+
+**Recovery steps**
+
+1. Choose a value from 0 to 5000.
+2. Call `set_keeper_tip_bps` again.
+
 ### 54 — `InvalidAdminAddress`
 
 | Field               | Detail |
@@ -929,16 +964,100 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 
 **Prevention:** Verify the proposed address during the admin-rotation preflight. See [the two-step admin playbooks](operations/TWO-STEP-ADMIN-PLAYBOOKS.md#playbook-c--admin-rotation).
 
+### 55 — `InvalidMerchantFeeBps`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | A merchant fee override or referral reward policy is outside the configured protocol fee bounds. |
+| **Immediate cause** | The requested basis points are below the minimum or above the maximum set by `set_fee_bounds`. |
+
+**Recovery steps**
+
+1. Read the bounds with `get_fee_bounds`.
+2. Resubmit a value within them.
+
+### 56 — `SubscriptionIdAlreadyExists`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | A live record already occupies the next allocated subscription ID. |
+| **Immediate cause** | The per-user ID counter points at an ID that is already stored (for example after a partial migration). |
+
+**Recovery steps**
+
+1. Do not retry blindly; inspect `get_subscription_ids` for the user.
+2. Contact the admin so the counter can be reconciled before subscribing again.
+
+### 57 — `Unauthorized`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | An emergency entrypoint named an actor that is neither the operator nor the admin. |
+| **Immediate cause** | The `actor` argument does not match the configured operator or the admin. |
+
+**Recovery steps**
+
+1. Call as the operator (or the admin).
+2. Check the configured operator with `get_operator`.
+
+### 58 — `NonceAlreadyUsed`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `pay_per_use_with_nonce` is replayed with a (user, nonce) pair that was already recorded. |
+| **Immediate cause** | The nonce is stored in temporary storage; replaying it is rejected so the charge is not applied twice. |
+
+**Recovery steps**
+
+1. Treat the earlier call as the result; do not retry with the same nonce.
+2. Use a fresh nonce for a genuinely new payment.
+
+### 59 — `InvalidOperatorAddress`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `set_operator` is called with the contract's own address. |
+| **Immediate cause** | An operator that is the contract itself could never authorize a call. |
+
+**Recovery steps**
+
+1. Choose an externally owned account or multisig.
+2. Call `set_operator` again.
+
+### 60 — `PauseExceedsMaxDuration`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `pause_until` is called with an expiry further away than the admin-configured `max_pause_seconds`. |
+| **Immediate cause** | A non-zero cap is set and `expiry - now` exceeds it. |
+
+**Recovery steps**
+
+1. Read the cap with `get_max_pause_seconds`.
+2. Choose an earlier expiry, or ask the admin to raise the cap.
+
+### 61 — `InvalidEndCondition`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `subscribe_with_end_conditions` is called with `max_cycles = Some(0)` or an `end_at` that is not in the future. |
+| **Immediate cause** | The terms would end the subscription before any charge could happen. |
+
+**Recovery steps**
+
+1. Use `max_cycles >= 1` and an `end_at` later than the current ledger time.
+2. Call `subscribe_with_end_conditions` again.
+
 ---
 
 ## Error Categories
 
 | Category       | Codes                                                        | Typical owners                |
 | -------------- | ------------------------------------------------------------ | ----------------------------- |
-| Auth / access  | 8, 10, 22                                                    | User + admin                  |
-| State          | 1, 4, 5, 7, 16, 17, 18, 21, 23, 24, 30, 36, 41, 42, 44, 45, 50, 53 | Deployer, user, admin, keeper |
-| Validation     | 2, 3, 11, 12, 13, 14, 19, 26, 27, 29, 32, 33, 34, 35, 38, 39, 46, 47, 48, 51, 52, 54, 55, 57 | Client / admin tooling   |
-| Limit / timing | 6, 9, 15, 20, 25, 28, 40, 49, 56                             | Keeper + user                 |
+| Auth / access  | 8, 10, 22, 57                                                | User + admin                  |
+| State          | 1, 4, 5, 7, 16, 17, 18, 21, 23, 24, 30, 36, 41, 42, 44, 45, 50, 51, 52, 56, 58 | Deployer, user, admin, keeper |
+| Validation     | 2, 3, 11, 12, 13, 14, 19, 26, 27, 29, 32, 33, 34, 35, 38, 39, 46, 47, 48, 53, 54, 55, 59, 61 | Client / admin tooling   |
+| Limit / timing | 6, 9, 15, 20, 25, 28, 40, 49, 60                             | Keeper + user                 |
 
 ---
 

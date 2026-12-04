@@ -3,7 +3,7 @@ use soroban_sdk::{Address, Env, Symbol, Vec};
 use crate::errors::ContractError;
 use crate::{
     BillingState, DataKey, LastChargeRecord, StorageEntryFootprint, StorageFootprint, Subscription,
-    SubscriptionTerms, MERCHANT_STATE_TTL_LEDGERS, SUBSCRIPTION_TTL_LEDGERS,
+    SubscriptionTerms, SUBSCRIPTION_TTL_LEDGERS,
 };
 
 /// Number of per-subscriber keys reported by [`get_storage_footprint`].
@@ -12,6 +12,7 @@ use crate::{
 /// asserts the footprint length against this constant, so adding a new
 /// per-user `DataKey` without extending the footprint (and this count) fails
 /// the suite. Update `docs/architecture/STORAGE-AND-TTL.md` in the same change.
+#[cfg(test)]
 pub const PER_USER_STORAGE_KEY_COUNT: u32 = 12;
 
 /// Resolves ID zero across deployments that are partway through migration.
@@ -115,6 +116,7 @@ pub fn remove_subscription_terms(env: &Env, user: &Address) {
         .remove(&DataKey::SubscriptionTerms(user.clone()));
 }
 
+#[cfg(test)]
 pub fn set_token(env: &Env, token: &Address) {
     env.storage().instance().set(&DataKey::Token, token);
 }

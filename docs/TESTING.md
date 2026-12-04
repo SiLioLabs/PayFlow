@@ -447,23 +447,14 @@ npx tsx watch-events.ts
 
 ### What runs in CI today
 
-Two workflows run on every PR and push to `master` (full command reference in [`docs/development/CI-WORKFLOWS.md`](development/CI-WORKFLOWS.md)):
-
-| Workflow | Checks |
-| --- | --- |
-| `scripts-ci.yml` | `scripts/` typecheck (`tsc --noEmit`), ESLint lint, duplicate lint (`npm run lint:duplicates` and `node lint-duplicates.mjs`), Vitest test suite (`npm test` with `NODE_OPTIONS=--experimental-sqlite`) — Node 22 |
-| `security-audit.yml` | `cargo audit` against `contract/Cargo.lock` and `vesting/Cargo.lock` (using `audit.toml` allowlist); `npm audit --audit-level=high --omit=dev` for root, `frontend/`, and `scripts/`; also runs weekly on a schedule |
-
-High-severity findings from either audit job fail the workflow and block merging. See [`docs/development/SECURITY-AUDITS.md`](development/SECURITY-AUDITS.md) for how the `cargo audit` allowlist works.
-
-The local equivalents you should still run before opening a PR:
+This repository has no CI workflows, so these checks are run locally (full command reference in [`docs/development/CI-WORKFLOWS.md`](development/CI-WORKFLOWS.md)). Run them before opening a PR:
 
 | Area | Command | Covers |
 | --- | --- | --- |
 | Contract | `cd contract && cargo clippy -- -D warnings && cargo test` | All contract unit tests **and** the benchmark tests in `bench.rs` (they're plain `#[test]` functions, so `cargo test` runs them too — see [`docs/development/PERFORMANCE-BENCHMARKING.md`](development/PERFORMANCE-BENCHMARKING.md#ci-integration)) |
 | Frontend | `npm run typecheck`, then `cd frontend && npm run lint && npm run test` | Type-checking, linting, and the Vitest suite |
-| Scripts | `cd scripts && npm run typecheck && npm run lint && npm run lint:duplicates && node lint-duplicates.mjs && NODE_OPTIONS=--experimental-sqlite npm test` | All checks run by scripts-ci.yml |
-| Dependencies | `cargo audit --file contract/Cargo.lock --config audit.toml` and `npm audit --audit-level=high --omit=dev` | Mirrors security-audit.yml locally |
+| Scripts | `cd scripts && npm run typecheck && npm run lint && npm run lint:duplicates && node lint-duplicates.mjs && NODE_OPTIONS=--experimental-sqlite npm test` | Typecheck, lint, duplicate lint and tests for `scripts/` |
+| Dependencies | `cargo audit --file contract/Cargo.lock --config audit.toml` and `npm audit --audit-level=high --omit=dev` | Dependency vulnerability audit |
 
 ### What requires manual testing
 

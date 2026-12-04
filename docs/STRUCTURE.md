@@ -199,6 +199,7 @@ scripts/
 ├── Dockerfile
 ├── docker-compose.yml
 ├── grafana-dashboard.json
+├── grafana-dashboard-keeper-fees.json
 ├── __tests__/               # Vitest (deploy-pipeline, merchant queries, …)
 ├── data/                    # Benchmarks and testnet fixtures
 ├── fixtures/
@@ -289,7 +290,7 @@ tests/
     └── batch-results.json
 ```
 
-Root `package.json` `npm test` runs `tsx --test tests/*.test.ts`.
+Root `package.json` `npm test` delegates to the `scripts/` Vitest suite.
 
 ---
 

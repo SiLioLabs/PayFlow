@@ -6,7 +6,6 @@
  * with color-coded event types and human-readable amounts (stroops → XLM).
  */
 
-import { Server } from "@stellar/stellar-sdk/rpc";
 import { STROOPS_PER_XLM } from "./lib/contract-limits.js";
 import { EventDedupCache, createCacheKey } from "./event-dedup.js";
 import { MultiEndpointServer } from "./rpc-client.js";

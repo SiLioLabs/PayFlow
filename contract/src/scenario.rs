@@ -692,6 +692,7 @@ enum ParityStateKind {
 
 #[derive(Clone, Copy, Debug)]
 struct ParitySubscription {
+    #[allow(dead_code)]
     kind: ParityStateKind,
     has_subscription: bool,
     amount: i128,
@@ -902,8 +903,12 @@ fn scenario_property_estimate_matches_live_batch_outcomes() {
             if state.has_subscription {
                 StellarAssetClient::new(&env, &token_addr)
                     .mint(&user, &state.amount.saturating_mul(3));
-                TokenClient::new(&env, &token_addr)
-                    .approve(&user, &contract_id, &state.allowance, &200_000);
+                TokenClient::new(&env, &token_addr).approve(
+                    &user,
+                    &contract_id,
+                    &state.allowance,
+                    &200_000,
+                );
                 write_parity_subscription(
                     &env,
                     &contract_id,

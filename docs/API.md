@@ -585,7 +585,7 @@ All other parameters match `subscribe`.
 - Once an end condition is reached, `charge`/`charge_with_tip` fail with `SubscriptionInactive` (5); `batch_charge`, `get_batch_charge_estimate` and `simulate_charge` report `Inactive`.
 - `get_subscription_health(user).remaining_cycles` reports `max_cycles - charges_made` (or `None` without a cycle limit).
 
-**Errors:** everything `subscribe` returns, plus `InvalidEndCondition` (57) when `max_cycles == Some(0)` or `end_at <= now`.
+**Errors:** everything `subscribe` returns, plus `InvalidEndCondition` (61) when `max_cycles == Some(0)` or `end_at <= now`.
 
 ### `get_subscription_terms`
 
@@ -973,7 +973,7 @@ pause_until(env: Env, user: Address, expiry: u64)
 | Condition       | Code | Symbol                  |
 | --------------- | ---- | ----------------------- |
 | `expiry <= now` | 27   | `InvalidPauseExpiry`    |
-| `expiry - now > max_pause_seconds` (cap set) | 56 | `PauseExceedsMaxDuration` |
+| `expiry - now > max_pause_seconds` (cap set) | 60 | `PauseExceedsMaxDuration` |
 | No subscription | 4    | `NoSubscriptionFound`   |
 | `!sub.active`   | 16   | `SubscriptionNotActive` |
 
@@ -988,7 +988,7 @@ set_max_pause_seconds(env: Env, max_seconds: u64)
 get_max_pause_seconds(env: Env) -> u64
 ```
 
-Admin-configurable cap on pause length (issue #1401). `0` (the default) means no cap. With a cap set, `pause` expires after `max_seconds` and `pause_until` rejects an expiry more than `max_seconds` away with `PauseExceedsMaxDuration` (56). Existing pauses are not shortened. The value is also reported as `get_contract_config().max_pause_seconds`.
+Admin-configurable cap on pause length (issue #1401). `0` (the default) means no cap. With a cap set, `pause` expires after `max_seconds` and `pause_until` rejects an expiry more than `max_seconds` away with `PauseExceedsMaxDuration` (60). Existing pauses are not shortened. The value is also reported as `get_contract_config().max_pause_seconds`.
 
 **Auth:** `set_max_pause_seconds` requires the admin. The getter needs no auth.
 
@@ -2249,7 +2249,6 @@ the number of accounts the operator believes need migrating. Once complete, repe
 calls do nothing and emit nothing. On success it emits
 [`migration_completed`](./EVENTS.md#migration_completed).
 
-Errors: `MigrationIncomplete` (53) when fewer than `expected_total` accounts have been
 Errors: `MigrationIncomplete` (52) when fewer than `expected_total` accounts have been
 processed.
 
@@ -2836,6 +2835,288 @@ The following contract methods are smaller configuration, lookup, maintenance, o
 | `get_subscriber_merchant` | None | Returns only the merchant address for a subscriber. |
 
 ---
+
+### Additional entry points
+
+Signatures and descriptions below are taken from the doc comments in [`contract/src/lib.rs`](../contract/src/lib.rs); the source is authoritative.
+
+### `subscribe_additional`
+
+```
+subscribe_additional(env: Env, user: Address, merchant: Address, amount: i128, interval: u64, token: Address, trial_period: Option<u64>) -> u64
+```
+
+Creates an independent subscription. ID zero addresses the legacy slot.
+
+### `get_subscription_by_id`
+
+```
+get_subscription_by_id(env: Env, user: Address, id: u64) -> Option<Subscription>
+```
+
+See the contract source for behavior.
+
+### `get_subscription_ids`
+
+```
+get_subscription_ids(env: Env, user: Address, from: u64, limit: u32) -> Vec<u64>
+```
+
+Returns up to 50 allocated IDs from the inclusive cursor, including cancelled records.
+
+### `charge_subscription`
+
+```
+charge_subscription(env: Env, user: Address, id: u64)
+```
+
+See the contract source for behavior.
+
+### `pay_per_use_subscription`
+
+```
+pay_per_use_subscription(env: Env, user: Address, id: u64, amount: i128)
+```
+
+See the contract source for behavior.
+
+### `cancel_subscription`
+
+```
+cancel_subscription(env: Env, user: Address, id: u64)
+```
+
+See the contract source for behavior.
+
+### `next_charge_at_by_id`
+
+```
+next_charge_at_by_id(env: Env, user: Address, id: u64) -> Option<u64>
+```
+
+See the contract source for behavior.
+
+### `bump_subscription_by_id`
+
+```
+bump_subscription_by_id(env: Env, user: Address, id: u64)
+```
+
+See the contract source for behavior.
+
+### `get_settled_token_revenue`
+
+```
+get_settled_token_revenue(env: Env, merchant: Address, token: Address) -> i128
+```
+
+See the contract source for behavior.
+
+### `set_keeper_tip_bps`
+
+```
+set_keeper_tip_bps(env: Env, bps: u32)
+```
+
+Admin-only: sets the keeper tip as basis points of the protocol fee.
+
+Must be at most `MAX_KEEPER_TIP_BPS` (5_000, i.e. at most half of the
+protocol fee). 0 disables tips; that is the default.
+
+# Errors
+
+- `InvalidKeeperTipBps` (53) when `bps > MAX_KEEPER_TIP_BPS`.
+- `NotInitialized` (7) when no admin is set.
+
+### `get_keeper_tip_bps`
+
+```
+get_keeper_tip_bps(env: Env) -> u32
+```
+
+Returns the keeper tip in bps of the protocol fee. Defaults to 0 (disabled).
+
+### `pay_per_use_with_nonce`
+
+```
+pay_per_use_with_nonce(env: Env, user: Address, amount: i128, nonce: u64)
+```
+
+Idempotent variant of `pay_per_use`: a client retry after a timeout
+can safely resend the same `(user, nonce)` without double-charging.
+
+# Parameters
+
+- `user`: Subscriber address. Must authorize the call.
+- `amount`: One-time amount to transfer. Must be greater than zero.
+- `nonce`: Caller-chosen request identity. Replaying an already-seen
+`(user, nonce)` pair panics with `NonceAlreadyUsed` instead of
+charging again.
+
+# Errors
+
+Panics with `NonceAlreadyUsed` if `(user, nonce)` was already recorded
+(within its ~1-day TTL); otherwise the same errors as `pay_per_use`.
+
+# Side Effects
+
+Same as `pay_per_use`, plus records `(user, nonce)` in temporary
+storage (bounded TTL) once the charge succeeds.
+
+### `get_required_allowance`
+
+```
+get_required_allowance(env: Env, user: Address, cycles: u32) -> i128
+```
+
+Returns the gross SAC allowance required for `cycles` billing cycles of `user`'s subscription.
+
+Matches the exact validation logic in `charge` and `validation::has_sufficient_allowance`:
+allowance must cover the gross subscription amount per cycle.
+
+### `get_subscriptions`
+
+```
+get_subscriptions(env: Env, users: Vec<Address>) -> Vec<Option<Subscription>>
+```
+
+Returns subscriptions for multiple users in a single call, preserving
+input order (`result[i]` corresponds to `users[i]`; `None` where no
+subscription exists, mirroring `get_subscription`).
+
+Capped at `MAX_SUBSCRIPTIONS_BATCH` (50); panics with `BatchTooLarge`
+above that.
+
+### `set_merchant_fee_bps`
+
+```
+set_merchant_fee_bps(env: Env, merchant: Address, bps: Option<u32>)
+```
+
+Admin sets or clears a merchant-specific protocol fee override.
+
+### `get_merchant_fee_bps`
+
+```
+get_merchant_fee_bps(env: Env, merchant: Address) -> Option<u32>
+```
+
+See the contract source for behavior.
+
+### `get_effective_fee_bps`
+
+```
+get_effective_fee_bps(env: Env, merchant: Address) -> u32
+```
+
+See the contract source for behavior.
+
+### `set_merchant_max_per_use`
+
+```
+set_merchant_max_per_use(env: Env, merchant: Address, max_amount: i128)
+```
+
+Sets a per-call maximum `pay_per_use`/`pay_per_use_to` amount for a
+merchant. The caller must be the merchant. Enforced alongside the
+existing global `MAX_AMOUNT` cap, not in place of it.
+
+### `get_merchant_max_per_use`
+
+```
+get_merchant_max_per_use(env: Env, merchant: Address) -> Option<i128>
+```
+
+Returns the configured merchant per-call maximum, or None when unset.
+
+### `freeze_merchant_as`
+
+```
+freeze_merchant_as(env: Env, actor: Address, merchant: Address, reason: Option<String>)
+```
+
+Returns the reason a merchant was frozen, if any.
+
+### `unfreeze_merchant_as`
+
+```
+unfreeze_merchant_as(env: Env, actor: Address, merchant: Address)
+```
+
+See the contract source for behavior.
+
+### `set_referral_reward_policy`
+
+```
+set_referral_reward_policy(env: Env, bps: u32, max_charges: u32)
+```
+
+Admin policy: share of protocol fee paid as referral credit and eligible charge count.
+
+### `get_referral_reward_balance`
+
+```
+get_referral_reward_balance(env: Env, token: Address, referrer: Address) -> i128
+```
+
+See the contract source for behavior.
+
+### `withdraw_referral_rewards`
+
+```
+withdraw_referral_rewards(env: Env, token: Address, referrer: Address) -> i128
+```
+
+Withdraws accrued referral rewards for the supplied SAC token.
+
+### `set_contract_paused_as`
+
+```
+set_contract_paused_as(env: Env, actor: Address, paused: bool)
+```
+
+See the contract source for behavior.
+
+### `set_operator`
+
+```
+set_operator(env: Env, operator: Option<Address>)
+```
+
+Admin assigns or clears the emergency operator role.
+
+### `get_operator`
+
+```
+get_operator(env: Env) -> Option<Address>
+```
+
+See the contract source for behavior.
+
+### `get_max_pause_seconds`
+
+```
+get_max_pause_seconds(env: Env) -> u64
+```
+
+Returns the admin-configured maximum pause duration in seconds.
+Returns `0` when no limit has been set, which preserves backward-
+compatible behavior (indefinite pauses are allowed).
+
+### `set_max_pause_seconds`
+
+```
+set_max_pause_seconds(env: Env, max_seconds: u64)
+```
+
+Admin-only: sets the maximum permitted pause duration in seconds.
+
+When `max_seconds` is `0`, the cap is removed and indefinite pauses
+are allowed again (backward-compatible default). A positive value
+causes `pause` to cap its expiry at `now + max_seconds` and
+`pause_until` to reject calls where `expiry - now > max_seconds`.
+
+This setting does not retroactively shorten existing pauses.
 
 ## Units & Conversions
 

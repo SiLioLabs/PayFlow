@@ -174,7 +174,7 @@ pub fn migrate(env: &Env, users: Vec<Address>) {
         if let Some(sub) = persistent.get::<_, Subscription>(&key) {
             let primary = DataKey::SubscriptionById(user.clone(), 0);
             if persistent.has(&primary) {
-                env.panic_with_error(ContractError::SubscriptionIdAlreadyExists);
+                env.panic_with_error(crate::errors::ContractErrorExt::SubscriptionIdAlreadyExists);
             }
             persistent.set(&primary, &sub);
             persistent.remove(&key);

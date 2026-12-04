@@ -74,7 +74,6 @@ import {
   encodeAddress,
   encodeU32,
   assertU128Range,
-  U128_MAX,
   JS_MAX_SAFE,
 } from "./lib/scval-helpers.js";
 

@@ -16,7 +16,7 @@ import {
   calculateProratedRefund,
   type MerchantSubscriber,
 } from "../stellar";
-import { formatAddress, formatXlm } from "../utils/format";
+import { formatAddress, formatDateTimeShort, formatXlm } from "../utils/format";
 import { debounce } from "../utils/debounce";
 import { friendlyError } from "../utils/errors";
 import { SECONDS_PER_DAY, SECONDS_PER_WEEK, SECONDS_PER_MONTH } from "../constants";

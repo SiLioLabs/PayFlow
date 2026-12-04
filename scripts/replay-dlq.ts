@@ -96,13 +96,6 @@ const DEAD_FILE = resolve(DLQ_DIR, "dead-batches.jsonl");
 
 // ── Logging ───────────────────────────────────────────────────────────────────
 
-const LEVEL_ORDER: Record<string, number> = {
-  debug: 0,
-  info: 1,
-  warn: 2,
-  error: 3,
-};
-const activeLevel = LEVEL_ORDER[(process.env.LOG_LEVEL ?? "info")] ?? 1;
 
 /**
  * JSON log sink.
@@ -111,29 +104,6 @@ const activeLevel = LEVEL_ORDER[(process.env.LOG_LEVEL ?? "info")] ?? 1;
  * it is written, so the keeper secret can never end up in the DLQ replay log
  * or in an error string that came from the RPC layer.
  */
-function log(
-  level: "debug" | "info" | "warn" | "error",
-  msg: string,
-  meta?: Record<string, unknown>,
-): void {
-  if ((LEVEL_ORDER[level] ?? 0) < activeLevel) return;
-  const safeMeta: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(meta ?? {})) {
-    safeMeta[redactSecrets(key)] =
-      typeof value === "string" ? redactSecrets(value) : value;
-  }
-  const entry = {
-    ts: new Date().toISOString(),
-    level,
-    msg: redactSecrets(msg),
-    ...safeMeta,
-  };
-  (level === "error" || level === "warn"
-    ? process.stderr
-    : process.stdout
-  ).write(JSON.stringify(entry) + "\n");
-}
-
 // ── Types (mirror DlqEntry from keeper.ts) ────────────────────────────────────
 
 interface DlqEntry {

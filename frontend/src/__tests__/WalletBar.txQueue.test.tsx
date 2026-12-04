@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import WalletBar from "../components/WalletBar";
 import * as txQueue from "../services/txQueue";
 
-vi.mock("../utils/format", () => ({ formatAddress: (address: string) => address }));
+vi.mock("../utils/format", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../utils/format")>()),
+  formatAddress: (address: string) => address,
+}));
 vi.mock("../components/CopyButton", () => ({ default: () => null }));
 vi.mock("../components/NetworkBadge", () => ({ default: () => null }));
 vi.mock("../components/BalanceDisplay", () => ({ default: () => null }));

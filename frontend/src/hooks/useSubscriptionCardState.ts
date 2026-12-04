@@ -13,6 +13,7 @@ import { usePauseResume } from "./usePauseResume";
 import { useSubscriptionSync } from "./useSubscriptionSync";
 import { useToast } from "./useToast";
 import { computeAllowanceHealth } from "../components/SubscriptionStatusBadge";
+import { formatDateTime } from "../utils/format";
 
 interface UseSubscriptionCardStateOptions {
   subscription: Subscription;
@@ -167,7 +168,7 @@ export function useSubscriptionCardState({
     pauseStatus = "Paused successfully.";
   } else if (pauseUntilTx.state === "success") {
     pauseStatus = scheduledResumeAt
-      ? `Paused until ${new Date(scheduledResumeAt * 1000).toLocaleString()}.`
+      ? `Paused until ${formatDateTime(new Date(scheduledResumeAt * 1000))}.`
       : "Paused successfully.";
   } else if (pauseTx.state === "failed") {
     pauseStatus = pauseTx.error || "Failed to pause";

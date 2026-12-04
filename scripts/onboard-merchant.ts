@@ -251,7 +251,7 @@ async function main(): Promise<void> {
 
   const manifestResult = ManifestSchema.safeParse(rawManifest);
   if (!manifestResult.success) {
-    throw new Error(`Deployment manifest is invalid: ${manifestResult.error.errors[0].message}`);
+    throw new Error(`Deployment manifest is invalid: ${manifestResult.error.issues[0].message}`);
   }
   const manifest = manifestResult.data;
 

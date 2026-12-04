@@ -56,6 +56,8 @@ export interface CoordinationMetadata {
 interface LockFile {
   pid: number;
   hostname: string;
+  /** Identifies the coordinator instance, so two coordinators in one process don't share a lock. */
+  instanceId?: string;
   shardId: number | null;
   acquiredAt: string;
   expiresAt: string;
@@ -115,6 +117,7 @@ export class FileCoordinator implements ICoordinator {
   private readonly useExclusiveLocking: boolean;
   private lockFilePath: string | null = null;
   private overlapCount = 0;
+  private readonly instanceId = crypto.randomUUID();
 
   constructor(options: CoordinatorOptions = {}) {
     this.totalKeepers = Math.max(1, options.totalKeepers ?? 1);
@@ -155,6 +158,14 @@ export class FileCoordinator implements ICoordinator {
     return shouldProcess;
   }
 
+  private ownsLock(lock: LockFile): boolean {
+    return (
+      lock.pid === process.pid &&
+      lock.hostname === os.hostname() &&
+      lock.instanceId === this.instanceId
+    );
+  }
+
   /**
    * Acquire an exclusive lock for this cycle.
    * In sharded mode, this is optional (each keeper has its own shard).
@@ -182,7 +193,7 @@ export class FileCoordinator implements ICoordinator {
         if (now < expiresAt) {
           // Lock is still valid
           // Check if it's held by this process (re-entrant)
-          if (lock.pid === process.pid && lock.hostname === os.hostname()) {
+          if (this.ownsLock(lock)) {
             // Extend the lock
             const newExpiry = new Date(now + this.lockTtlMs).toISOString();
             lock.expiresAt = newExpiry;
@@ -202,6 +213,7 @@ export class FileCoordinator implements ICoordinator {
       const lock: LockFile = {
         pid: process.pid,
         hostname: os.hostname(),
+        instanceId: this.instanceId,
         shardId: this.keeperId,
         acquiredAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + this.lockTtlMs).toISOString(),
@@ -239,7 +251,7 @@ export class FileCoordinator implements ICoordinator {
         const lock: LockFile = JSON.parse(content);
 
         // Only remove lock if we own it
-        if (lock.pid === process.pid && lock.hostname === os.hostname()) {
+        if (this.ownsLock(lock)) {
           fs.unlinkSync(this.lockFilePath);
         }
       }

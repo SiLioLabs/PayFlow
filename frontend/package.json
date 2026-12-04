@@ -14,7 +14,6 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
-    "test": "vitest run",
     "test": "vitest run && node --test scripts/check-bundle-size.node-test.mjs",
     "test:e2e": "playwright test",
     "catalogue": "ladle serve",
@@ -28,7 +27,7 @@
   "devDependencies": {
     "@eslint/js": "^8.57.0",
     "@playwright/test": "^1.65.1",
-    "@ladle/react": "^4.3.0",
+    "@ladle/react": "^4.1.2",
     "@testing-library/jest-dom": "^7.0.0",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",

@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mockEnqueue = vi.fn(() => 1);
+const mockEnqueue = vi.fn((...args: unknown[]) => (args.length >= 0 ? 1 : 1));
 const mockEnqueueTransaction = vi.fn();
 
 vi.mock("../stellar", () => ({
@@ -48,7 +48,7 @@ describe("useTransaction simulation guard", () => {
 
   it("throws before enqueueing when simulation predicted a failure", async () => {
     const { result } = renderHook(() => useTransaction());
-    let caught: Error | null = null;
+    let caught = null as Error | null;
 
     await act(async () => {
       try {

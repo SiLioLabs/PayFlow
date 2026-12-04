@@ -16,10 +16,9 @@
 #![cfg(test)]
 
 use super::*;
-use crate::errors::ContractError;
 use crate::migration::{SubscriptionV1, CURRENT_VERSION};
 use soroban_sdk::{
-    testutils::{Address as _, Ledger},
+    testutils::Address as _,
     token::{Client as TokenClient, StellarAssetClient},
     Address, Env, Symbol, Vec,
 };
@@ -184,15 +183,6 @@ fn test_migration_subscribe_with_metadata_blocked_below_current_version() {
 // ─────────────────────────────────────────────────────────────────────────────
 // Paged migration tests
 // ─────────────────────────────────────────────────────────────────────────────
-
-/// Helper: bring contract to current version by running migrate with an empty user list.
-/// This is the idempotent / "no existing subscribers" path.
-fn run_migrate_empty(env: &Env, contract_id: &Address) {
-    env.as_contract(contract_id, || {
-        let users: Vec<Address> = Vec::new(env);
-        migration::migrate(env, users);
-    });
-}
 
 /// Paged migration: splitting users into two pages and calling migrate twice
 /// produces the same result as calling migrate once with all users together, and

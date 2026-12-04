@@ -82,7 +82,7 @@ pub(crate) fn setup_funded_user(env: &Env, contract_id: &Address, token_addr: &A
 }
 
 fn assert_last_event(env: &Env, topic: &str) {
-    let events = contract_events(&env);
+    let events = contract_events(env);
     let (_, topics, data) = events.get(events.len() - 1).unwrap();
     let topic_symbol: Symbol = topics.get(0).unwrap().try_into_val(env).unwrap();
     let data_unit: () = data.try_into_val(env).unwrap();
@@ -92,7 +92,7 @@ fn assert_last_event(env: &Env, topic: &str) {
 }
 
 fn assert_last_user_event(env: &Env, topic: &str, user: &Address) {
-    let events = contract_events(&env);
+    let events = contract_events(env);
     let (_, topics, _) = events.get(events.len() - 1).unwrap();
     let topic_symbol: Symbol = topics.get(0).unwrap().try_into_val(env).unwrap();
     let topic_user: Address = topics.get(1).unwrap().try_into_val(env).unwrap();
@@ -105,7 +105,7 @@ fn count_user_events(env: &Env, topic: &str, user: &Address) -> u32 {
     let expected_topic = Symbol::new(env, topic);
     let mut count = 0;
 
-    for (_, topics, _) in contract_events(&env).iter() {
+    for (_, topics, _) in contract_events(env).iter() {
         let topic_symbol: Symbol = topics.get(0).unwrap().try_into_val(env).unwrap();
         if topic_symbol != expected_topic {
             continue;
@@ -289,7 +289,7 @@ fn deactivate_subscription_leaving_index(env: &Env, contract_id: &Address, user:
 /// event log, or `None` when no such event was emitted.
 fn find_batch_charge_skips(env: &Env) -> Option<crate::events::BatchChargeSkipsEventData> {
     let mut found = None;
-    for (_, topics, data) in contract_events(&env).iter() {
+    for (_, topics, data) in contract_events(env).iter() {
         let topic_symbol: Symbol = topics.get(0).unwrap().try_into_val(env).unwrap();
         if topic_symbol == Symbol::new(env, "batch_charge_skips") {
             assert_eq!(

@@ -1,6 +1,6 @@
 /**
  * Standalone mock Soroban RPC server used by the Docker smoke test
- * (.github/workflows/docker-smoke.yml) and for local dry-run testing.
+ * (`docker build`/`docker run` in `scripts/`) and for local dry-run testing.
  *
  * It speaks just enough JSON-RPC for the keeper, indexer and metrics server
  * to complete a full startup / cycle / shutdown against it, with no network

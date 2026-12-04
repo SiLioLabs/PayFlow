@@ -502,9 +502,6 @@ export async function collectHealth(): Promise<{
 
       const health = await getSubscriptionHealth(address);
       const allowance = sub.active ? await getAllowance(address, sub.token) : 0n;
-      const lowAllowance =
-        sub.active && !sub.paused && allowance < sub.amount * 2n;
-
       // Determine fields from on-chain health where possible, fall back to computation
       let withinGrace = health?.within_grace ?? false;
       if (!health && gracePeriod > 0 && sub.active && !sub.paused) {

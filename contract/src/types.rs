@@ -7,20 +7,26 @@
 //! Adding a new `DataKey` variant: append it at the end of the enum to
 //! preserve the established XDR discriminant ordering.
 
-use soroban_sdk::{contracttype, Address, Env, Symbol, Vec};
+use soroban_sdk::{contracttype, Address, Env, String, Symbol, Vec};
 
 // ─────────────────────────────────────────────────────────────
 // Storage keys
 // ─────────────────────────────────────────────────────────────
 
-// Internal storage keys only, never passed across the contract boundary, so
-// they are kept out of the exported spec. Soroban caps exported unions at 50
-// cases and `DataKey` is past that; `export = false` leaves the on-ledger key
-// encoding unchanged.
-#[contracttype(export = false)]
+// Internal storage keys only, never passed across the contract boundary.
+// Since soroban-sdk 30 the exported spec is determined by reachability from the
+// contract boundary (functions, events, errors), so `DataKey` is kept out of it
+// without an explicit `export = false`; the on-ledger key encoding is unchanged.
+#[contracttype]
 #[derive(Clone)]
 pub enum DataKey {
     Subscription(Address),
+    LastInstanceBumpLedger,
+    MigratedToV4(Address),
+    MigratedToV4Count,
+    SubscriptionById(Address, u64),
+    NextSubscriptionId(Address),
+    SettledRevenueByToken(Address, Address),
     Token,
     // Admin
     Admin,
@@ -129,6 +135,13 @@ pub enum DataKey {
     MerchantSubIndexSize(Address),
     // Feature: fixed-term subscription end conditions (max_cycles / end_at)
     SubscriptionTerms(Address),
+    // Feature: one-trial-per-user-per-merchant tracking (persistent, set at
+    // trial grant time so cancel + re-subscribe cannot reset eligibility)
+    TrialUsed(Address, Address),
+    // Feature: pay_per_use idempotency nonces (temporary storage, bounded TTL)
+    PayPerUseNonce(Address, u64),
+    // Feature: per-merchant maximum pay_per_use amount
+    MerchantMaxPerUse(Address),
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -152,7 +165,8 @@ pub const MERCHANT_STATE_TTL_LEDGERS: u32 = 1_555_200; // ~90 days (assuming 5s 
 
 pub use crate::caps::{
     MAX_BATCH_PAUSE_SUBSCRIPTIONS, MAX_BATCH_SIZE_CEILING, MAX_MERCHANT_SUB_COUNT_BATCH,
-    MAX_WHITELIST_BATCH_SIZE, REVENUE_DAY_PAGE_SIZE, SUBSCRIBER_PAGE_SIZE, TOP_MERCHANTS_PAGE_SIZE,
+    MAX_SUBSCRIPTIONS_BATCH, MAX_WHITELIST_BATCH_SIZE, REVENUE_DAY_PAGE_SIZE, SUBSCRIBER_PAGE_SIZE,
+    TOP_MERCHANTS_PAGE_SIZE,
 };
 
 /// The default cap for the admin batch charge/extend entrypoints, sourced from
@@ -314,10 +328,9 @@ pub struct HealthReport {
     pub contract_paused: bool,
     pub token_configured: bool,
     pub admin_configured: bool,
-    /// Placeholder TTL field. On-chain this is a hardcoded `100_000` because
-    /// Soroban does not expose `get_ttl()` outside test builds. Test/testutils
-    /// builds report the real instance TTL. Not an input to `is_healthy`.
-    pub instance_ttl_ledgers: u32,
+    /// Ledgers since the last committed instance TTL maintenance request.
+    /// None until a request is recorded. The host can satisfy a request without extending TTL.
+    pub instance_bump_age_ledgers: Option<u32>,
     pub active_subscription_count: u64,
     pub schema_version: u32,
     pub fee_collector_set: bool,
@@ -363,7 +376,13 @@ pub struct ContractConfig {
     /// Maximum duration of a pause in seconds. 0 means unlimited (default;
     /// preserves pre-feature behavior). Set via `set_max_pause_seconds`.
     pub max_pause_seconds: u64,
+    /// Release version of this WASM (`contract/Cargo.toml` `version`), same as `get_version`.
+    pub version: String,
 }
+
+/// Semver of the build, embedded at compile time from `contract/Cargo.toml`
+/// so a deployed WASM can be tied to a release.
+pub const CONTRACT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 // ─────────────────────────────────────────────────────────────
 // Env-free helpers used by multiple modules

@@ -1,4 +1,5 @@
 import React from "react";
+import { formatDateTime } from "../utils/format";
 
 export type AllowanceHealth = "healthy" | "low" | "none" | "unknown";
 
@@ -84,7 +85,7 @@ export function TrialBadge({ trialEndTimestamp }: TrialBadgeProps) {
     daysRemaining <= 1
       ? "Trial ends today"
       : `Trial ends in ${daysRemaining} day${daysRemaining !== 1 ? "s" : ""}`;
-  const exactDate = new Date(trialEndTimestamp * 1000).toLocaleString();
+  const exactDate = formatDateTime(new Date(trialEndTimestamp * 1000));
 
   return (
     <span

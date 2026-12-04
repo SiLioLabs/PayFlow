@@ -15,7 +15,6 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { MultiEndpointServer } from "./rpc-client.js";
-import { Server } from "@stellar/stellar-sdk/rpc";
 import { redactSecrets } from "./logger.js";
 import { logger as rootLogger } from "./logger.js";
 

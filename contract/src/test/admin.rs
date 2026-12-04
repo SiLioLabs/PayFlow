@@ -698,7 +698,7 @@ fn test_merchant_fee_override_bounds_and_operator_assignment() {
         "unset merchants inherit the global rate"
     );
     assert!(
-        matches!(client.try_set_merchant_fee_bps(&merchant, &Some(50)), Err(Ok(error)) if error == ContractError::InvalidMerchantFeeBps.into())
+        matches!(client.try_set_merchant_fee_bps(&merchant, &Some(50)), Err(Ok(error)) if error == crate::errors::ContractErrorExt::InvalidMerchantFeeBps.into())
     );
     client.set_merchant_fee_bps(&merchant, &None);
     assert_eq!(client.get_merchant_fee_bps(&merchant), None);

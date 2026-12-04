@@ -87,7 +87,7 @@ defaults in [`scripts/.env.example`](../scripts/.env.example).
 | --- | --- | --- | --- | --- |
 | `KEEPER_PUBLIC_KEY` | string | — | keeper | Stellar public key: starts with `G`, 56 chars. Source account public key |
 | `ALLOW_MAINNET` | boolean | `false` | keeper | `"true"` required to use the mainnet passphrase — startup fails if the mainnet passphrase is selected without it |
-| `DATABASE_URL` | string | — | indexer | `postgres://` or `postgresql://` URL; indexes into PostgreSQL instead of SQLite (see [operations/indexer-postgres.md](operations/indexer-postgres.md)) |
+| `DATABASE_URL` | string | — | indexer | `postgres://` or `postgresql://` URL; indexes into PostgreSQL instead of SQLite (see [operations/INDEXER-POSTGRES.md](operations/INDEXER-POSTGRES.md)) |
 | `WEBHOOK_ENDPOINTS_FILE` | string | — | watch-events | Path to a JSON endpoints file (see `scripts/webhook-endpoints.example.json`); multiple webhook endpoints with event filters and key-id secret rotation, replaces `WEBHOOK_URL`/`WEBHOOK_SECRET` when set |
 | `WEBHOOK_LEGACY_SIGNATURE` | string | sends by default | webhook, watch-events | `"false"` to disable; also sends the legacy body-only signature header (transition, see MERCHANT-INTEGRATION.md) |
 | `ADMIN_SECRET_KEY` | string | — | soroban-admin, onboard-merchant | Admin signing key. Secret |

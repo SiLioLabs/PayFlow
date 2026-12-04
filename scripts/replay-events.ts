@@ -16,7 +16,6 @@
  *   1 — invalid arguments or replay failure
  */
 
-import { Contract, Networks } from "@stellar/stellar-sdk";
 import { MultiEndpointServer } from "./rpc-client.js";
 import { logger } from "./logger";
 
@@ -134,7 +133,7 @@ function parseEvent(rawEvent: any): ReplayEvent {
  * Upsert behavior: if an event with the same txHash + eventName + address already
  * exists, it is updated rather than duplicated.
  */
-async function upsertEvent(event: ReplayEvent): Promise<void> {
+async function upsertEvent(_event: ReplayEvent): Promise<void> {
   // In a production setup, this would call the existing indexer's upsert API.
   // For now, this provides the integration point where the indexer service
   // should be invoked. The indexer handles:

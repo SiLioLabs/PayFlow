@@ -191,7 +191,7 @@ describe("CONTRACT_ERRORS conformance with contract/src/errors.rs", () => {
       expect(
         deprecatedVariants.map((v) => v.code).sort((a, b) => a - b),
         "The deprecated codes this test documents changed; update this file and the errors.ts header table."
-      ).toEqual([30, 31, 37]);
+      ).toEqual([37]);
     });
 
     for (const { name, code } of deprecatedVariants) {

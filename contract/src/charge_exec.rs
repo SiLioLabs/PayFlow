@@ -12,8 +12,8 @@ use crate::subscription_history;
 use crate::validation;
 use crate::whitelist;
 use crate::{
-    extend_subscription_ttl, DataKey, LastChargeRecord, Subscription, SUBSCRIPTION_TTL_LEDGERS,
-    MAX_AMOUNT,
+    extend_subscription_ttl, DataKey, LastChargeRecord, Subscription, SubscriptionTerms,
+    MAX_AMOUNT, SUBSCRIPTION_TTL_LEDGERS,
 };
 
 /// Sets `merchant`'s per-call maximum `pay_per_use` amount. Enforced
@@ -117,18 +117,6 @@ impl DryRunSkipOutcome {
             DryRunSkipOutcome::NotDue => ChargeSimResult::NotDue,
             DryRunSkipOutcome::GracePeriodElapsed => ChargeSimResult::GracePeriodElapsed,
             DryRunSkipOutcome::ProceedToAllowance => ChargeSimResult::WouldSucceed,
-        }
-    }
-
-    pub(crate) fn into_batch_result(self) -> ChargeResult {
-        match self {
-            DryRunSkipOutcome::NoSubscription => ChargeResult::NoSubscription,
-            DryRunSkipOutcome::ContractPaused => ChargeResult::Inactive,
-            DryRunSkipOutcome::SubscriptionPaused => ChargeResult::Paused,
-            DryRunSkipOutcome::Inactive => ChargeResult::Inactive,
-            DryRunSkipOutcome::NotDue => ChargeResult::Skipped,
-            DryRunSkipOutcome::GracePeriodElapsed => ChargeResult::GracePeriodElapsed,
-            DryRunSkipOutcome::ProceedToAllowance => ChargeResult::Charged,
         }
     }
 }
@@ -433,7 +421,9 @@ pub fn end_condition_reached(terms: Option<&SubscriptionTerms>, now: u64) -> boo
         return false;
     };
     terms.end_at.is_some_and(|end| now > end)
-        || terms.max_cycles.is_some_and(|max| terms.charges_made >= max)
+        || terms
+            .max_cycles
+            .is_some_and(|max| terms.charges_made >= max)
 }
 
 /// Fee-aware transfer, bookkeeping, and persistence shared by `charge()`,
@@ -481,7 +471,9 @@ pub fn execute_charge(
     let mut completed_after: Option<u32> = None;
     if let Some(mut terms) = storage::get_subscription_terms(env, user) {
         terms.charges_made = terms.charges_made.saturating_add(1);
-        let cycles_done = terms.max_cycles.is_some_and(|max| terms.charges_made >= max);
+        let cycles_done = terms
+            .max_cycles
+            .is_some_and(|max| terms.charges_made >= max);
         let past_end = terms.end_at.is_some_and(|end| now >= end);
         if cycles_done || past_end {
             sub.active = false;
@@ -504,7 +496,6 @@ pub fn execute_charge(
         fee::effective_fee_bps(env, &sub.merchant),
     );
 
-    if plan.tip > 0 {
     if let Some(total_charges) = completed_after {
         // Same counter bookkeeping as `cancel_inner` on the active -> inactive edge.
         subscription_count::decrement(env);
@@ -514,7 +505,7 @@ pub fn execute_charge(
         events::publish_subscription_completed(env, user, total_charges);
     }
 
-    if tip > 0 {
+    if plan.tip > 0 {
         if let Some(keeper_addr) = keeper {
             events::publish_keeper_tip(env, keeper_addr, user, plan.tip);
         }
