@@ -49,10 +49,10 @@ contract/
 └── test_snapshots/      # soroban-sdk test snapshot JSON
 ```
 
-Release WASM path (after `cargo build -p flowpay --release --target wasm32-unknown-unknown` from the repository root):
+Release WASM path (after `stellar contract build` from the repository root):
 
 ```text
-target/wasm32-unknown-unknown/release/flowpay.wasm
+target/wasm32v1-none/release/flowpay.wasm
 ```
 
 ### `contract/src/`

@@ -55,7 +55,7 @@ Or directly from the crate:
 cd vesting
 cargo check
 cargo test
-cargo build --release --target wasm32-unknown-unknown
+stellar contract build
 ```
 
-The release WASM is written to `vesting/target/wasm32-unknown-unknown/release/academy_vesting.wasm`.
+The release WASM is written to `target/wasm32v1-none/release/academy_vesting.wasm` (workspace root).

@@ -87,7 +87,7 @@ Hardened deployment pipeline with preflight checklist.  Run before any `upgrade(
 ```bash
 # Full preflight with WASM hash verification
 npx ts-node scripts/deploy-pipeline.ts \
-  --wasm target/wasm32-unknown-unknown/release/flowpay.wasm \
+  --wasm target/wasm32v1-none/release/flowpay.wasm \
   --contract $CONTRACT_ID \
   --source $SOROBAN_SOURCE_ACCOUNT
 
@@ -1562,7 +1562,7 @@ When upgrading the FlowPay smart contract, it is crucial to ensure that the inte
      --snapshot before-upgrade.json \
      --max-drift 0 \
      --report pre-upgrade-report.json \
-     --wasm ./target/wasm32-unknown-unknown/release/flowpay.wasm
+     --wasm ./target/wasm32v1-none/release/flowpay.wasm
    \\\
    - **Schema Version**: Ensures the existing on-chain schema is safe to upgrade to the new version.
    - **Active Count Drift**: Cross-checks \get_active_count()\ with the snapshot \count\. Fails (CI-like exit code \1\) if the drift exceeds \--max-drift\.

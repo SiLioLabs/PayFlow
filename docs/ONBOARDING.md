@@ -55,20 +55,20 @@ cargo 1.95.0 (f2d3ce0bd 2026-03-21)
 
 ### 1.2 Add the WASM compilation target
 
-Soroban contracts compile to WebAssembly, so you need the `wasm32-unknown-unknown` target in addition to your native Rust toolchain:
+Soroban contracts compile to WebAssembly, so you need the `wasm32v1-none` target in addition to your native Rust toolchain:
 
 ```bash
-rustup target add wasm32-unknown-unknown
+rustup target add wasm32v1-none
 ```
 
 Expected output:
 
 ```text
-info: downloading component 'rust-std' for 'wasm32-unknown-unknown'
-info: installing component 'rust-std' for 'wasm32-unknown-unknown'
+info: downloading component 'rust-std' for 'wasm32v1-none'
+info: installing component 'rust-std' for 'wasm32v1-none'
 ```
 
-(If it's already installed, you'll instead see `info: component rust-std for target wasm32-unknown-unknown is up to date` — that's fine too.)
+(If it's already installed, you'll instead see `info: component rust-std for target wasm32v1-none is up to date` — that's fine too.)
 
 ### 1.3 Install the Soroban / Stellar CLI
 
@@ -381,7 +381,7 @@ For environment variable alignment issues (RPC URL, network passphrase, contract
 
 | Problem                                                                              | Likely cause                                                                                                        | Fix                                                                                                                                                                                                                                                            |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `error[E0463]: can't find crate for 'core'` (or similar) when building the contract  | Missing the `wasm32-unknown-unknown` target                                                                         | `rustup target add wasm32-unknown-unknown`                                                                                                                                                                                                                     |
+| `error[E0463]: can't find crate for 'core'` (or similar) when building the contract  | Missing the `wasm32v1-none` target                                                                         | `rustup target add wasm32v1-none`                                                                                                                                                                                                                     |
 | `cargo test` fails with `unresolved import` or dependency errors right after cloning | Stale/partial `Cargo.lock` or first-time dependency download interrupted                                            | `cd contract && cargo clean && cargo test`                                                                                                                                                                                                                     |
 | `npm run test` / `npm run build` fails immediately with module-not-found errors      | `npm install` wasn't run, or was run in the wrong directory                                                         | Make sure you're in `frontend/` (not repo root) before running `npm install`                                                                                                                                                                                   |
 | `cargo clippy -- -D warnings` fails on code you didn't touch                         | You're on a stale `master` that predates a clippy/toolchain update                                                  | `git fetch origin && git rebase origin/master`                                                                                                                                                                                                                 |

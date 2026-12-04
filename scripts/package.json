@@ -49,5 +49,8 @@
     "tsx": "^4.19.2",
     "typescript": "^5.4.0",
     "vitest": "^2.1.9"
+  },
+  "overrides": {
+    "toml": "5.0.1"
   }
 }
