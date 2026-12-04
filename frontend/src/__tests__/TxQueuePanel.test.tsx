@@ -67,8 +67,8 @@ describe("TxQueuePanel", () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByTestId("tx-preview-fee-2")).toHaveTextContent("0.0001200 XLM");
-      expect(screen.getByTestId("tx-preview-error-1")).toHaveTextContent("#8");
+      expect(screen.getByText(/Estimated fee: 0\.0001200 XLM/)).toBeInTheDocument();
+      expect(screen.getByText(/Simulation: .*\(#8\)/)).toBeInTheDocument();
     });
   });
 

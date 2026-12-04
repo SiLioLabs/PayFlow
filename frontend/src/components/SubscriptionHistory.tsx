@@ -2,11 +2,12 @@ import React, { useMemo, useRef, useState } from "react";
 import { useContractEvents } from "../hooks/useContractEvents";
 import { ChargeEvent } from "../types";
 import { STROOPS_PER_XLM } from "../constants";
-import { explorerTxUrl } from "../stellar";
+import { explorerTxUrl, NETWORK_PASSPHRASE } from "../stellar";
 import Spinner from "./Spinner";
 import CopyButton from "./CopyButton";
 import { ChargeHistorySkeleton } from "./Skeleton";
 import ChargeReceipt from "./ChargeReceipt";
+import { formatDate } from "../utils/format";
 
 interface Props {
   userKey: string;
@@ -510,7 +511,7 @@ export default function SubscriptionHistory({ userKey }: Props) {
                 </span>
                 <div style={{ display: "flex", alignItems: "center", gap: "var(--space-1)" }}>
                   <a
-                    href={explorerTxUrl(event.txHash)}
+                    href={explorerTxUrl(event.txHash, NETWORK_PASSPHRASE)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="merchant-row__address"

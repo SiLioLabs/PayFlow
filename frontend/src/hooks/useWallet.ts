@@ -32,7 +32,8 @@ export function useWallet() {
   const walletStatus = useWalletStatus();
   const { setConnected, reset, setConnecting, setError } = walletStatus;
 
-  const activeAdapter = AVAILABLE_WALLETS.find((a) => a.id === activeAdapterId) || null;
+  const activeAdapter: WalletAdapter | null =
+    AVAILABLE_WALLETS.find((a) => a.id === activeAdapterId) || null;
 
   useEffect(() => {
     let mounted = true;

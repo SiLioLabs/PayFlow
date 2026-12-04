@@ -32,6 +32,7 @@ import { useToast } from "../hooks/useToast";
 import { friendlyError } from "../utils/errors";
 import { useDirtyPreroute } from "../hooks/useDirtyPreroute";
 import StroopInput from "./StroopInput";
+import { useTranslation } from "../i18n";
 import ConfirmModal from "./ConfirmModal";
 
 interface Props {
@@ -90,6 +91,7 @@ export default function SubscribeForm({
   isPaused = false,
   isOffline = false,
 }: Props) {
+  const { t } = useTranslation();
   const [linkParams] = useState<SubscribeLinkParams>(() =>
     parseSubscribeLinkParams(window.location.search, userKey)
   );
@@ -123,7 +125,12 @@ export default function SubscribeForm({
   const amountString =
     amountStroops !== null ? (Number(amountStroops) / STROOPS_PER_XLM).toString() : "";
   const fields: FormFields = { merchant, amount: amountString, interval, tokenAddress };
-  const referrerValidation = validateReferrer(referrer, userKey);
+  const referrerValidation = validateReferrer(
+    referrer,
+    userKey,
+    t("subscribe.validation.invalidAddress"),
+    t("subscribe.validation.selfReferral"),
+  );
   const trialDaysValue = Number(trialDays);
   const trialValid =
     trialDays.trim() !== "" &&
@@ -247,9 +254,9 @@ export default function SubscribeForm({
       );
       const hash = await onSign(xdr);
       setShowConfirm(false);
-      setStatus(`Subscribed! tx: ${hash.slice(0, 12)}…`);
-      addToast("Subscribed!", "success", hash);
-      announce?.("Transaction confirmed");
+      setStatus(`${t("subscribe.success")} tx: ${hash.slice(0, 12)}…`);
+      addToast(t("subscribe.success"), "success", hash);
+      announce?.(t("subscribe.announced.confirmed"));
       onSuccess();
     } catch (err: unknown) {
       const msg = `Error: ${friendlyError(err instanceof Error ? err.message : String(err))}`;
@@ -326,7 +333,7 @@ export default function SubscribeForm({
       {/* Amount Field */}
       <div data-testid="amount-wrapper" onBlur={() => handleBlur("amount")}>
         <StroopInput
-          label="Amount"
+          label={t("subscribe.amount.label")}
           onChange={setAmountStroops}
           disabled={pending || isPaused}
           isInvalid={Boolean(amountError)}

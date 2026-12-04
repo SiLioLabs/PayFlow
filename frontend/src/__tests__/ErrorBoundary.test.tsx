@@ -133,7 +133,7 @@ describe("ErrorBoundary — reporter invocation", () => {
 
   it("redacts a Stellar address embedded in the error message", () => {
     const reporter = vi.fn();
-    function AddressBomb() {
+    function AddressBomb(): JSX.Element {
       throw new Error(`user ${PUB_KEY} not found`);
     }
     render(

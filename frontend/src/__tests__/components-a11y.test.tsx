@@ -116,13 +116,13 @@ describe("Accessibility Audit: Primary Components & Modals", () => {
 
     it("AllowanceDisplay has no accessibility violations", async () => {
       const { container } = render(
-        <AllowanceDisplay owner={MOCK_USER} subscriptionAmount={10000000n} />
+        <AllowanceDisplay userKey={MOCK_USER} subscriptionAmount={10000000n} refreshTrigger={0} />
       );
       await checkA11y(container);
     });
 
     it("BalanceDisplay has no accessibility violations", async () => {
-      const { container } = render(<BalanceDisplay publicKey={MOCK_USER} />);
+      const { container } = render(<BalanceDisplay address={MOCK_USER} />);
       await checkA11y(container);
     });
 
@@ -153,7 +153,6 @@ describe("Accessibility Audit: Primary Components & Modals", () => {
             userKey={MOCK_USER}
             onSign={vi.fn().mockResolvedValue("tx-hash")}
             onRefresh={vi.fn()}
-            announce={vi.fn()}
           />
         </ToastProvider>
       );
@@ -195,7 +194,6 @@ describe("Accessibility Audit: Primary Components & Modals", () => {
               id: 1,
               message: "Subscription updated successfully",
               variant: "success",
-              timestamp: Date.now(),
             },
           ]}
           onRemove={vi.fn()}
@@ -208,7 +206,7 @@ describe("Accessibility Audit: Primary Components & Modals", () => {
 
     it("TxQueuePanel has no accessibility violations", async () => {
       const { container } = render(
-        <TxQueuePanel isOpen={true} onClose={vi.fn()} />
+        <TxQueuePanel />
       );
       await checkA11y(container);
     });
@@ -218,10 +216,11 @@ describe("Accessibility Audit: Primary Components & Modals", () => {
     it("DailyLimitModal has no accessibility violations", async () => {
       const { container } = render(
         <DailyLimitModal
-          user={MOCK_USER}
+          userKey={MOCK_USER}
           onClose={vi.fn()}
           onSign={vi.fn().mockResolvedValue("tx-hash")}
           onSuccess={vi.fn()}
+          announce={vi.fn()}
         />
       );
       await checkA11y(container);
@@ -259,7 +258,7 @@ describe("Accessibility Audit: Primary Components & Modals", () => {
           adapters={AVAILABLE_WALLETS}
           onSelect={vi.fn()}
           onClose={vi.fn()}
-          connectionStatus="idle"
+          connectionStatus="notStarted"
           error={null}
         />
       );

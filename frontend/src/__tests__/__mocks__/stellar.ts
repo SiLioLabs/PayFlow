@@ -1,13 +1,7 @@
 import { vi } from "vitest";
 import type {
-  MerchantSubscriber,
-  ContractEvent,
   SubscriptionHealth,
   ChargeSimResult,
-  ContractHealthReport,
-  ContractHealthCheckReport,
-  ProtocolStats,
-  DailyLimitStatus,
 } from "../../stellar";
 
 // ── Config ────────────────────────────────────────────────────────────────────
@@ -27,9 +21,9 @@ export const server = {
 };
 
 export const getServer = vi.fn(() => server);
-export const horizonBaseUrl = vi.fn((passphrase?: string) => "https://horizon-testnet.stellar.org");
-export const explorerBaseUrl = vi.fn((passphrase?: string) => "https://stellar.expert/explorer/testnet");
-export const explorerTxUrl = vi.fn((hash: string, _passphrase?: string) => `https://stellar.expert/explorer/testnet/tx/${hash}`);
+export const horizonBaseUrl = vi.fn(() => "https://horizon-testnet.stellar.org");
+export const explorerBaseUrl = vi.fn(() => "https://stellar.expert/explorer/testnet");
+export const explorerTxUrl = vi.fn((hash: string) => `https://stellar.expert/explorer/testnet/tx/${hash}`);
 export const isValidContractIdShape = vi.fn((id: string) => typeof id === "string" && id.startsWith("C") && id.length === 56);
 export const addressVal = vi.fn();
 export const VALIDATION_TIMEOUT_MS = 30_000;

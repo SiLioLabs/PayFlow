@@ -11,7 +11,7 @@ describe("ConnectWallet", () => {
     expect(onConnect).toHaveBeenCalledOnce();
 
     rerender(<ConnectWallet onConnect={onConnect} error={null} loading />);
-    expect(screen.getByRole("button")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Connecting…" })).toBeDisabled();
   });
 
   it("renders a connection error accessibly", () => {

@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState } from "react";
 import type { Notification, ToastVariant } from "../hooks/useToast";
-import { explorerTxUrl } from "../stellar";
+import { formatTime } from "../utils/format";
+import { explorerTxUrl, NETWORK_PASSPHRASE } from "../stellar";
 import type { NotificationPreferences } from "../context/ToastContext";
 
 interface Props {
@@ -304,7 +305,7 @@ export default function NotificationCenter({
                   {n.txHash && (
                     <a
                       href={
-                        explorerBase ? `${explorerBase}/tx/${n.txHash}` : explorerTxUrl(n.txHash)
+                        explorerBase ? `${explorerBase}/tx/${n.txHash}` : explorerTxUrl(n.txHash, NETWORK_PASSPHRASE)
                       }
                       target="_blank"
                       rel="noopener noreferrer"

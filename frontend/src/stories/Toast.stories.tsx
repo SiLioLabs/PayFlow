@@ -15,8 +15,6 @@ function makeToast(overrides: Partial<Toast>): Toast {
     id: _id++,
     message: "Something happened",
     variant: "info",
-    remainingMs: 5000,
-    paused: false,
     ...overrides,
   };
 }
@@ -25,7 +23,7 @@ export const AllVariants: Story = () => {
   const [toasts, setToasts] = useState<Toast[]>([
     makeToast({ variant: "success", message: "Subscription activated successfully." }),
     makeToast({ variant: "error", message: "Transaction failed: insufficient balance." }),
-    makeToast({ variant: "warning", message: "Allowance is below the recommended 3× threshold." }),
+    makeToast({ variant: "info", message: "Allowance is below the recommended 3× threshold." }),
     makeToast({ variant: "info", message: "Refreshing charge history…" }),
   ]);
 

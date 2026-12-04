@@ -17,7 +17,7 @@ export async function checkA11y(
     rules: {
       // In JSDOM, region landmark rules are typically provided by page-level layout shells
       region: { enabled: false },
-      ...options?.rules,
+      ...(options?.rules as Record<string, { enabled: boolean }> | undefined),
     },
     ...options,
   });
