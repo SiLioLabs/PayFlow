@@ -7,5 +7,5 @@
   "feeBps": 0,
   "feeCollector": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
   "initialMerchants": [],
-  "wasmPath": "target/wasm32-unknown-unknown/release/flowpay.wasm"
+  "wasmPath": "target/wasm32v1-none/release/flowpay.wasm"
 }

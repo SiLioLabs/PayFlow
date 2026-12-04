@@ -9,7 +9,7 @@ Covers building the FlowPay contract, deploying to Testnet with `scripts/deploy-
 | Tool             | Version | Install                                     |
 | ---------------- | ------- | ------------------------------------------- |
 | Rust             | 1.78+   | `curl https://sh.rustup.rs -sSf \| sh`      |
-| wasm32 target    | —       | `rustup target add wasm32-unknown-unknown`  |
+| wasm32 target    | —       | `rustup target add wasm32v1-none`  |
 | Stellar CLI      | current | used by the pipeline as `stellar contract deploy` |
 | Soroban CLI      | 21.x    | `cargo install --locked soroban-cli` (invokes and reads) |
 | Node.js          | 18+     | [nodejs.org](https://nodejs.org/)           |
@@ -37,13 +37,13 @@ cd scripts && npm install && cd ..
 From the repository root:
 
 ```bash
-cargo build -p flowpay --release --target wasm32-unknown-unknown
+stellar contract build
 ```
 
 The artifact used by [`deployments/config.json`](../deployments/config.json) and `scripts/deploy-pipeline.ts` is:
 
 ```text
-target/wasm32-unknown-unknown/release/flowpay.wasm
+target/wasm32v1-none/release/flowpay.wasm
 ```
 
 The pipeline also runs this build as its first step unless `deployments/manifest.json` already records `steps.build = true`.
@@ -95,7 +95,7 @@ npx tsx scripts/deploy-pipeline.ts
 
 The pipeline, in order:
 
-1. **Build** — `cargo build -p flowpay --release --target wasm32-unknown-unknown` from the repository root.
+1. **Build** — `stellar contract build` from the repository root.
 2. **Deploy** — `stellar contract deploy --wasm <wasmPath> --source <DEPLOYER_SECRET_KEY> --rpc-url <rpcUrl> --network-passphrase <networkPassphrase>`. Parses a `C…` contract ID from stdout.
 3. **Initialize** — `initialize(token, admin)` unless `contract_health_check` already reports `admin_configured` and `token_configured`.
 4. **Health gate (in-pipeline)** — re-reads `contract_health_check` and aborts if token/admin are not configured.
@@ -307,7 +307,7 @@ Production upgrades are **two-step**: `propose_upgrade` then `commit_upgrade`. D
 
 ```bash
 CONTRACT_ID=<CONTRACT_ID> npx tsx scripts/pre-upgrade-check.ts
-CONTRACT_ID=<CONTRACT_ID> npx tsx scripts/pre-upgrade-check.ts --wasm target/wasm32-unknown-unknown/release/flowpay.wasm
+CONTRACT_ID=<CONTRACT_ID> npx tsx scripts/pre-upgrade-check.ts --wasm target/wasm32v1-none/release/flowpay.wasm
 ```
 
 From `scripts/`: `npm run pre-upgrade-check` → `tsx pre-upgrade-check.ts`.
@@ -328,7 +328,7 @@ npx tsx scripts/snapshot-diff.ts before.json after.json
 soroban contract upload \
   --source admin \
   --network testnet \
-  --wasm target/wasm32-unknown-unknown/release/flowpay.wasm
+  --wasm target/wasm32v1-none/release/flowpay.wasm
 
 # 2. Propose
 soroban contract invoke \

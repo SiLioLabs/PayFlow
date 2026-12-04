@@ -95,7 +95,7 @@ soroban contract invoke \
 A corrective upgrade is a separate, verified maintenance action. Build the exact tagged source, record the SHA-256, and perform the two-step ceremony in [two_step_admin_playbooks.md](TWO-STEP-ADMIN-PLAYBOOKS.md).
 
 ```bash
-sha256sum contract/target/wasm32-unknown-unknown/release/payflow.wasm
+sha256sum contract/target/wasm32v1-none/release/payflow.wasm
 
 export WASM_HASH_HEX="<SHA256_HEX>"
 

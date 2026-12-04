@@ -68,7 +68,7 @@ These are well-scoped tasks that don't require deep knowledge of the whole codeb
 curl https://sh.rustup.rs -sSf | sh
 
 # Add WASM target
-rustup target add wasm32-unknown-unknown
+rustup target add wasm32v1-none
 
 # Install Soroban CLI
 cargo install --locked soroban-cli
@@ -236,7 +236,7 @@ npm run generate:types
 This invokes `scripts/generate-types.sh`, which requires either:
 
 - `CONTRACT_ID` env var pointing to a deployed contract, or
-- A compiled WASM artifact at `target/wasm32-unknown-unknown/release/flowpay.wasm`
+- A compiled WASM artifact at `target/wasm32v1-none/release/flowpay.wasm`
 
 ### Output Location
 

@@ -35,7 +35,7 @@ Complete these items **before** kickoff with an external auditor.
 ### Access for auditors
 
 - [ ] Read access to the GitHub repo (or a mirror) at the tagged commit
-- [ ] Build instructions: Rust toolchain, `wasm32-unknown-unknown`, `cd contract && cargo test`
+- [ ] Build instructions: Rust toolchain, `wasm32v1-none`, `cd contract && cargo test`
 - [ ] Point of contact for private questions (security@payflow.dev)
 
 ---

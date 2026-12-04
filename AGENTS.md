@@ -35,7 +35,7 @@ PayFlow is the product and repository name. It is a decentralized subscription a
 
 ### Prerequisites
 
-- Rust 1.78+ with `wasm32-unknown-unknown` target.
+- Rust 1.84+ with `wasm32v1-none` target.
 - Soroban CLI.
 - Node.js 18+.
 
@@ -48,7 +48,7 @@ PayFlow is the product and repository name. It is a decentralized subscription a
 
 ### Contract (`/contract`)
 
-- **Build:** `cargo build --release --target wasm32-unknown-unknown`
+- **Build:** `stellar contract build`
 - **Test:** `cargo test`
 
 ### Frontend (`/frontend`)
