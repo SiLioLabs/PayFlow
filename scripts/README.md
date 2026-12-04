@@ -732,6 +732,8 @@ stay empty unless a process records into this registry.
 
 Dashboard JSON: [`grafana-dashboard.json`](grafana-dashboard.json)
 
+Fee and alerting dashboard (matches `alerts.yml`): [`grafana-dashboard-keeper-fees.json`](grafana-dashboard-keeper-fees.json)
+
 | Property            | Value                                       |
 | ------------------- | ------------------------------------------- |
 | Title               | PayFlow Keeper                              |

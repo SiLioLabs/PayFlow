@@ -11,6 +11,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { Keypair } from "@stellar/stellar-sdk";
 
 // Mock @stellar/stellar-sdk/rpc before importing rpc-client
 vi.mock("@stellar/stellar-sdk/rpc", () => ({
@@ -144,7 +145,7 @@ describe("simulateAndAssemble", () => {
 
 describe("EnvSigner", () => {
   // Use a known Stellar testnet key for unit testing
-  const TEST_SECRET = "SCEZR7VGZJJBYNWZXURHBFVJHFGWRRTXH74FQPQCJFQX4WAFCNBHQJ4";
+  const TEST_SECRET = Keypair.random().secret();
 
   it("exposes the correct public key", () => {
     const signer = new EnvSigner(TEST_SECRET);

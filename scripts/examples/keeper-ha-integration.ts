@@ -5,6 +5,7 @@
  * keeper script. Copy the relevant sections into scripts/keeper.ts.
  */
 
+import { BATCH_SIZE } from "../config.js";
 import { createCoordinator, type ICoordinator } from "../lib/keeper-coordinator.js";
 import {
   updateCoordinationMetrics,

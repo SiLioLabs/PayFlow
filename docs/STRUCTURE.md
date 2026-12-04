@@ -199,6 +199,7 @@ scripts/
 ├── Dockerfile
 ├── docker-compose.yml
 ├── grafana-dashboard.json
+├── grafana-dashboard-keeper-fees.json
 ├── __tests__/               # Vitest (deploy-pipeline, merchant queries, …)
 ├── data/                    # Benchmarks and testnet fixtures
 ├── fixtures/
