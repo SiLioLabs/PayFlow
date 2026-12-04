@@ -12,7 +12,7 @@ Use this page to navigate the guides under `docs/`. Every link below resolves to
 | [`API.md`](API.md) | Full contract function reference (auth, errors, events) |
 | [`SECURITY.md`](SECURITY.md) | Security model, threat model, auth matrix, responsible disclosure |
 | [`DAILY-LIMITS.md`](DAILY-LIMITS.md) | Per-user daily spending caps for `pay_per_use` / `pay_per_use_to` |
-| [`limits.md`](limits.md) | Batch and pagination caps enforced by the contract |
+| [`LIMITS.md`](LIMITS.md) | Batch and pagination caps enforced by the contract |
 | [`TESTING.md`](TESTING.md) | Running contract, frontend, and scripts tests |
 | [`DEPLOYMENT.md`](DEPLOYMENT.md) | Deploy pipeline and health gates |
 | [`MAINNET-DEPLOYMENT.md`](MAINNET-DEPLOYMENT.md) | Mainnet go-live checklist |
@@ -20,6 +20,8 @@ Use this page to navigate the guides under `docs/`. Every link below resolves to
 | [`FRONTEND.md`](FRONTEND.md) | Frontend architecture guide |
 | [`FRONTEND-COMPONENTS.md`](FRONTEND-COMPONENTS.md) | Frontend component reference (props, hooks, services) |
 | [`KEEPER.md`](KEEPER.md) | Keeper runtime, flags, and configuration |
+| [`RUNBOOK.md`](RUNBOOK.md) | Keeper alert response procedures |
+| [`../scripts/lib/README-COORDINATION.md`](../scripts/lib/README-COORDINATION.md) | Multi-keeper coordination (sharding and locks) |
 | [`ONBOARDING.md`](ONBOARDING.md) | Contributor onboarding walkthrough |
 
 ## Integrations
@@ -34,7 +36,8 @@ This guide is aligned with [`FRONTEND.md`](FRONTEND.md) and the codebase under `
 
 | Document | Purpose |
 |----------|---------|
-| [`development/CI-WORKFLOWS.md`](development/CI-WORKFLOWS.md) | Current CI behavior and recommended Vitest / scripts typecheck YAML |
+| [`development/CI-WORKFLOWS.md`](development/CI-WORKFLOWS.md) | Local checks to run before a PR (the repository has no CI workflows) |
+| [`ACCESSIBILITY-MANUAL-CHECKLIST.md`](ACCESSIBILITY-MANUAL-CHECKLIST.md) | Manual accessibility test checklist |
 | [`development/NETWORK-MATRIX.md`](development/NETWORK-MATRIX.md) | Aligning frontend, scripts, and contract tests on the same network |
 | [`development/PERFORMANCE-BENCHMARKING.md`](development/PERFORMANCE-BENCHMARKING.md) | Contract benchmark interpretation and regression detection |
 | [`development/TESTING-RUNBOOK.md`](development/TESTING-RUNBOOK.md) | Contract test patterns: ledger time, mocking, panic testing |

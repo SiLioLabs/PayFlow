@@ -16,10 +16,9 @@
 #![cfg(test)]
 
 use super::*;
-use crate::errors::ContractError;
 use crate::migration::{SubscriptionV1, CURRENT_VERSION};
 use soroban_sdk::{
-    testutils::{Address as _, Ledger},
+    testutils::Address as _,
     token::{Client as TokenClient, StellarAssetClient},
     Address, Env, Symbol, Vec,
 };

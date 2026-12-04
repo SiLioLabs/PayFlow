@@ -31,7 +31,7 @@ pub fn require_trial_unused(env: &Env, user: &Address, merchant: &Address) {
     let key = DataKey::TrialUsed(user.clone(), merchant.clone());
     let used: bool = env.storage().persistent().get(&key).unwrap_or(false);
     if used {
-        env.panic_with_error(crate::errors::ContractError::TrialAlreadyUsed);
+        env.panic_with_error(crate::errors::ContractErrorExt::TrialAlreadyUsed);
     }
 }
 
@@ -74,11 +74,7 @@ pub fn extend_trial(env: &Env, user: &Address, additional_seconds: u64) {
 
     // Total-trial cap: the trial end may never sit more than one year ahead of
     // the current ledger time, no matter how many capped extensions are chained.
-    let max_trial_end = env
-        .ledger()
-        .timestamp()
-        .checked_add(MAX_TOTAL_TRIAL)
-        .unwrap_or(u64::MAX);
+    let max_trial_end = env.ledger().timestamp().saturating_add(MAX_TOTAL_TRIAL);
     if sub.last_charged > max_trial_end {
         env.panic_with_error(crate::errors::ContractError::TrialExtensionExceedsMaximum);
     }

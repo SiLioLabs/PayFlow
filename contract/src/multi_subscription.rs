@@ -79,7 +79,7 @@ pub(super) fn create(
         .unwrap_or_else(|| env.panic_with_error(ContractError::ArithmeticOverflow));
     let slot = key(env, &user, id);
     if id == 0 || persistent.has(&slot) {
-        env.panic_with_error(ContractError::SubscriptionIdAlreadyExists);
+        env.panic_with_error(crate::errors::ContractErrorExt::SubscriptionIdAlreadyExists);
     }
 
     persistent.set(&slot, &sub);

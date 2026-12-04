@@ -561,7 +561,9 @@ fn subscribe_n(
         } else {
             add_funded_user(env, contract_id, token_addr)
         };
-        client.subscribe(&user, merchant, &1_0000000, &86400, token_addr, &None, &None);
+        client.subscribe(
+            &user, merchant, &1_0000000, &86400, token_addr, &None, &None,
+        );
         users.push_back(user);
     }
     users
@@ -588,7 +590,15 @@ fn report(name: &str, cpu: u64, mem: u64, budget: u64) {
 fn bench_batch_cancel_25_users() {
     let (env, contract_id, token_addr, user, merchant) = bench_setup();
     let client = FlowPayClient::new(&env, &contract_id);
-    let users = subscribe_n(&env, &client, &contract_id, &token_addr, &user, &merchant, MAX_BATCH_PAUSE_SUBSCRIPTIONS);
+    let users = subscribe_n(
+        &env,
+        &client,
+        &contract_id,
+        &token_addr,
+        &user,
+        &merchant,
+        MAX_BATCH_PAUSE_SUBSCRIPTIONS,
+    );
 
     env.budget().reset_unlimited();
     let results = client.batch_cancel(&users);
@@ -598,9 +608,17 @@ fn bench_batch_cancel_25_users() {
 
     assert_eq!(results.len(), MAX_BATCH_PAUSE_SUBSCRIPTIONS);
     for u in users.iter() {
-        assert!(!client.get_subscription(&u).unwrap().active, "every user must be cancelled");
+        assert!(
+            !client.get_subscription(&u).unwrap().active,
+            "every user must be cancelled"
+        );
     }
-    report("bench_batch_cancel_25_users", cpu, mem, MAX_BATCH_CANCEL_25_INSTRUCTIONS);
+    report(
+        "bench_batch_cancel_25_users",
+        cpu,
+        mem,
+        MAX_BATCH_CANCEL_25_INSTRUCTIONS,
+    );
 }
 
 /// `batch_pause_subscriptions` over the maximum batch of 25 active subscriptions.
@@ -608,7 +626,15 @@ fn bench_batch_cancel_25_users() {
 fn bench_batch_pause_subscriptions_25_users() {
     let (env, contract_id, token_addr, user, merchant) = bench_setup();
     let client = FlowPayClient::new(&env, &contract_id);
-    let users = subscribe_n(&env, &client, &contract_id, &token_addr, &user, &merchant, MAX_BATCH_PAUSE_SUBSCRIPTIONS);
+    let users = subscribe_n(
+        &env,
+        &client,
+        &contract_id,
+        &token_addr,
+        &user,
+        &merchant,
+        MAX_BATCH_PAUSE_SUBSCRIPTIONS,
+    );
 
     env.budget().reset_unlimited();
     client.batch_pause_subscriptions(&users);
@@ -617,9 +643,17 @@ fn bench_batch_pause_subscriptions_25_users() {
     env.budget().reset_default();
 
     for u in users.iter() {
-        assert!(client.get_subscription(&u).unwrap().paused, "every user must be paused");
+        assert!(
+            client.get_subscription(&u).unwrap().paused,
+            "every user must be paused"
+        );
     }
-    report("bench_batch_pause_subscriptions_25_users", cpu, mem, MAX_BATCH_PAUSE_25_INSTRUCTIONS);
+    report(
+        "bench_batch_pause_subscriptions_25_users",
+        cpu,
+        mem,
+        MAX_BATCH_PAUSE_25_INSTRUCTIONS,
+    );
 }
 
 /// `get_next_charge_batch` over a dense, fully due 50-slot page.
@@ -627,7 +661,15 @@ fn bench_batch_pause_subscriptions_25_users() {
 fn bench_get_next_charge_batch_dense_50() {
     let (env, contract_id, token_addr, user, merchant) = bench_setup();
     let client = FlowPayClient::new(&env, &contract_id);
-    subscribe_n(&env, &client, &contract_id, &token_addr, &user, &merchant, SUBSCRIBER_PAGE_SIZE);
+    subscribe_n(
+        &env,
+        &client,
+        &contract_id,
+        &token_addr,
+        &user,
+        &merchant,
+        SUBSCRIBER_PAGE_SIZE,
+    );
     env.ledger().with_mut(|l| l.timestamp += 86400 + 1);
 
     env.budget().reset_unlimited();
@@ -636,8 +678,17 @@ fn bench_get_next_charge_batch_dense_50() {
     let mem = env.budget().memory_bytes_cost();
     env.budget().reset_default();
 
-    assert_eq!(due.len(), SUBSCRIBER_PAGE_SIZE, "every slot is live and due");
-    report("bench_get_next_charge_batch_dense_50", cpu, mem, MAX_NEXT_CHARGE_BATCH_DENSE_50_INSTRUCTIONS);
+    assert_eq!(
+        due.len(),
+        SUBSCRIBER_PAGE_SIZE,
+        "every slot is live and due"
+    );
+    report(
+        "bench_get_next_charge_batch_dense_50",
+        cpu,
+        mem,
+        MAX_NEXT_CHARGE_BATCH_DENSE_50_INSTRUCTIONS,
+    );
 }
 
 /// Worst-case sparse index: 49 of the 50 scanned slots are tombstoned.
@@ -645,7 +696,15 @@ fn bench_get_next_charge_batch_dense_50() {
 fn bench_get_next_charge_batch_sparse_50() {
     let (env, contract_id, token_addr, user, merchant) = bench_setup();
     let client = FlowPayClient::new(&env, &contract_id);
-    let users = subscribe_n(&env, &client, &contract_id, &token_addr, &user, &merchant, SUBSCRIBER_PAGE_SIZE);
+    let users = subscribe_n(
+        &env,
+        &client,
+        &contract_id,
+        &token_addr,
+        &user,
+        &merchant,
+        SUBSCRIBER_PAGE_SIZE,
+    );
     env.as_contract(&contract_id, || {
         for i in 0..(SUBSCRIBER_PAGE_SIZE - 1) {
             crate::subscription_count::remove_subscriber_index(&env, &users.get(i).unwrap());
@@ -660,7 +719,12 @@ fn bench_get_next_charge_batch_sparse_50() {
     env.budget().reset_default();
 
     assert_eq!(due.len(), 1, "only the last slot is live");
-    report("bench_get_next_charge_batch_sparse_50", cpu, mem, MAX_NEXT_CHARGE_BATCH_SPARSE_50_INSTRUCTIONS);
+    report(
+        "bench_get_next_charge_batch_sparse_50",
+        cpu,
+        mem,
+        MAX_NEXT_CHARGE_BATCH_SPARSE_50_INSTRUCTIONS,
+    );
 }
 
 /// A single `transfer_subscription` to a fresh address.
@@ -668,7 +732,15 @@ fn bench_get_next_charge_batch_sparse_50() {
 fn bench_transfer_subscription() {
     let (env, contract_id, token_addr, user, merchant) = bench_setup();
     let client = FlowPayClient::new(&env, &contract_id);
-    client.subscribe(&user, &merchant, &1_0000000, &86400, &token_addr, &None, &None);
+    client.subscribe(
+        &user,
+        &merchant,
+        &1_0000000,
+        &86400,
+        &token_addr,
+        &None,
+        &None,
+    );
     let new_user = add_funded_user(&env, &contract_id, &token_addr);
 
     env.budget().reset_unlimited();
@@ -678,5 +750,10 @@ fn bench_transfer_subscription() {
     env.budget().reset_default();
 
     assert!(client.get_subscription(&new_user).unwrap().active);
-    report("bench_transfer_subscription", cpu, mem, MAX_TRANSFER_SUBSCRIPTION_INSTRUCTIONS);
+    report(
+        "bench_transfer_subscription",
+        cpu,
+        mem,
+        MAX_TRANSFER_SUBSCRIPTION_INSTRUCTIONS,
+    );
 }

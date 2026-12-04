@@ -290,7 +290,7 @@ tests/
     └── batch-results.json
 ```
 
-Root `package.json` `npm test` runs `tsx --test tests/*.test.ts`.
+Root `package.json` `npm test` delegates to the `scripts/` Vitest suite.
 
 ---
 

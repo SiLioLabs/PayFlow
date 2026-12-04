@@ -1384,6 +1384,7 @@ fn test_storage_footprint_covers_every_per_user_key() {
         "charge_history",
         "index_slot",
         "pause_expiry",
+        "terms",
         "last_charge",
         "last_skip",
         "daily_limit",
@@ -1405,5 +1406,5 @@ fn test_storage_footprint_covers_every_per_user_key() {
 
     // Keys the user has not created yet are reported absent.
     assert!(!footprint.entries.get(2).unwrap().present); // metadata
-    assert!(!footprint.entries.get(9).unwrap().present); // daily_limit
+    assert!(!footprint.entries.get(10).unwrap().present); // daily_limit
 }

@@ -555,7 +555,7 @@ tracking guide.
 | `DATA_DIR`         | `data`                                | Directory for the DB file             |
 | `DB_FILE`          | `resolve(DATA_DIR, "events.db")`      | Full path override                    |
 | `START_LEDGER`     | unset → latest ledger                 | First-run start when no `last_ledger` |
-| `DATABASE_URL`     | unset → SQLite                        | `postgres://…` indexes into PostgreSQL instead (see [docs/operations/indexer-postgres.md](../docs/operations/indexer-postgres.md)) |
+| `DATABASE_URL`     | unset → SQLite                        | `postgres://…` indexes into PostgreSQL instead (see [docs/operations/INDEXER-POSTGRES.md](../docs/operations/INDEXER-POSTGRES.md)) |
 
 `indexer.ts` does not read `NETWORK_PASSPHRASE` itself, but its RPC client
 (`rpc-client.ts`) does, along with `RPC_URLS` — see

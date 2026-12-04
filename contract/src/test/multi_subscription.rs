@@ -104,7 +104,7 @@ fn test_additional_subscription_ids_are_scoped_and_require_owner_auth() {
     });
     assert!(matches!(
         client.try_subscribe_additional(&user, &merchant, &1_000_000, &86_400, &token_addr, &None),
-        Err(Ok(error)) if error == ContractError::SubscriptionIdAlreadyExists.into()
+        Err(Ok(error)) if error == crate::errors::ContractErrorExt::SubscriptionIdAlreadyExists.into()
     ));
 
     env.mock_auths(&[]);
@@ -150,7 +150,7 @@ fn test_migration_moves_v3_subscription_to_primary_id_once() {
     });
     assert!(matches!(
         client.try_migrate(&users),
-        Err(Ok(error)) if error == ContractError::SubscriptionIdAlreadyExists.into()
+        Err(Ok(error)) if error == crate::errors::ContractErrorExt::SubscriptionIdAlreadyExists.into()
     ));
     assert_eq!(client.get_migration_progress().migrated_accounts, 0);
     assert_eq!(client.get_subscription(&user), Some(original.clone()));

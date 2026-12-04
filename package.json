@@ -26,7 +26,7 @@
     "generate:types": "bash scripts/generate-types.sh",
     "generate:env-docs": "tsx scripts/generate-env-reference.ts",
     "check:env-docs": "tsx scripts/generate-env-reference.ts --check",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "cd scripts && npm test"
   },
   "devDependencies": {
     "@types/node": "^20.16.0",

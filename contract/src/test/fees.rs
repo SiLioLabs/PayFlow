@@ -2204,7 +2204,7 @@ fn test_merchant_revenue_summary_min_max_after_trim() {
 
     // The extreme values are the oldest entries, then the cap is filled with 50s.
     let mut amounts: std::vec::Vec<i128> = std::vec![1, 1_000];
-    amounts.extend(core::iter::repeat(50).take(cap as usize));
+    amounts.extend(core::iter::repeat_n(50, cap as usize));
     record_merchant_revenue(&env, &contract_id, &merchant, &amounts);
 
     let total: i128 = amounts.iter().sum();

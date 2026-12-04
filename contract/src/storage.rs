@@ -3,7 +3,7 @@ use soroban_sdk::{Address, Env, Symbol, Vec};
 use crate::errors::ContractError;
 use crate::{
     BillingState, DataKey, LastChargeRecord, StorageEntryFootprint, StorageFootprint, Subscription,
-    SubscriptionTerms, MERCHANT_STATE_TTL_LEDGERS, SUBSCRIPTION_TTL_LEDGERS,
+    SubscriptionTerms, SUBSCRIPTION_TTL_LEDGERS,
 };
 
 /// Number of per-subscriber keys reported by [`get_storage_footprint`].

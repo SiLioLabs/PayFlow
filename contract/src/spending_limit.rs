@@ -124,7 +124,7 @@ pub fn record_spend(env: &Env, user: &Address, amount: i128) {
 pub fn enforce_nonce_unused(env: &Env, user: &Address, nonce: u64) {
     let key = DataKey::PayPerUseNonce(user.clone(), nonce);
     if env.storage().temporary().has(&key) {
-        env.panic_with_error(crate::errors::ContractError::NonceAlreadyUsed);
+        env.panic_with_error(crate::errors::ContractErrorExt::NonceAlreadyUsed);
     }
 }
 

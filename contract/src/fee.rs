@@ -322,8 +322,9 @@ pub fn plan_subscription_charge(
             if fee > 0 {
                 // Tips come out of the protocol fee only, and only when a keeper
                 // is named. A zero tip bps yields zero via `calculate_fee_amount`.
-                tip = keeper
-                    .map_or(0, |_| calculate_fee_amount(env, fee, get_keeper_tip_bps(env)));
+                tip = keeper.map_or(0, |_| {
+                    calculate_fee_amount(env, fee, get_keeper_tip_bps(env))
+                });
                 // Referral accrual is a state write, so it happens here, in the
                 // effects phase, rather than between the transfer legs.
                 reward = if accrue_referral {
@@ -401,7 +402,12 @@ pub fn settle_subscription_charge(
     }
 
     let token_client = token::Client::new(env, &sub.token);
-    token_client.transfer_from(&env.current_contract_address(), user, &sub.merchant, &plan.net);
+    token_client.transfer_from(
+        &env.current_contract_address(),
+        user,
+        &sub.merchant,
+        &plan.net,
+    );
 }
 
 /// Fee split for a pay-per-use payment; see [`SubscriptionChargePlan`].

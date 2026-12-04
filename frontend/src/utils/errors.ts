@@ -136,6 +136,8 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   "error(contract, #57)": "This action requires the contract admin or operator.",
   "error(contract, #58)": "This nonce has already been used.",
   "error(contract, #59)": "Operator cannot be the contract address.",
+  "error(contract, #60)": "Pause length exceeds the maximum the admin has configured.",
+  "error(contract, #61)": "Subscription end conditions must allow at least one future charge.",
 
   // ── Bare-code aliases ──────────────────────────────────────────────────────
   // For transports that surface just the number ("#18", "ContractError #18").

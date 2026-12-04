@@ -6,6 +6,7 @@ use soroban_sdk::contracterror;
 /// and fails if a code is missing from that map, duplicated in it, or mapped to
 /// two different messages, so a new or retired variant has to be carried over to
 /// the frontend in the same change.
+#[allow(deprecated)]
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
@@ -133,6 +134,19 @@ pub enum ContractError {
     /// Returned when `refund_last_charge` is called but no scheduled charge has
     /// been recorded for the subscriber (or the last one was already refunded).
     NoLastChargeToRefund = 50,
+    /// Returned when an admin transfer targets the current admin or this contract.
+    InvalidAdminAddress = 54,
+}
+
+/// Overflow catalog for codes past the 50-case limit Soroban places on an
+/// exported error enum. Codes are unique across both enums and continue the
+/// same numbering, so clients and `frontend/src/utils/errors.ts` treat them as
+/// one wire catalog. Raise these with `env.panic_with_error`, exactly like
+/// [`ContractError`].
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
+#[repr(u32)]
+pub enum ContractErrorExt {
     /// Returned when `subscribe`/`subscribe_with_referral` requests a trial
     /// for a (user, merchant) pair that has already consumed its one trial.
     TrialAlreadyUsed = 51,
@@ -141,17 +155,21 @@ pub enum ContractError {
     MigrationIncomplete = 52,
     /// Returned by `set_keeper_tip_bps` when the tip exceeds `MAX_KEEPER_TIP_BPS`.
     InvalidKeeperTipBps = 53,
-    /// Returned when an admin transfer targets the current admin or this contract.
-    InvalidAdminAddress = 54,
-    /// Returned by `pay_per_use_with_nonce` when the (user, nonce) pair has
-    /// already been recorded, rejecting a replayed retry without charging again.
-    NonceAlreadyUsed = 58,
     /// Merchant fee override exceeds current configured protocol bounds.
     InvalidMerchantFeeBps = 55,
-    /// Operator cannot be the contract itself.
-    InvalidOperatorAddress = 59,
     /// A live record already occupies the next allocated subscription ID.
     SubscriptionIdAlreadyExists = 56,
     /// The named emergency actor is neither the operator nor the admin.
     Unauthorized = 57,
+    /// Returned by `pay_per_use_with_nonce` when the (user, nonce) pair has
+    /// already been recorded, rejecting a replayed retry without charging again.
+    NonceAlreadyUsed = 58,
+    /// Operator cannot be the contract itself.
+    InvalidOperatorAddress = 59,
+    /// Returned when `pause` or `pause_until` would exceed the admin-configured
+    /// `max_pause_seconds`. Never returned while the cap is 0 (the default).
+    PauseExceedsMaxDuration = 60,
+    /// Returned by `subscribe_with_end_conditions` when `max_cycles` is
+    /// `Some(0)` or `end_at` is not in the future.
+    InvalidEndCondition = 61,
 }

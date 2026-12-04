@@ -254,6 +254,7 @@ fn test_subscription_health_non_existent_user() {
             is_paused: false,
             trial_active: false,
             daily_limit_set: false,
+            remaining_cycles: None,
         }
     );
 }
