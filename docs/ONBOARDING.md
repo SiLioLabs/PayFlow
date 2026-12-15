@@ -249,7 +249,7 @@ cd scripts
 npm run typecheck
 ```
 
-Run this before every scripts PR (local enforcement — see `CONTRIBUTING.md` for CI status).
+Run this before every scripts PR (see `CONTRIBUTING.md`).
 
 ---
 
@@ -326,7 +326,7 @@ Keep this loop tight: make a small change, run the relevant tests, repeat. Don't
 
 ```bash
 cd contract
-cargo clippy -- -D warnings   # must produce zero warnings — CI enforces this
+cargo clippy -- -D warnings   # must produce zero warnings
 cargo check
 ```
 
@@ -334,7 +334,7 @@ cargo check
 
 ```bash
 cd frontend
-npm run lint      # ESLint — CI enforces zero errors (warnings are currently tolerated in this repo)
+npm run lint      # ESLint — keep it at zero errors (warnings are currently tolerated in this repo)
 npm run format    # Prettier auto-format
 npm run build     # tsc + vite build — catches TypeScript errors lint might miss
 ```
@@ -357,7 +357,7 @@ Cross-check [`docs/CONTRIBUTING-CONTRACT.md`](CONTRIBUTING-CONTRACT.md) — it h
 ### How the review process works
 
 1. Open the PR against `master` on the upstream repository (not your fork's `master`).
-2. This repository has no CI workflows, so run the local checks in [`docs/development/CI-WORKFLOWS.md`](development/CI-WORKFLOWS.md) (`cargo test`, `npm run typecheck`) and make sure they pass before a maintainer reviews in depth.
+2. Run the local checks in [`docs/development/LOCAL-CHECKS.md`](development/LOCAL-CHECKS.md) (`cargo test`, `npm run typecheck`) and make sure they pass before a maintainer reviews in depth.
 3. A maintainer reviews for correctness, adherence to the conventions in `CONTRIBUTING*.md`, and test coverage.
 4. Expect review feedback — this is normal, not a sign your PR was bad. Address comments with new commits (don't force-push over review history mid-review unless asked to).
 

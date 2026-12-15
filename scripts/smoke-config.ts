@@ -2,7 +2,7 @@
  * smoke-config.ts — Smoke test for configuration loading against .env.example.
  *
  * Loads and validates configuration from .env.example to ensure the scripts'
- * config system is properly initialized. Useful for CI pipelines to verify
+ * config system is properly initialized. Useful for verifying
  * that environment setup is ready.
  *
  * Usage:

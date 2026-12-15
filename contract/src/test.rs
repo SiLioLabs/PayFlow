@@ -11,7 +11,7 @@
 // Regenerate with a full `cargo test` and commit the result together with the
 // change that produced it; never hand-edit a snapshot, and delete the file when
 // a test here is renamed or removed. `contract/scripts/snapshot-check.mjs` fails
-// CI on orphaned, corrupt, gapped or stale snapshot files.
+// on orphaned, corrupt, gapped or stale snapshot files.
 
 // Include feature files in this module to preserve libtest names and SDK snapshot paths.
 include!("test/common.rs");

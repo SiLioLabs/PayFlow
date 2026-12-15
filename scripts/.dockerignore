@@ -29,7 +29,7 @@ dlq
 *.log
 *.tsbuildinfo
 
-# Build/CI plumbing (never needed inside the container).
+# Build plumbing (never needed inside the container).
 .git
 .github
 Dockerfile

@@ -514,7 +514,7 @@ Wallet integration issues (Freighter not installed, wrong network, stale session
 | Document                                                     | Purpose                                         |
 | ------------------------------------------------------------ | ----------------------------------------------- |
 | [`docs/ERROR-CODES.md`](../ERROR-CODES.md)                   | Full error code reference and recovery playbook |
-| [`docs/TESTING.md`](../TESTING.md)                           | Test suite execution and CI                     |
+| [`docs/TESTING.md`](../TESTING.md)                           | Test suite execution                     |
 | [`docs/MERCHANT-INTEGRATION.md`](../MERCHANT-INTEGRATION.md) | Merchant-specific troubleshooting               |
 | [`docs/KEEPER.md`](../KEEPER.md)                             | Keeper setup and monitoring                     |
 | [`docs/operations/KEEPER-RUNBOOK.md`](KEEPER-RUNBOOK.md)     | Keeper incident response                        |

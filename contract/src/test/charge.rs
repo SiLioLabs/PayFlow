@@ -1338,7 +1338,7 @@ fn test_pay_per_use_to_contract_address_panics() {
 //
 // Off-chain parsers (keepers, alert-failed-charges.ts, indexers)
 // decode ChargeResult by variant index. These tests lock the
-// discriminant layout so a reorder or rename is caught in CI.
+// discriminant layout so a reorder or rename is caught by these tests.
 //
 // The wire encoding is `scvU32(discriminant)`, in the order the
 // variants are declared in `batch.rs`. See `docs/CHARGE-RESULTS.md`.

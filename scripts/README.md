@@ -95,7 +95,7 @@ npx ts-node scripts/deploy-pipeline.ts \
 npx ts-node scripts/deploy-pipeline.ts --dry-run
 
 # Custom summary output path
-npx ts-node scripts/deploy-pipeline.ts --summary-out ci-artifacts/deploy-summary.json
+npx ts-node scripts/deploy-pipeline.ts --summary-out artifacts/deploy-summary.json
 ```
 
 **Preflight gates:**
@@ -117,7 +117,7 @@ npx ts-node scripts/deploy-pipeline.ts --summary-out ci-artifacts/deploy-summary
 | `--summary-out <path>` | `deploy-summary.json` | Machine-readable JSON summary |
 | `--dry-run` | `false` | Skip all network calls |
 
-The summary artifact is always written, even on failure, so CI can archive it as a build artefact.
+The summary artifact is always written, even on failure, so it can be archived.
 
 Closes [issue #897](https://github.com/SiLioLabs/PayFlow/issues/897).
 
@@ -125,7 +125,7 @@ Closes [issue #897](https://github.com/SiLioLabs/PayFlow/issues/897).
 
 ### pre-upgrade-check.ts
 
-Standalone pre-upgrade validator (also called internally by `deploy-pipeline.ts`).  Run this as a lightweight gate in CI before building a release.
+Standalone pre-upgrade validator (also called internally by `deploy-pipeline.ts`).  Run this as a lightweight gate before building a release.
 
 ```bash
 npx ts-node scripts/pre-upgrade-check.ts \
@@ -989,7 +989,7 @@ Every script in this directory falls into one of three categories:
 
 | Category | Purpose | Examples |
 | --- | --- | --- |
-| **Entrypoint** | Runnable CLI tools invoked by operators or CI. Have a `main` function, parse CLI args, and exit with a status code. | `keeper.ts`, `indexer.ts`, `metrics-server.ts`, `deploy-pipeline.ts`, `pre-upgrade-check.ts`, `top-merchants.ts`, `check-allowances.ts`, `alert-expiring-allowances.ts`, `health-check.ts`, `subscription-snapshot.ts`, `daily-revenue-summary.ts`, `export-merchant-report.ts`, `watch-events.ts`, `query-events.ts`, `onboard-merchant.ts`, `rotate-fee-collector.ts`, `migrate-contract.ts`, `replay-dlq.ts`, `replay-events.ts`, `backup-indexer-db.ts`, `grace-period-monitor.ts`, `alert-failed-charges.ts`, `batch-optimizer.ts`, `churn-analysis.ts`, `merchant-analytics.ts`, `subscriber-churn-report.ts`, `subscriber-health-dashboard.ts`, `topup-allowance.ts`, `fee-revenue-report.ts`, `audit-trail.ts`, `snapshot-diff.ts`, `renewal-forecast.ts`, `testnet-setup.ts`, `validate-config.ts`, `soroban-admin.ts` |
+| **Entrypoint** | Runnable CLI tools invoked by operators. Have a `main` function, parse CLI args, and exit with a status code. | `keeper.ts`, `indexer.ts`, `metrics-server.ts`, `deploy-pipeline.ts`, `pre-upgrade-check.ts`, `top-merchants.ts`, `check-allowances.ts`, `alert-expiring-allowances.ts`, `health-check.ts`, `subscription-snapshot.ts`, `daily-revenue-summary.ts`, `export-merchant-report.ts`, `watch-events.ts`, `query-events.ts`, `onboard-merchant.ts`, `rotate-fee-collector.ts`, `migrate-contract.ts`, `replay-dlq.ts`, `replay-events.ts`, `backup-indexer-db.ts`, `grace-period-monitor.ts`, `alert-failed-charges.ts`, `batch-optimizer.ts`, `churn-analysis.ts`, `merchant-analytics.ts`, `subscriber-churn-report.ts`, `subscriber-health-dashboard.ts`, `topup-allowance.ts`, `fee-revenue-report.ts`, `audit-trail.ts`, `snapshot-diff.ts`, `renewal-forecast.ts`, `testnet-setup.ts`, `validate-config.ts`, `soroban-admin.ts` |
 | **Shared Library (`lib/`)** | Reusable helpers imported by entrypoints. No `main`; export pure functions or classes. | `lib/dry-run-stats.ts`, `lib/forecast.ts`, `lib/scval-helpers.ts` |
 | **Internal Harness** | Benchmarking, testing, or development tools not meant for production operations. | `keeper-benchmark.ts`, `watch-events.ts` (also entrypoint), `contrast-check.mjs`, `lint-duplicates.ts`, `lint-duplicates.mjs`, `generate-types.sh` |
 
@@ -1079,7 +1079,7 @@ Suitable for Docker health checks and lightweight cron monitoring.
 3. Exits non-zero on any failed invariant.
 
 **JSON output** (`--json`): writes structured JSON to stdout instead of
-human-readable log lines. Useful for CI pipelines and log aggregation.
+human-readable log lines. Useful for log aggregation.
 
 ```bash
 # Shallow (default)
@@ -1565,9 +1565,9 @@ When upgrading the FlowPay smart contract, it is crucial to ensure that the inte
      --wasm ./target/wasm32v1-none/release/flowpay.wasm
    \\\
    - **Schema Version**: Ensures the existing on-chain schema is safe to upgrade to the new version.
-   - **Active Count Drift**: Cross-checks \get_active_count()\ with the snapshot \count\. Fails (CI-like exit code \1\) if the drift exceeds \--max-drift\.
+   - **Active Count Drift**: Cross-checks \get_active_count()\ with the snapshot \count\. Fails (exit code \1\) if the drift exceeds \--max-drift\.
    - **Fee Config**: Asserts the fee configurations remain intact.
-   - **Report Artifact**: A \pre-upgrade-report.json\ file is generated, which can be saved in CI artifacts.
+   - **Report Artifact**: A \pre-upgrade-report.json\ file is generated, which can be archived.
 
 3. **Migrate the Contract**
    If \pre-upgrade-check.ts\ passes successfully, proceed with the actual WASM upgrade and migration step (e.g. via \migrate-contract.ts\).

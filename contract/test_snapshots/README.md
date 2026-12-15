@@ -41,9 +41,9 @@ cd ..
 git status --porcelain -- contract/test_snapshots   # review before committing
 ```
 
-## CI gate
+## Snapshot check
 
-`contract/scripts/snapshot-check.mjs` runs on every contract change:
+`contract/scripts/snapshot-check.mjs` fails on the following problems; run it after every contract change:
 
 | check | meaning | fix |
 | --- | --- | --- |

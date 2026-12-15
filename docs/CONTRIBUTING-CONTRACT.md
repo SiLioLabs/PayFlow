@@ -393,9 +393,9 @@ Before opening a pull request against `main`:
 - [ ] New error codes are added to [`docs/ERROR-CODES.md`](ERROR-CODES.md)
 - [ ] PR description explains what changed, why, and links to the relevant issue
 
-**CI**
+**Local checks**
 
-- [ ] The `Backend (Rust)` GitHub Actions workflow passes (`cargo build` + `cargo test`)
+- [ ] `cargo build` and `cargo test` pass locally
 
 ---
 

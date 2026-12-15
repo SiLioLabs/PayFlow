@@ -13,7 +13,7 @@ For day-to-day unit testing (not performance), see [`docs/TESTING.md`](../TESTIN
 - [Existing Benchmarks](#existing-benchmarks)
 - [Regression Detection](#regression-detection)
 - [Adding a New Benchmark](#adding-new-benchmarks)
-- [CI Integration](#ci-integration)
+- [Regression gating](#regression-gating)
 
 ---
 
@@ -104,7 +104,7 @@ Running the suite locally produced instruction counts substantially **lower** th
 | `pay_per_use()`             | 530,622      | `MAX_PAY_PER_USE_INSTRUCTIONS` = 3,960,000 | ~7.5×    |
 | `batch_charge()` (10 users) | 6,706,059    | `MAX_BATCH_10_INSTRUCTIONS` = 30,800,000   | ~4.6×    |
 
-This gap is expected and not a bug: the threshold constants exist to catch _regressions_, not to track the current number tightly. They were set generously so ordinary feature work doesn't spuriously fail CI. If you're doing dedicated optimization work, use the **actual measured numbers** in the table above as your working baseline, not the threshold constants — the thresholds only tell you the outer bound before the benchmark test fails.
+This gap is expected and not a bug: the threshold constants exist to catch _regressions_, not to track the current number tightly. They were set generously so ordinary feature work doesn't spuriously fail. If you're doing dedicated optimization work, use the **actual measured numbers** in the table above as your working baseline, not the threshold constants — the thresholds only tell you the outer bound before the benchmark test fails.
 
 > Numbers on your machine may differ slightly by Soroban SDK / `soroban-env-host` patch version. Always treat "the number this exact benchmark printed on `master` before your change" as the ground truth for regression comparisons (see [Regression Detection](#regression-detection)), not the numbers hardcoded in this document.
 
@@ -243,9 +243,9 @@ Steps:
 
 ---
 
-## CI Integration
+## Regression gating
 
-This repository does not ship any GitHub Actions workflow files, so there is no automated benchmark gate. `cargo test` already includes the benchmark tests, so a benchmark that exceeds its `MAX_*_INSTRUCTIONS` threshold fails a local `cargo test` run as a normal test failure. To see the CPU/memory numbers for every benchmark, run:
+There is no automated benchmark gate. `cargo test` already includes the benchmark tests, so a benchmark that exceeds its `MAX_*_INSTRUCTIONS` threshold fails a local `cargo test` run as a normal test failure. To see the CPU/memory numbers for every benchmark, run:
 
 ```bash
 cd contract
@@ -261,4 +261,4 @@ Failing on any regression (rather than only on crossing the absolute threshold) 
 - [`contract/src/bench.rs`](../../contract/src/bench.rs) — the benchmark suite itself
 - [`docs/TESTING.md`](../TESTING.md) — general test suite guide, including snapshot files
 - [`docs/CONTRIBUTING-CONTRACT.md`](../CONTRIBUTING-CONTRACT.md#benchmarks) — contribution checklist requirement to run benchmarks when touching hot-path functions
-- [`docs/development/CI-WORKFLOWS.md`](CI-WORKFLOWS.md) — local checks to run before opening a PR
+- [`docs/development/LOCAL-CHECKS.md`](LOCAL-CHECKS.md) — local checks to run before opening a PR

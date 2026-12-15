@@ -2,7 +2,7 @@
 /**
  * check-error-codes.mjs
  *
- * CI guard: verifies that docs/ERROR-CODES.md lists every numeric error code
+ * Guard: verifies that docs/ERROR-CODES.md lists every numeric error code
  * defined in contract/src/errors.rs and that no code appears more than once
  * in the quick-reference table.
  *
@@ -12,10 +12,6 @@
  * Exit codes:
  *   0 — all codes accounted for and table is consistent
  *   1 — one or more codes are missing, duplicated, or the files cannot be read
- *
- * Add to CI:
- *   - run: node scripts/check-error-codes.mjs
- *     working-directory: .
  *
  * It also fails when:
  *   - the numeric sequence in errors.rs has an undeclared gap (every code from

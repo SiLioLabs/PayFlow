@@ -4,7 +4,7 @@
  *
  * Reads .env or .env.local and validates that all required keeper variables
  * are present and correctly formatted using Zod schemas defined in config.ts.
- * Useful for CI pipelines and local developer workflows.
+ * Useful for automated pipelines and local developer workflows.
  *
  * ## CLI Usage
  *
@@ -24,7 +24,7 @@
  *   3. <repo root>/.env.local
  *   4. <repo root>/.env
  *   5. scripts/.env.example  (fallback, so the shipped example is checkable
- *                             in CI without a secret-bearing file)
+ *                             without a secret-bearing file)
  *
  * ## Programmatic Usage
  *
@@ -125,7 +125,7 @@ export function envFileCandidates(projectRoot: string): string[] {
  *
  * When no `.env` / `.env.local` exists anywhere, the shipped
  * `scripts/.env.example` is used instead, so the example file can be checked
- * in CI without a secret-bearing file. `isExample` tells the caller which of
+ * without a secret-bearing file. `isExample` tells the caller which of
  * the two happened.
  */
 export function resolveEnvFile(

@@ -19,7 +19,7 @@
  *
  * Every message and every context value passes through {@link redactSecrets}
  * before it reaches stdout/stderr, so a secret can never be written to a log
- * file, a CI job log, or an alerting webhook — even when it is interpolated
+ * file, a job log, or an alerting webhook — even when it is interpolated
  * into an error string by a script that has no idea it is holding a key.
  *
  * The environment variable names treated as secret are listed in

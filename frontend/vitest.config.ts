@@ -39,11 +39,11 @@ export default defineConfig({
     ],
     poolOptions: {
       threads: {
-        maxThreads: process.env.CI ? 2 : undefined,
+        maxThreads: undefined,
         minThreads: 1,
       },
       forks: {
-        maxForks: process.env.CI ? 2 : undefined,
+        maxForks: undefined,
         minForks: 1,
       },
     },
