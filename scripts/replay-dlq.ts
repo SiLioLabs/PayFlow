@@ -72,8 +72,7 @@ import {
 import { dirname, resolve } from "node:path";
 import { isChargeDue } from "./batch-optimizer";
 import { decodeChargeResults } from "./lib/charge-results.js";
-import { redactSecrets } from "./logger.js";
-import { logger as rootLogger } from "./logger.js";
+import { redactSecrets, logger as rootLogger } from "./logger.js";
 
 const logger = rootLogger.child({ script: "replay-dlq" });
 

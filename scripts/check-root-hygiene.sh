@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/check-root-hygiene.sh
 #
-# CI hygiene guard for issue #1488.
+# Root hygiene guard for issue #1488.
 # Fails if any stray source file appears at the repo root that belongs in
 # scripts/, contract/, or vesting/.
 #

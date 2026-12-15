@@ -36,7 +36,7 @@ This guide is aligned with [`FRONTEND.md`](FRONTEND.md) and the codebase under `
 
 | Document | Purpose |
 |----------|---------|
-| [`development/CI-WORKFLOWS.md`](development/CI-WORKFLOWS.md) | Local checks to run before a PR (the repository has no CI workflows) |
+| [`development/LOCAL-CHECKS.md`](development/LOCAL-CHECKS.md) | Local checks to run before a PR  |
 | [`ACCESSIBILITY-MANUAL-CHECKLIST.md`](ACCESSIBILITY-MANUAL-CHECKLIST.md) | Manual accessibility test checklist |
 | [`development/NETWORK-MATRIX.md`](development/NETWORK-MATRIX.md) | Aligning frontend, scripts, and contract tests on the same network |
 | [`development/PERFORMANCE-BENCHMARKING.md`](development/PERFORMANCE-BENCHMARKING.md) | Contract benchmark interpretation and regression detection |
@@ -146,7 +146,7 @@ Start here. Documents are grouped by what you are trying to do; every Markdown f
 - [Contributing to the frontend](CONTRIBUTING-FRONTEND.md)
 - [Testing guide](TESTING.md)
 - [Development testing runbook](development/TESTING-RUNBOOK.md)
-- [Local checks to run before a PR](development/CI-WORKFLOWS.md)
+- [Local checks to run before a PR](development/LOCAL-CHECKS.md)
 - [Security audit setup and exceptions](development/SECURITY-AUDITS.md)
 - [Local development network matrix](development/NETWORK-MATRIX.md)
 - [Performance benchmarking](development/PERFORMANCE-BENCHMARKING.md)

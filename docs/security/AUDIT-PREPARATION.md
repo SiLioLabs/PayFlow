@@ -23,7 +23,7 @@ Complete these items **before** kickoff with an external auditor.
 - [ ] [`ARCHITECTURE.md`](../ARCHITECTURE.md) and storage/TTL notes
 - [ ] [`API.md`](../API.md) public ABI reference
 - [ ] Latest testnet deployment addresses and WASM hashes
-- [ ] `cargo test` / CI green report for the audit-tagged commit
+- [ ] `cargo test` passing report for the audit-tagged commit
 - [ ] Diff since last reviewed commit (if any prior review)
 
 ### Code freeze & tagging

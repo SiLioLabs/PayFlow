@@ -15,7 +15,7 @@
  *
  * Exit codes:
  *   0 — no differences found
- *   1 — differences found (useful for CI post-upgrade checks)
+ *   1 — differences found (useful for post-upgrade checks)
  *   2 — usage / file errors
  *
  * ## Summary Output

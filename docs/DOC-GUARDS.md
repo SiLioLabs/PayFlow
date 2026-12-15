@@ -45,23 +45,7 @@ npm run docs:test-tables
 
 ## Running the guards
 
-There is no CI workflow for these guards; run `npm run docs:check-all` locally whenever you change:
-
-- Push to `master` with `*.md` or `docs/**` changes
-- Pull requests to `master` with `*.md` or `docs/**` changes
-
-Each guard runs in parallel as a separate job. If any guard fails, the PR cannot be merged.
-
-### Viewing CI Results
-
-After pushing a branch or opening a PR:
-
-1. Go to the PR page on GitHub
-2. Scroll to the "Checks" section
-3. Each guard shows as a separate check:
-   - ✅ **Passed** — Guard completed successfully
-   - ❌ **Failed** — Guard found issues (expand to see details)
-4. Click "Details" on a failed check to see the full output
+Run `npm run docs:check-all` locally whenever you change documentation or the code it describes:
 
 ## Guard Details
 

@@ -15,8 +15,7 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { MultiEndpointServer } from "./rpc-client.js";
-import { redactSecrets } from "./logger.js";
-import { logger as rootLogger } from "./logger.js";
+import { redactSecrets, logger as rootLogger } from "./logger.js";
 
 const logger = rootLogger.child({ script: "soroban-admin" });
 

@@ -9,7 +9,7 @@
  * The source of truth is scripts/lib/contract-limits.ts (compiled/imported via
  * a lightweight inline parse so this script has no build step dependency).
  *
- * The --check flag is used as a CI gate to ensure docs/LIMITS.md stays in
+ * The --check flag is used as a guard to ensure docs/LIMITS.md stays in
  * sync with the script module and (transitively) with contract/src/*.
  */
 

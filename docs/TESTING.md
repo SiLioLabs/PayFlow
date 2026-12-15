@@ -4,7 +4,7 @@ This document explains how to run the FlowPay test suite, how the benchmark file
 
 - Contract unit tests and benchmarks: [Running the Tests](#running-the-tests), [Benchmarks](#benchmarks)
 - Cross-system and live-network testing: [Integration Testing](#integration-testing), [End-to-End Testing](#end-to-end-testing), [Keeper Testing](#keeper-testing), [Test Data Management](#test-data-management)
-- [CI](#ci) — what's automated vs. manual
+- [Local checks](#local-checks) — what to run before a PR
 
 For deep dives on specific contract test patterns (ledger time manipulation, mocking, panic testing), see [`docs/development/TESTING-RUNBOOK.md`](development/TESTING-RUNBOOK.md). For contract testing conventions specifically, see [`docs/CONTRIBUTING-CONTRACT.md`](CONTRIBUTING-CONTRACT.md#testing-conventions). For benchmark interpretation and regression detection in depth, see [`docs/development/PERFORMANCE-BENCHMARKING.md`](development/PERFORMANCE-BENCHMARKING.md).
 
@@ -443,15 +443,15 @@ npx tsx watch-events.ts
 
 ---
 
-## CI
+## Local checks
 
-### What runs in CI today
+### What to run
 
-This repository has no CI workflows, so these checks are run locally (full command reference in [`docs/development/CI-WORKFLOWS.md`](development/CI-WORKFLOWS.md)). Run them before opening a PR:
+Full command reference in [`docs/development/LOCAL-CHECKS.md`](development/LOCAL-CHECKS.md). Run these before opening a PR:
 
 | Area | Command | Covers |
 | --- | --- | --- |
-| Contract | `cd contract && cargo clippy -- -D warnings && cargo test` | All contract unit tests **and** the benchmark tests in `bench.rs` (they're plain `#[test]` functions, so `cargo test` runs them too — see [`docs/development/PERFORMANCE-BENCHMARKING.md`](development/PERFORMANCE-BENCHMARKING.md#ci-integration)) |
+| Contract | `cd contract && cargo clippy -- -D warnings && cargo test` | All contract unit tests **and** the benchmark tests in `bench.rs` (they're plain `#[test]` functions, so `cargo test` runs them too — see [`docs/development/PERFORMANCE-BENCHMARKING.md`](development/PERFORMANCE-BENCHMARKING.md#regression-gating)) |
 | Frontend | `npm run typecheck`, then `cd frontend && npm run lint && npm run test` | Type-checking, linting, and the Vitest suite |
 | Scripts | `cd scripts && npm run typecheck && npm run lint && npm run lint:duplicates && node lint-duplicates.mjs && NODE_OPTIONS=--experimental-sqlite npm test` | Typecheck, lint, duplicate lint and tests for `scripts/` |
 | Dependencies | `cargo audit --file contract/Cargo.lock --config audit.toml` and `npm audit --audit-level=high --omit=dev` | Dependency vulnerability audit |
@@ -464,7 +464,7 @@ None of the local checks above touch a real network. That means the following ar
 - [End-to-End Testing](#end-to-end-testing) — the full subscriber → keeper → charge → direct settlement checklist
 - [Keeper Testing](#keeper-testing) — dry-run and live-mode keeper validation
 
-### Adding a new CI test
+### Adding a new test
 
 - **A new contract unit or benchmark test**: add it to `contract/src/test.rs` (or `bench.rs`) — it's picked up automatically by `cargo test`.
 - **A new frontend unit test**: add it under `frontend/src/__tests__/` — picked up automatically by Vitest's default discovery when you run `cd frontend && npm run test`.

@@ -68,7 +68,7 @@ The repository includes a pre-commit hook at `.husky/pre-commit-secret-scan` tha
 npm install  # Installs husky and sets up git hooks
 ```
 
-If gitleaks is not installed, the hook will warn but allow the commit (enforced in CI instead).
+If gitleaks is not installed, the hook will warn but allow the commit (run `gitleaks detect` manually before pushing).
 
 ## Best Practices
 
@@ -116,12 +116,12 @@ If secrets are accidentally committed:
 4. Notify affected users if necessary
 5. Document the incident and remediation steps
 
-## CI/CD Security
+## Local Security Checks
 
-The CI pipeline enforces:
-- Secret scanning with gitleaks (fails on detection)
-- No `testnet-accounts.json` in committed files
-- Linting and security audits on dependencies
+Before pushing, run these locally:
+- Secret scanning with `gitleaks detect` (the pre-commit hook runs it when gitleaks is installed)
+- Make sure `testnet-accounts.json` is not in committed files
+- Dependency audits: `npm audit` in `frontend/` and `scripts/`, `cargo audit` in `contract/` and `vesting/`
 
 ## Contact
 

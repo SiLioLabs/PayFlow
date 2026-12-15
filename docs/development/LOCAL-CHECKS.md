@@ -1,6 +1,6 @@
-# Local checks (no CI workflows)
+# Local checks
 
-This repository has no GitHub Actions workflows. Everything that used to run in CI is run locally; do so before opening a PR.
+Run these checks locally before opening a PR.
 
 | Area | Command (from repo root unless noted) | What it covers |
 | --- | --- | --- |

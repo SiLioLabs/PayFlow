@@ -1,6 +1,6 @@
 # Security Audits
 
-The `security-audit.yml` workflow runs dependency audits automatically on every pull request, every push to `master`, and weekly (every Monday at 06:00 UTC). It covers both the Rust dependency trees (via `cargo audit`) and the npm dependency graphs (via `npm audit`). High-severity findings fail the workflow and block merging.
+Dependency audits are run manually before each release and whenever dependencies change. They cover both the Rust dependency trees (via `cargo audit`) and the npm dependency graphs (via `npm audit`). Treat high and critical findings as release blockers.
 
 ---
 
@@ -11,7 +11,7 @@ The `security-audit.yml` workflow runs dependency audits automatically on every 
 - `contract/Cargo.lock` — the on-chain Soroban contract
 - `vesting/Cargo.lock` — the vesting contract
 
-Both are audited on every CI run.
+Run `cargo audit` in each workspace before every release.
 
 ### Allowlist (audit.toml)
 
@@ -50,7 +50,7 @@ Both commands exit 0 when no advisories are found (or all found advisories are i
 
 ## npm audit
 
-`npm audit` checks npm dependency graphs for known CVEs. The workflow uses `--omit=dev` so only production dependencies are evaluated, and `--audit-level=high` so only `high` and `critical` severity findings fail the step.
+`npm audit` checks npm dependency graphs for known CVEs. Use `--omit=dev` to evaluate only production dependencies, and `--audit-level=high` so only `high` and `critical` severity findings fail the command.
 
 Three package roots are audited:
 
@@ -99,7 +99,7 @@ Before adding an exception to `audit.toml`, confirm the advisory is a real conce
 
 ## Keeping exceptions current
 
-The `security-audit.yml` workflow runs every Monday. When an exception's `expires` date passes, `cargo audit` treats it as if it were not in the allowlist and fails the workflow. This is intentional — it forces a periodic re-evaluation of whether the exception is still valid.
+When an exception's `expires` date passes, `cargo audit` treats it as if it were not in the allowlist and fails. This is intentional — it forces a periodic re-evaluation of whether the exception is still valid.
 
 When a weekly run fails on an expired entry:
 

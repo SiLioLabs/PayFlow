@@ -90,7 +90,7 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 31 | `Reserved31` | Reserved slot; never emitted | Same as code 30. Removing the variant must not free the number: the code stays listed here as `*(retired)*` so it is never reassigned | Same as code 30 |
 | 37 | `Reserved37` | Reserved slot; never emitted | Not scheduled for removal. It exists only to stop code 37 from being reused | n/a |
 
-Removing a deprecated variant is a **BREAKING** change (it alters the Rust enum and the published ABI). The removal PR must note it in `CHANGELOG.md` and keep the numeric code reserved in this table. Until then, CI blocks any new emission: `check-error-codes.mjs` fails if `ContractError::ContractPausedError`, `ContractError::Reserved31` or `ContractError::Reserved37` appears in contract code outside `errors.rs`. Tests are exempt when they compare against the deprecated code.
+Removing a deprecated variant is a **BREAKING** change (it alters the Rust enum and the published ABI). The removal PR must note it in `CHANGELOG.md` and keep the numeric code reserved in this table. Until then, the guard blocks any new emission: `check-error-codes.mjs` fails if `ContractError::ContractPausedError`, `ContractError::Reserved31` or `ContractError::Reserved37` appears in contract code outside `errors.rs`. Tests are exempt when they compare against the deprecated code.
 
 ---
 

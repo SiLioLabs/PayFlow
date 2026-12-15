@@ -18,7 +18,7 @@
 //!   `scenario_schema_version_guard_blocks_mutation`         → schema-version guard
 //!
 //! Run the whole suite with `cargo test scenario::` (or plain `cargo test`, which
-//! is what CI runs — the module is wired in under `#[cfg(test)]` in `lib.rs`).
+//! runs everything — the module is wired in under `#[cfg(test)]` in `lib.rs`).
 
 use super::*;
 use soroban_sdk::{

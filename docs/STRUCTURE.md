@@ -227,7 +227,7 @@ The task-oriented entry point for everything below is [docs/README.md](README.md
 ```
 docs/
 ├── ARCHITECTURE.md     # System design, data model, storage strategy
-├── DEPENDENCIES.md     # Dependency management policy and Dependabot configuration
+├── DEPENDENCIES.md     # Dependency management policy
 ├── DEPLOYMENT.md       # Build, deploy, keeper setup
 ├── TESTING.md          # How to run and write tests
 ├── API.md              # Full contract function reference
@@ -264,7 +264,7 @@ docs/
 │   ├── STORAGE-AND-TTL.md
 │   └── TWO-STEP-AUTH.md
 ├── development/
-│   ├── CI-WORKFLOWS.md
+│   ├── LOCAL-CHECKS.md
 │   ├── NETWORK-MATRIX.md
 │   ├── PERFORMANCE-BENCHMARKING.md
 │   └── TESTING-RUNBOOK.md

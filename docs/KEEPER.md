@@ -419,8 +419,7 @@ cd scripts
 docker build -t payflow-keeper .
 ```
 
-Run a single dry-run cycle inside the container — this is the same check the
-`docker-smoke` CI workflow performs:
+Run a single dry-run cycle inside the container — this is a quick smoke check of the image:
 
 ```bash
 docker run --rm \

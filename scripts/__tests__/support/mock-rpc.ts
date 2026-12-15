@@ -21,7 +21,7 @@
  * Usage:
  *   MOCK_RPC_PORT=8899 npx tsx __tests__/support/mock-rpc.ts
  *
- * The server exits 0 on SIGTERM/SIGINT so CI can stop it with
+ * The server exits 0 on SIGTERM/SIGINT so a test runner can stop it with
  * `kill $(cat mock-rpc.pid)` and assert a clean shutdown.
  */
 import { createServer, type ServerResponse } from "node:http";
@@ -223,7 +223,7 @@ server.listen(PORT, "0.0.0.0", () => {
 function shutdown(signal: string): void {
   console.log(`[mock-rpc] ${signal} received — shutting down`);
   server.close(() => process.exit(0));
-  // Keep-alive sockets can delay close(); never hang CI on them.
+  // Keep-alive sockets can delay close(); never hang the test run on them.
   setTimeout(() => process.exit(0), 2000).unref();
 }
 

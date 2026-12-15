@@ -10,7 +10,7 @@
  * JSON config files (package.json, tsconfig*.json) are checked for parse
  * errors and duplicate keys too.
  *
- * Only these checks gate CI; ordinary type errors are reported by
+ * Only these checks are enforced here; ordinary type errors are reported by
  * `npm run typecheck`. Files that already fail and are tracked by their own
  * issues are listed in .duplicate-lint-baseline.json; a listed file that
  * becomes clean must be removed from the list, so the baseline only shrinks.

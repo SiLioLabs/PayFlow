@@ -3,7 +3,7 @@
  *
  * The keeper, the DLQ replayer, the admin tool and the allowance top-up tool
  * all read a Stellar secret key from the environment. If any of them leaks
- * that key into a log line, a CI log, or an alerting webhook, the key is
+ * that key into a log line, a log, or an alerting webhook, the key is
  * compromised. These tests feed a realistic secret through every logging
  * sink and assert that the raw key never reaches the output.
  */
