@@ -48,6 +48,8 @@ target/wasm32v1-none/release/flowpay.wasm
 
 The pipeline also runs this build as its first step unless `deployments/manifest.json` already records `steps.build = true`.
 
+**Size limit.** Soroban rejects contract uploads above 128 KiB (131,072 bytes); `flowpay.wasm` is about 116 KB. Rustdoc comments on `#[contractimpl]` functions are embedded in the on-chain contract spec and count toward that size, so keep the `///` doc to a short summary paragraph there and put long explanations in `//` comments or `docs/`. Check the size after `stellar contract build` before deploying.
+
 ---
 
 ## Deploy pipeline (Testnet)

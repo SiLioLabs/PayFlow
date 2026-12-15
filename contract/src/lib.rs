@@ -107,12 +107,12 @@ pub struct FlowPay;
 impl FlowPay {
     /// One-time deploy entrypoint: persists the default SAC token and the
     /// contract admin. Admin must authorize this invoke.
-    ///
-    /// Deploy scripts (`scripts/deploy-pipeline.ts`, `scripts/testnet-setup.ts`)
-    /// depend on these invariants:
-    /// - arity is `initialize(token, admin)`
-    /// - a second call returns typed `ContractError::AlreadyInitialized` (code 1)
-    /// - success stores both token and admin, readable via `get_token` / `get_admin`
+    //
+    // Deploy scripts (`scripts/deploy-pipeline.ts`, `scripts/testnet-setup.ts`)
+    // depend on these invariants:
+    // - arity is `initialize(token, admin)`
+    // - a second call returns typed `ContractError::AlreadyInitialized` (code 1)
+    // - success stores both token and admin, readable via `get_token` / `get_admin`
     pub fn initialize(env: Env, token: Address, admin: Address) {
         bump_instance_ttl(&env);
 
@@ -132,9 +132,9 @@ impl FlowPay {
     }
 
     /// Permissionlessly refreshes the shared instance storage TTL.
-    ///
-    /// Keeper maintenance transactions can call this permissionless entrypoint
-    /// and record their ledger for the health probe.
+    //
+    // Keeper maintenance transactions can call this permissionless entrypoint
+    // and record their ledger for the health probe.
     pub fn bump_instance_ttl(env: Env) {
         bump_instance_ttl(&env);
     }
@@ -155,18 +155,18 @@ impl FlowPay {
 
     /// Returns the batch cap applied to the admin whitelist batch entrypoints
     /// (`whitelist_batch_add`, `whitelist_batch_remove`, `get_merchant_statuses`).
-    ///
-    /// This is a **separate** knob from `get_max_batch_size`, which bounds the
-    /// charge batches — see the design note in `whitelist.rs`. Defaults to
-    /// `MAX_WHITELIST_BATCH_SIZE` (50).
+    //
+    // This is a **separate** knob from `get_max_batch_size`, which bounds the
+    // charge batches — see the design note in `whitelist.rs`. Defaults to
+    // `MAX_WHITELIST_BATCH_SIZE` (50).
     pub fn get_max_whitelist_batch_size(env: Env) -> u32 {
         whitelist::get_max_whitelist_batch_size(&env)
     }
 
     /// Admin-only: overrides the whitelist batch cap.
-    ///
-    /// Panics with `InvalidBatchSize` when `size` is zero or exceeds
-    /// `MAX_BATCH_SIZE_CEILING` (200), so whitelist batches always stay bounded.
+    //
+    // Panics with `InvalidBatchSize` when `size` is zero or exceeds
+    // `MAX_BATCH_SIZE_CEILING` (200), so whitelist batches always stay bounded.
     pub fn set_max_whitelist_batch_size(env: Env, size: u32) {
         admin::require_admin(&env);
         let old = whitelist::get_max_whitelist_batch_size(&env);
@@ -245,34 +245,34 @@ impl FlowPay {
     }
 
     /// Creates or replaces a recurring subscription for `user`.
-    ///
-    /// # Parameters
-    ///
-    /// - `user`: Subscriber address. Must authorize the call.
-    /// - `merchant`: Recipient that receives recurring and pay-per-use transfers.
-    /// - `amount`: Amount transferred per billing period. Must be greater than zero.
-    /// - `interval`: Billing cadence in seconds. Must be greater than zero.
-    /// - `token`: Stellar Asset Contract used for this subscription.
-    /// - `trial_period`: Optional seconds to delay the first charge.
-    /// - `referrer`: Optional referrer stored for the subscriber.
-    ///
-    /// # Returns
-    ///
-    /// Returns nothing.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from `user`.
-    ///
-    /// # Errors
-    ///
-    /// Panics if the contract is paused, the merchant whitelist rejects `merchant`,
-    /// `amount` or `interval` is zero, or the contract allowance is below `amount`.
-    ///
-    /// # Side Effects
-    ///
-    /// Stores the subscription, refreshes its TTL, updates active subscription
-    /// count and referral storage, and emits `subscribed`.
+    //
+    // # Parameters
+    //
+    // - `user`: Subscriber address. Must authorize the call.
+    // - `merchant`: Recipient that receives recurring and pay-per-use transfers.
+    // - `amount`: Amount transferred per billing period. Must be greater than zero.
+    // - `interval`: Billing cadence in seconds. Must be greater than zero.
+    // - `token`: Stellar Asset Contract used for this subscription.
+    // - `trial_period`: Optional seconds to delay the first charge.
+    // - `referrer`: Optional referrer stored for the subscriber.
+    //
+    // # Returns
+    //
+    // Returns nothing.
+    //
+    // # Auth
+    //
+    // Requires authorization from `user`.
+    //
+    // # Errors
+    //
+    // Panics if the contract is paused, the merchant whitelist rejects `merchant`,
+    // `amount` or `interval` is zero, or the contract allowance is below `amount`.
+    //
+    // # Side Effects
+    //
+    // Stores the subscription, refreshes its TTL, updates active subscription
+    // count and referral storage, and emits `subscribed`.
     pub fn subscribe(
         env: Env,
         user: Address,
@@ -330,17 +330,17 @@ impl FlowPay {
 
     /// Creates a fixed-term subscription with optional `max_cycles` and/or
     /// `end_at` end conditions (issue #1400).
-    ///
-    /// When `max_cycles` is `Some(n)` the subscription deactivates after `n`
-    /// successful scheduled charges and emits `subscription_completed`.
-    /// When `end_at` is `Some(ts)` the charge path rejects charges that arrive
-    /// after `ts`, then deactivates the subscription.
-    /// Either, both, or neither condition may be set; existing subscriptions
-    /// (created via `subscribe`) behave exactly as before.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from `user`.
+    //
+    // When `max_cycles` is `Some(n)` the subscription deactivates after `n`
+    // successful scheduled charges and emits `subscription_completed`.
+    // When `end_at` is `Some(ts)` the charge path rejects charges that arrive
+    // after `ts`, then deactivates the subscription.
+    // Either, both, or neither condition may be set; existing subscriptions
+    // (created via `subscribe`) behave exactly as before.
+    //
+    // # Auth
+    //
+    // Requires authorization from `user`.
     pub fn subscribe_with_end_conditions(
         env: Env,
         user: Address,
@@ -368,31 +368,31 @@ impl FlowPay {
     }
 
     /// Charges the next due recurring payment for `user`.
-    ///
-    /// # Parameters
-    ///
-    /// - `user`: Subscriber whose active subscription should be charged.
-    ///
-    /// # Returns
-    ///
-    /// Returns nothing.
-    ///
-    /// # Auth
-    ///
-    /// No subscriber signature is required. The contract spends through the
-    /// previously granted token allowance.
-    ///
-    /// # Errors
-    ///
-    /// Panics if the contract is paused, no subscription exists, the subscription
-    /// is inactive or paused, the interval has not elapsed, the grace period has
-    /// elapsed, or token transfer authorization/allowance is insufficient.
-    ///
-    /// # Side Effects
-    ///
-    /// Transfers `amount` from `user` to the merchant, records merchant revenue
-    /// and charge history, refreshes subscription TTL, updates `last_charged`,
-    /// and emits `charged`.
+    //
+    // # Parameters
+    //
+    // - `user`: Subscriber whose active subscription should be charged.
+    //
+    // # Returns
+    //
+    // Returns nothing.
+    //
+    // # Auth
+    //
+    // No subscriber signature is required. The contract spends through the
+    // previously granted token allowance.
+    //
+    // # Errors
+    //
+    // Panics if the contract is paused, no subscription exists, the subscription
+    // is inactive or paused, the interval has not elapsed, the grace period has
+    // elapsed, or token transfer authorization/allowance is insufficient.
+    //
+    // # Side Effects
+    //
+    // Transfers `amount` from `user` to the merchant, records merchant revenue
+    // and charge history, refreshes subscription TTL, updates `last_charged`,
+    // and emits `charged`.
     pub fn charge(env: Env, user: Address) {
         charge_inner(env, user, None, 0);
     }
@@ -458,34 +458,34 @@ impl FlowPay {
     }
 
     /// Same as `charge`, but pays `keeper` a tip out of the protocol fee.
-    ///
-    /// The tip is `keeper_tip_bps` (see `get_keeper_tip_bps`) of the protocol fee
-    /// for this charge, paid from the subscriber's allowance alongside the fee. It
-    /// is a no-op when the tip is 0 or no protocol fee applies. The merchant's net
-    /// amount and the gross charge are unchanged.
-    ///
-    /// # Auth
-    ///
-    /// Requires `keeper.require_auth()`, so a keeper can only be credited by its own
-    /// signed transaction. The subscriber's authorization is not needed, as with `charge`.
-    ///
-    /// # Side Effects
-    ///
-    /// Everything `charge` does, plus a `keeper_tip` event when a tip is paid.
+    //
+    // The tip is `keeper_tip_bps` (see `get_keeper_tip_bps`) of the protocol fee
+    // for this charge, paid from the subscriber's allowance alongside the fee. It
+    // is a no-op when the tip is 0 or no protocol fee applies. The merchant's net
+    // amount and the gross charge are unchanged.
+    //
+    // # Auth
+    //
+    // Requires `keeper.require_auth()`, so a keeper can only be credited by its own
+    // signed transaction. The subscriber's authorization is not needed, as with `charge`.
+    //
+    // # Side Effects
+    //
+    // Everything `charge` does, plus a `keeper_tip` event when a tip is paid.
     pub fn charge_with_tip(env: Env, user: Address, keeper: Address) {
         keeper.require_auth();
         charge_inner(env, user, Some(keeper), 0);
     }
 
     /// Admin-only: sets the keeper tip as basis points of the protocol fee.
-    ///
-    /// Must be at most `MAX_KEEPER_TIP_BPS` (5_000, i.e. at most half of the
-    /// protocol fee). 0 disables tips; that is the default.
-    ///
-    /// # Errors
-    ///
-    /// - `InvalidKeeperTipBps` (53) when `bps > MAX_KEEPER_TIP_BPS`.
-    /// - `NotInitialized` (7) when no admin is set.
+    //
+    // Must be at most `MAX_KEEPER_TIP_BPS` (5_000, i.e. at most half of the
+    // protocol fee). 0 disables tips; that is the default.
+    //
+    // # Errors
+    //
+    // - `InvalidKeeperTipBps` (53) when `bps > MAX_KEEPER_TIP_BPS`.
+    // - `NotInitialized` (7) when no admin is set.
     pub fn set_keeper_tip_bps(env: Env, bps: u32) {
         admin::require_admin(&env);
         fee::set_keeper_tip_bps(&env, bps);
@@ -540,30 +540,30 @@ impl FlowPay {
     }
 
     /// Executes an immediate pay-per-use charge for an active subscription.
-    ///
-    /// # Parameters
-    ///
-    /// - `user`: Subscriber address. Must authorize the call.
-    /// - `amount`: One-time amount to transfer. Must be greater than zero.
-    ///
-    /// # Returns
-    ///
-    /// Returns nothing.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from `user`.
-    ///
-    /// # Errors
-    ///
-    /// Panics if the contract is paused, `amount` is zero, no subscription
-    /// exists, the subscription is inactive or paused, the daily spending limit
-    /// would be exceeded, or token transfer authorization/allowance is insufficient.
-    ///
-    /// # Side Effects
-    ///
-    /// Transfers `amount` to the subscription merchant, updates merchant revenue
-    /// and daily spend tracking, and emits `pay_per_use`.
+    //
+    // # Parameters
+    //
+    // - `user`: Subscriber address. Must authorize the call.
+    // - `amount`: One-time amount to transfer. Must be greater than zero.
+    //
+    // # Returns
+    //
+    // Returns nothing.
+    //
+    // # Auth
+    //
+    // Requires authorization from `user`.
+    //
+    // # Errors
+    //
+    // Panics if the contract is paused, `amount` is zero, no subscription
+    // exists, the subscription is inactive or paused, the daily spending limit
+    // would be exceeded, or token transfer authorization/allowance is insufficient.
+    //
+    // # Side Effects
+    //
+    // Transfers `amount` to the subscription merchant, updates merchant revenue
+    // and daily spend tracking, and emits `pay_per_use`.
     pub fn pay_per_use(env: Env, user: Address, amount: i128) {
         bump_instance_ttl(&env);
         pay_per_use_inner(&env, user, amount, None, 0);
@@ -571,51 +571,51 @@ impl FlowPay {
 
     /// Executes an immediate pay-per-use charge for an active subscription,
     /// routing payment to `recipient` instead of the subscription's merchant.
-    ///
-    /// # Parameters
-    ///
-    /// - `user`: Subscriber address. Must authorize the call.
-    /// - `amount`: One-time amount to transfer. Must be greater than zero.
-    /// - `recipient`: Address that receives the net payment instead of `sub.merchant`.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from `user`.
-    ///
-    /// # Errors
-    ///
-    /// Same as `pay_per_use`, plus panics if the merchant whitelist is enabled
-    /// and `recipient` is not whitelisted.
-    ///
-    /// # Side Effects
-    ///
-    /// Transfers `amount` to `recipient`, updates `recipient`'s merchant revenue
-    /// and the user's daily spend tracking (shared with `pay_per_use`), and
-    /// emits `pay_per_use` with `recipient` in place of `sub.merchant`.
+    //
+    // # Parameters
+    //
+    // - `user`: Subscriber address. Must authorize the call.
+    // - `amount`: One-time amount to transfer. Must be greater than zero.
+    // - `recipient`: Address that receives the net payment instead of `sub.merchant`.
+    //
+    // # Auth
+    //
+    // Requires authorization from `user`.
+    //
+    // # Errors
+    //
+    // Same as `pay_per_use`, plus panics if the merchant whitelist is enabled
+    // and `recipient` is not whitelisted.
+    //
+    // # Side Effects
+    //
+    // Transfers `amount` to `recipient`, updates `recipient`'s merchant revenue
+    // and the user's daily spend tracking (shared with `pay_per_use`), and
+    // emits `pay_per_use` with `recipient` in place of `sub.merchant`.
     pub fn pay_per_use_to(env: Env, user: Address, amount: i128, recipient: Address) {
         pay_per_use_inner(&env, user, amount, Some(recipient), 0);
     }
 
     /// Idempotent variant of `pay_per_use`: a client retry after a timeout
     /// can safely resend the same `(user, nonce)` without double-charging.
-    ///
-    /// # Parameters
-    ///
-    /// - `user`: Subscriber address. Must authorize the call.
-    /// - `amount`: One-time amount to transfer. Must be greater than zero.
-    /// - `nonce`: Caller-chosen request identity. Replaying an already-seen
-    ///   `(user, nonce)` pair panics with `NonceAlreadyUsed` instead of
-    ///   charging again.
-    ///
-    /// # Errors
-    ///
-    /// Panics with `NonceAlreadyUsed` if `(user, nonce)` was already recorded
-    /// (within its ~1-day TTL); otherwise the same errors as `pay_per_use`.
-    ///
-    /// # Side Effects
-    ///
-    /// Same as `pay_per_use`, plus records `(user, nonce)` in temporary
-    /// storage (bounded TTL) once the charge succeeds.
+    //
+    // # Parameters
+    //
+    // - `user`: Subscriber address. Must authorize the call.
+    // - `amount`: One-time amount to transfer. Must be greater than zero.
+    // - `nonce`: Caller-chosen request identity. Replaying an already-seen
+    //   `(user, nonce)` pair panics with `NonceAlreadyUsed` instead of
+    //   charging again.
+    //
+    // # Errors
+    //
+    // Panics with `NonceAlreadyUsed` if `(user, nonce)` was already recorded
+    // (within its ~1-day TTL); otherwise the same errors as `pay_per_use`.
+    //
+    // # Side Effects
+    //
+    // Same as `pay_per_use`, plus records `(user, nonce)` in temporary
+    // storage (bounded TTL) once the charge succeeds.
     pub fn pay_per_use_with_nonce(env: Env, user: Address, amount: i128, nonce: u64) {
         bump_instance_ttl(&env);
         spending_limit::enforce_nonce_unused(&env, &user, nonce);
@@ -632,28 +632,28 @@ impl FlowPay {
     }
 
     /// Cancels `user`'s active subscription.
-    ///
-    /// # Parameters
-    ///
-    /// - `user`: Subscriber address. Must authorize the call.
-    ///
-    /// # Returns
-    ///
-    /// Returns nothing.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from `user`.
-    ///
-    /// # Errors
-    ///
-    /// Panics if no subscription exists for `user`.
-    ///
-    /// # Side Effects
-    ///
-    /// Marks the subscription inactive, decrements active subscription count, and
-    /// emits `cancelled` when transitioning an active subscription. Cancelling
-    /// an already-inactive subscription is a no-op and emits no event.
+    //
+    // # Parameters
+    //
+    // - `user`: Subscriber address. Must authorize the call.
+    //
+    // # Returns
+    //
+    // Returns nothing.
+    //
+    // # Auth
+    //
+    // Requires authorization from `user`.
+    //
+    // # Errors
+    //
+    // Panics if no subscription exists for `user`.
+    //
+    // # Side Effects
+    //
+    // Marks the subscription inactive, decrements active subscription count, and
+    // emits `cancelled` when transitioning an active subscription. Cancelling
+    // an already-inactive subscription is a no-op and emits no event.
     pub fn cancel(env: Env, user: Address) {
         bump_instance_ttl(&env);
         user.require_auth();
@@ -670,13 +670,13 @@ impl FlowPay {
 
     /// Extends an active subscription's trial period (or delays next charge)
     /// by adding `additional_seconds` to its `last_charged` timestamp.
-    ///
-    /// # Panics
-    /// - If `additional_seconds` is 0 (`IntervalMustBePositive`).
-    /// - If the subscription is cancelled/inactive (`SubscriptionInactive`).
-    /// - If the subscription is paused (`SubscriptionPaused`).
-    /// - If the subscription doesn't exist (`NoSubscriptionFound`).
-    /// - If `last_charged + additional_seconds` overflows `u64` (`ArithmeticOverflow`).
+    //
+    // # Panics
+    // - If `additional_seconds` is 0 (`IntervalMustBePositive`).
+    // - If the subscription is cancelled/inactive (`SubscriptionInactive`).
+    // - If the subscription is paused (`SubscriptionPaused`).
+    // - If the subscription doesn't exist (`NoSubscriptionFound`).
+    // - If `last_charged + additional_seconds` overflows `u64` (`ArithmeticOverflow`).
     pub fn extend_trial(env: Env, user: Address, additional_seconds: u64) {
         bump_instance_ttl(&env);
         user.require_auth();
@@ -739,24 +739,24 @@ impl FlowPay {
 
     /// Merchant-initiated refund of the subscriber's most recent scheduled
     /// charge, **without** cancelling the subscription.
-    ///
-    /// This complements `cancel_and_refund_prorated`: that entrypoint refunds a
-    /// prorated unused period and ends the subscription, while this one reverses
-    /// one already-collected cycle and keeps the subscriber active.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from `merchant`, and only the subscription's own
-    /// merchant may refund it (`RefundMerchantMismatch`).
-    ///
-    /// # Side Effects
-    ///
-    /// - Transfers the recorded gross charge from the merchant back to `user`.
-    /// - Reverses the booked merchant revenue (net) and protocol fees (fee) so
-    ///   `fee + net == amount` holds for the refund as it did for the charge.
-    /// - Clears the last-charge record, so a second refund fails with
-    ///   `NoLastChargeToRefund` (no double refunds).
-    /// - Emits `refunded`.
+    //
+    // This complements `cancel_and_refund_prorated`: that entrypoint refunds a
+    // prorated unused period and ends the subscription, while this one reverses
+    // one already-collected cycle and keeps the subscriber active.
+    //
+    // # Auth
+    //
+    // Requires authorization from `merchant`, and only the subscription's own
+    // merchant may refund it (`RefundMerchantMismatch`).
+    //
+    // # Side Effects
+    //
+    // - Transfers the recorded gross charge from the merchant back to `user`.
+    // - Reverses the booked merchant revenue (net) and protocol fees (fee) so
+    //   `fee + net == amount` holds for the refund as it did for the charge.
+    // - Clears the last-charge record, so a second refund fails with
+    //   `NoLastChargeToRefund` (no double refunds).
+    // - Emits `refunded`.
     pub fn refund_last_charge(env: Env, user: Address, merchant: Address) {
         bump_instance_ttl(&env);
         merchant.require_auth();
@@ -809,27 +809,27 @@ impl FlowPay {
 
     /// Skips exactly one upcoming billing cycle for `user` without pausing or
     /// cancelling the subscription.
-    ///
-    /// Advances `last_charged` by one `interval`, which moves
-    /// `next_charge_at` one interval later. The subscriber may call this at most
-    /// once per billing interval (`SkipCooldownActive`), so a subscriber cannot
-    /// chain skips into an indefinite free subscription.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from `user`.
-    ///
-    /// # Errors
-    ///
-    /// Panics if no subscription exists (`NoSubscriptionFound`), it is paused
-    /// (`SubscriptionPaused`) or cancelled (`SubscriptionInactive`), the skip
-    /// cooldown has not elapsed (`SkipCooldownActive`), or the timestamp
-    /// arithmetic overflows (`ArithmeticOverflow`).
-    ///
-    /// # Side Effects
-    ///
-    /// Overwrites `last_charged`, records the skip timestamp, refreshes the
-    /// subscription TTL, and emits `charge_skipped`.
+    //
+    // Advances `last_charged` by one `interval`, which moves
+    // `next_charge_at` one interval later. The subscriber may call this at most
+    // once per billing interval (`SkipCooldownActive`), so a subscriber cannot
+    // chain skips into an indefinite free subscription.
+    //
+    // # Auth
+    //
+    // Requires authorization from `user`.
+    //
+    // # Errors
+    //
+    // Panics if no subscription exists (`NoSubscriptionFound`), it is paused
+    // (`SubscriptionPaused`) or cancelled (`SubscriptionInactive`), the skip
+    // cooldown has not elapsed (`SkipCooldownActive`), or the timestamp
+    // arithmetic overflows (`ArithmeticOverflow`).
+    //
+    // # Side Effects
+    //
+    // Overwrites `last_charged`, records the skip timestamp, refreshes the
+    // subscription TTL, and emits `charge_skipped`.
     pub fn skip_next_charge(env: Env, user: Address) {
         bump_instance_ttl(&env);
         user.require_auth();
@@ -880,37 +880,37 @@ impl FlowPay {
     }
 
     /// Returns the per-subscriber storage footprint for rent estimation.
-    ///
-    /// Lists every key the contract can create for `user` (subscription,
-    /// referral, metadata, charge history, subscriber-index slot, pause expiry,
-    /// last charge, last skip, and the temporary daily-limit keys) with presence
-    /// flags. TTLs are reported only in test/testutils builds; production
-    /// returns `0` because Soroban does not expose `get_ttl()` on-chain.
+    //
+    // Lists every key the contract can create for `user` (subscription,
+    // referral, metadata, charge history, subscriber-index slot, pause expiry,
+    // last charge, last skip, and the temporary daily-limit keys) with presence
+    // flags. TTLs are reported only in test/testutils builds; production
+    // returns `0` because Soroban does not expose `get_ttl()` on-chain.
     pub fn get_storage_footprint(env: Env, user: Address) -> StorageFootprint {
         storage::get_storage_footprint(&env, &user)
     }
 
     /// Pauses `user`'s subscription without cancelling it.
-    ///
-    /// # Parameters
-    ///
-    /// - `user`: Subscriber address. Must authorize the call.
-    ///
-    /// # Returns
-    ///
-    /// Returns nothing.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from `user`.
-    ///
-    /// # Errors
-    ///
-    /// Panics if no subscription exists or the subscription is inactive.
-    ///
-    /// # Side Effects
-    ///
-    /// Sets the subscription `paused` flag and emits `paused`.
+    //
+    // # Parameters
+    //
+    // - `user`: Subscriber address. Must authorize the call.
+    //
+    // # Returns
+    //
+    // Returns nothing.
+    //
+    // # Auth
+    //
+    // Requires authorization from `user`.
+    //
+    // # Errors
+    //
+    // Panics if no subscription exists or the subscription is inactive.
+    //
+    // # Side Effects
+    //
+    // Sets the subscription `paused` flag and emits `paused`.
     pub fn pause(env: Env, user: Address) {
         bump_instance_ttl(&env);
         user.require_auth();
@@ -952,28 +952,28 @@ impl FlowPay {
     }
 
     /// Pauses `user`'s subscription until a specific expiry timestamp.
-    ///
-    /// The subscription auto-resumes via `charge` or `batch_charge` when the
-    /// ledger timestamp reaches `expiry`.
-    ///
-    /// # Parameters
-    ///
-    /// - `user`: Subscriber address. Must authorize the call.
-    /// - `expiry`: Ledger timestamp after which auto-resume may fire. Must be
-    ///   strictly in the future.
-    ///
-    /// # Errors
-    ///
-    /// Panics if no subscription exists, the subscription is inactive, or
-    /// `expiry` is not strictly in the future (`InvalidPauseExpiry`).
-    ///
-    /// # Side Effects
-    ///
-    /// Sets the subscription `paused` flag (leaving `active` true — pausing
-    /// never deactivates a subscription, see `storage::is_cancelled`), stores
-    /// `PauseExpiry(user) = expiry`, extends the TTL of both the
-    /// `Subscription` and `PauseExpiry` entries so they archive together
-    /// (see `storage::extend_subscription_ttl`), and emits `pause_until`.
+    //
+    // The subscription auto-resumes via `charge` or `batch_charge` when the
+    // ledger timestamp reaches `expiry`.
+    //
+    // # Parameters
+    //
+    // - `user`: Subscriber address. Must authorize the call.
+    // - `expiry`: Ledger timestamp after which auto-resume may fire. Must be
+    //   strictly in the future.
+    //
+    // # Errors
+    //
+    // Panics if no subscription exists, the subscription is inactive, or
+    // `expiry` is not strictly in the future (`InvalidPauseExpiry`).
+    //
+    // # Side Effects
+    //
+    // Sets the subscription `paused` flag (leaving `active` true — pausing
+    // never deactivates a subscription, see `storage::is_cancelled`), stores
+    // `PauseExpiry(user) = expiry`, extends the TTL of both the
+    // `Subscription` and `PauseExpiry` entries so they archive together
+    // (see `storage::extend_subscription_ttl`), and emits `pause_until`.
     pub fn pause_until(env: Env, user: Address, expiry: u64) {
         bump_instance_ttl(&env);
         user.require_auth();
@@ -1026,54 +1026,54 @@ impl FlowPay {
     }
 
     /// Resumes `user`'s paused subscription.
-    ///
-    /// Clears the `paused` flag, allowing the next charge to proceed once the
-    /// interval elapses. Does **not** trigger an immediate charge.
-    ///
-    /// # Recovery Matrix
-    ///
-    /// The interaction between `resume`, `cancel`, and `re-subscribe` depends
-    /// on three overlapping clocks: interval, grace period, and pause expiry.
-    ///
-    /// | State                                      | Action         | Outcome                                          |
-    /// |--------------------------------------------|----------------|--------------------------------------------------|
-    /// | Paused, grace not lapsed, pause not expired| `resume`       | Success — subscription becomes chargeable again  |
-    /// | Paused, grace lapsed                       | `resume`       | Error: `ResumeGraceLapsed` (code 43)             |
-    /// | Paused, grace lapsed                       | `cancel`       | Success — always allowed                         |
-    /// | Paused, grace lapsed                       | `re-subscribe` | Success — restores chargeability with new params |
-    /// | Paused, pause expiry elapsed, grace not lapsed | Auto-resume on next charge | Subscription auto-resumes |
-    /// | Paused, pause expiry elapsed, grace not lapsed | `resume`    | Success (manual resume)                          |
-    /// | Legacy paused (`active=false`, pre-#1009)  | `resume`       | Success — backward compatible recovery           |
-    ///
-    /// **Key rules:**
-    /// - `cancel` is always allowed regardless of grace or pause state.
-    /// - `re-subscribe` restores chargeability even after grace has lapsed.
-    /// - `resume` is rejected if grace has lapsed to avoid false recovery signals.
-    /// - Auto-resume (via `try_auto_resume` on charge path) handles expired pause_until.
-    ///
-    /// See `docs/SUBSCRIBER-LIFECYCLE.md` and `grace.rs:19-22` for full details.
-    ///
-    /// # Parameters
-    ///
-    /// - `user`: Subscriber address. Must authorize the call.
-    ///
-    /// # Returns
-    ///
-    /// Returns nothing.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from `user`.
-    ///
-    /// # Errors
-    ///
-    /// - `NoSubscriptionFound`: No subscription exists for this user.
-    /// - `SubscriptionInactive`: Subscription is cancelled (`active == false`).
-    /// - `ResumeGraceLapsed` (code 43): Grace period has elapsed; use `cancel` or `re-subscribe`.
-    ///
-    /// # Side Effects
-    ///
-    /// Clears the subscription `paused` flag, clears pause_expiry, extends TTL, and emits `resumed`.
+    //
+    // Clears the `paused` flag, allowing the next charge to proceed once the
+    // interval elapses. Does **not** trigger an immediate charge.
+    //
+    // # Recovery Matrix
+    //
+    // The interaction between `resume`, `cancel`, and `re-subscribe` depends
+    // on three overlapping clocks: interval, grace period, and pause expiry.
+    //
+    // | State                                      | Action         | Outcome                                          |
+    // |--------------------------------------------|----------------|--------------------------------------------------|
+    // | Paused, grace not lapsed, pause not expired| `resume`       | Success — subscription becomes chargeable again  |
+    // | Paused, grace lapsed                       | `resume`       | Error: `ResumeGraceLapsed` (code 43)             |
+    // | Paused, grace lapsed                       | `cancel`       | Success — always allowed                         |
+    // | Paused, grace lapsed                       | `re-subscribe` | Success — restores chargeability with new params |
+    // | Paused, pause expiry elapsed, grace not lapsed | Auto-resume on next charge | Subscription auto-resumes |
+    // | Paused, pause expiry elapsed, grace not lapsed | `resume`    | Success (manual resume)                          |
+    // | Legacy paused (`active=false`, pre-#1009)  | `resume`       | Success — backward compatible recovery           |
+    //
+    // **Key rules:**
+    // - `cancel` is always allowed regardless of grace or pause state.
+    // - `re-subscribe` restores chargeability even after grace has lapsed.
+    // - `resume` is rejected if grace has lapsed to avoid false recovery signals.
+    // - Auto-resume (via `try_auto_resume` on charge path) handles expired pause_until.
+    //
+    // See `docs/SUBSCRIBER-LIFECYCLE.md` and `grace.rs:19-22` for full details.
+    //
+    // # Parameters
+    //
+    // - `user`: Subscriber address. Must authorize the call.
+    //
+    // # Returns
+    //
+    // Returns nothing.
+    //
+    // # Auth
+    //
+    // Requires authorization from `user`.
+    //
+    // # Errors
+    //
+    // - `NoSubscriptionFound`: No subscription exists for this user.
+    // - `SubscriptionInactive`: Subscription is cancelled (`active == false`).
+    // - `ResumeGraceLapsed` (code 43): Grace period has elapsed; use `cancel` or `re-subscribe`.
+    //
+    // # Side Effects
+    //
+    // Clears the subscription `paused` flag, clears pause_expiry, extends TTL, and emits `resumed`.
     pub fn resume(env: Env, user: Address) {
         bump_instance_ttl(&env);
         user.require_auth();
@@ -1114,31 +1114,31 @@ impl FlowPay {
     }
 
     /// Batch-pauses subscriptions for a list of user addresses.
-    ///
-    /// Admin-only emergency tool to freeze groups of related accounts in a
-    /// single transaction. The vector is capped at 25 items to stay within
-    /// ledger size constraints.
-    ///
-    /// # Parameters
-    ///
-    /// - `users`: List of subscriber addresses to pause. Max 25 items.
-    ///
-    /// # Returns
-    ///
-    /// Returns nothing.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from the contract admin.
-    ///
-    /// # Side Effects
-    ///
-    /// For every valid active unpaused subscription, sets `paused = true`,
-    /// writes `PauseExpiry = u64::MAX` (same indefinite freeze as `pause()`),
-    /// persists the update, extends TTL, and emits `subscription_paused`.
-    /// Invalid (non-existent) and already-paused entries are silently skipped;
-    /// already-paused rows keep their existing expiry and only get a TTL bump.
-    /// The contract pause flag does **not** block this call.
+    //
+    // Admin-only emergency tool to freeze groups of related accounts in a
+    // single transaction. The vector is capped at 25 items to stay within
+    // ledger size constraints.
+    //
+    // # Parameters
+    //
+    // - `users`: List of subscriber addresses to pause. Max 25 items.
+    //
+    // # Returns
+    //
+    // Returns nothing.
+    //
+    // # Auth
+    //
+    // Requires authorization from the contract admin.
+    //
+    // # Side Effects
+    //
+    // For every valid active unpaused subscription, sets `paused = true`,
+    // writes `PauseExpiry = u64::MAX` (same indefinite freeze as `pause()`),
+    // persists the update, extends TTL, and emits `subscription_paused`.
+    // Invalid (non-existent) and already-paused entries are silently skipped;
+    // already-paused rows keep their existing expiry and only get a TTL bump.
+    // The contract pause flag does **not** block this call.
     pub fn batch_pause_subscriptions(env: Env, users: Vec<Address>) {
         admin::require_admin(&env);
 
@@ -1180,20 +1180,20 @@ impl FlowPay {
 
     /// Proposes a new admin (step 1 of two-step transfer).
     /// The proposed address must call `accept_admin()` to complete the transfer.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from the current admin.
+    //
+    // # Auth
+    //
+    // Requires authorization from the current admin.
     pub fn transfer_admin(env: Env, new_admin: Address) -> Result<(), ContractError> {
         admin::transfer_admin(&env, &new_admin)
     }
 
     /// Accepts a pending admin transfer (step 2 of two-step transfer).
     /// Emits `admin_transferred` and replaces the active admin.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from the pending (new) admin.
+    //
+    // # Auth
+    //
+    // Requires authorization from the pending (new) admin.
     pub fn accept_admin(env: Env) {
         if let Err(err) = admin::accept_admin(&env) {
             env.panic_with_error(err);
@@ -1235,15 +1235,15 @@ impl FlowPay {
 
     /// Returns the pending WASM hash queued for the two-step upgrade flow,
     /// or `None` if no upgrade has been proposed.
-    ///
-    /// # Auth
-    ///
-    /// None required — view-only read.
-    ///
-    /// # Storage
-    ///
-    /// Reads `DataKey::PendingUpgrade` from temporary storage (TTL ~24 h).
-    /// Returns `None` when the key has expired or was never set.
+    //
+    // # Auth
+    //
+    // None required — view-only read.
+    //
+    // # Storage
+    //
+    // Reads `DataKey::PendingUpgrade` from temporary storage (TTL ~24 h).
+    // Returns `None` when the key has expired or was never set.
     pub fn get_pending_upgrade(env: Env) -> Option<BytesN<32>> {
         upgrade::get_pending_upgrade(&env)
     }
@@ -1278,9 +1278,9 @@ impl FlowPay {
     }
 
     /// Returns the gross SAC allowance required for `cycles` billing cycles of `user`'s subscription.
-    ///
-    /// Matches the exact validation logic in `charge` and `validation::has_sufficient_allowance`:
-    /// allowance must cover the gross subscription amount per cycle.
+    //
+    // Matches the exact validation logic in `charge` and `validation::has_sufficient_allowance`:
+    // allowance must cover the gross subscription amount per cycle.
     pub fn get_required_allowance(env: Env, user: Address, cycles: u32) -> i128 {
         let sub = storage::get_subscription(&env, &user);
         match sub {
@@ -1292,9 +1292,9 @@ impl FlowPay {
     /// Returns subscriptions for multiple users in a single call, preserving
     /// input order (`result[i]` corresponds to `users[i]`; `None` where no
     /// subscription exists, mirroring `get_subscription`).
-    ///
-    /// Capped at `MAX_SUBSCRIPTIONS_BATCH` (50); panics with `BatchTooLarge`
-    /// above that.
+    //
+    // Capped at `MAX_SUBSCRIPTIONS_BATCH` (50); panics with `BatchTooLarge`
+    // above that.
     pub fn get_subscriptions(env: Env, users: Vec<Address>) -> Vec<Option<Subscription>> {
         if users.len() > MAX_SUBSCRIPTIONS_BATCH {
             env.panic_with_error(ContractError::BatchTooLarge);
@@ -1321,22 +1321,22 @@ impl FlowPay {
     }
 
     /// Returns the Unix timestamp of the next scheduled charge for a user.
-    ///
-    /// Returns `None` if no subscription exists, the subscription is inactive,
-    /// or the subscription is paused.
+    //
+    // Returns `None` if no subscription exists, the subscription is inactive,
+    // or the subscription is paused.
     pub fn next_charge_at(env: Env, user: Address) -> Option<u64> {
         let sub = storage::get_subscription(&env, &user)?;
         charge_exec::compute_next_charge_at(&sub)
     }
 
     /// Returns `true` when `user` has a charge due right now.
-    ///
-    /// A charge is due when:
-    /// - The subscription is active and not paused
-    /// - `now >= next_charge_at` (interval has elapsed)
-    /// - `now <= next_charge_at + grace_period` (still within grace window, or no grace period set)
-    ///
-    /// No auth required.
+    //
+    // A charge is due when:
+    // - The subscription is active and not paused
+    // - `now >= next_charge_at` (interval has elapsed)
+    // - `now <= next_charge_at + grace_period` (still within grace window, or no grace period set)
+    //
+    // No auth required.
     pub fn is_charge_due(env: Env, user: Address) -> bool {
         views::is_charge_due(&env, &user)
     }
@@ -1366,30 +1366,30 @@ impl FlowPay {
     }
 
     /// Updates the recurring charge amount for `user`'s subscription.
-    ///
-    /// # Parameters
-    ///
-    /// - `user`: Subscriber whose subscription amount should be adjusted.
-    /// - `new_amount`: Replacement amount for future charges. Must be positive
-    ///   and must not exceed `MAX_SUBSCRIPTION_AMOUNT`.
-    ///
-    /// # Returns
-    ///
-    /// Returns nothing.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from the contract admin.
-    ///
-    /// # Errors
-    ///
-    /// Panics if the contract is paused, no subscription exists for `user`,
-    /// or `new_amount` fails amount validation.
-    ///
-    /// # Side Effects
-    ///
-    /// Overwrites the subscription's `amount` field in persistent storage,
-    /// refreshes its TTL, and emits `sub_amount_updated`.
+    //
+    // # Parameters
+    //
+    // - `user`: Subscriber whose subscription amount should be adjusted.
+    // - `new_amount`: Replacement amount for future charges. Must be positive
+    //   and must not exceed `MAX_SUBSCRIPTION_AMOUNT`.
+    //
+    // # Returns
+    //
+    // Returns nothing.
+    //
+    // # Auth
+    //
+    // Requires authorization from the contract admin.
+    //
+    // # Errors
+    //
+    // Panics if the contract is paused, no subscription exists for `user`,
+    // or `new_amount` fails amount validation.
+    //
+    // # Side Effects
+    //
+    // Overwrites the subscription's `amount` field in persistent storage,
+    // refreshes its TTL, and emits `sub_amount_updated`.
     pub fn set_subscription_amount(env: Env, user: Address, new_amount: i128) {
         ensure_contract_not_paused(&env);
         admin::require_admin(&env);
@@ -1414,32 +1414,32 @@ impl FlowPay {
     }
 
     /// Updates the billing interval for `user`'s subscription.
-    ///
-    /// # Parameters
-    ///
-    /// - `user`: Subscriber whose subscription interval should be adjusted.
-    /// - `new_interval`: Replacement interval in seconds. Must be strictly
-    ///   greater than zero.
-    ///
-    /// # Returns
-    ///
-    /// Returns nothing.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from the contract admin.
-    ///
-    /// # Errors
-    ///
-    /// Panics if the contract is paused, no subscription exists for `user`,
-    /// or `new_interval` is zero (`ContractError::IntervalTooShort`).
-    ///
-    /// # Side Effects
-    ///
-    /// Overwrites the subscription's `interval` field in persistent storage,
-    /// refreshes its TTL, and emits `sub_interval_updated`. The change takes
-    /// effect immediately: `next_charge_at` will return
-    /// `last_charged + new_interval` after this call.
+    //
+    // # Parameters
+    //
+    // - `user`: Subscriber whose subscription interval should be adjusted.
+    // - `new_interval`: Replacement interval in seconds. Must be strictly
+    //   greater than zero.
+    //
+    // # Returns
+    //
+    // Returns nothing.
+    //
+    // # Auth
+    //
+    // Requires authorization from the contract admin.
+    //
+    // # Errors
+    //
+    // Panics if the contract is paused, no subscription exists for `user`,
+    // or `new_interval` is zero (`ContractError::IntervalTooShort`).
+    //
+    // # Side Effects
+    //
+    // Overwrites the subscription's `interval` field in persistent storage,
+    // refreshes its TTL, and emits `sub_interval_updated`. The change takes
+    // effect immediately: `next_charge_at` will return
+    // `last_charged + new_interval` after this call.
     pub fn set_subscription_interval(env: Env, user: Address, new_interval: u64) {
         ensure_contract_not_paused(&env);
         admin::require_admin(&env);
@@ -1465,14 +1465,14 @@ impl FlowPay {
 
     /// Sets the minimum allowed subscription interval in seconds.
     /// Only the contract admin can call this.
-    ///
-    /// # Errors
-    ///
-    /// Panics with `ContractError::IntervalMustBePositive` (code 3) when
-    /// `seconds` is zero, and with `ContractError::NotInitialized` (code 7)
-    /// when no admin has been stored yet. The zero case is validated before
-    /// the admin guard so an unconfigured contract still reports the invalid
-    /// input rather than the missing admin.
+    //
+    // # Errors
+    //
+    // Panics with `ContractError::IntervalMustBePositive` (code 3) when
+    // `seconds` is zero, and with `ContractError::NotInitialized` (code 7)
+    // when no admin has been stored yet. The zero case is validated before
+    // the admin guard so an unconfigured contract still reports the invalid
+    // input rather than the missing admin.
     pub fn set_min_interval(env: Env, seconds: u64) {
         validation::require_positive_interval(&env, seconds);
         admin::require_admin(&env);
@@ -1502,16 +1502,16 @@ impl FlowPay {
     /// Adds multiple merchants to the whitelist in a single call.
     /// Admin-only. Duplicates are idempotent.
     /// Returns the number of merchants **actually added**.
-    ///
-    /// Re-adding an already-whitelisted merchant is a no-op: no storage is
-    /// rewritten, no `merchant_added` event is emitted, and the entry does
-    /// not count toward the returned value (same event-suppression rule as
-    /// `freeze` / `unfreeze`, Issue #820). A batch of all-duplicates
-    /// therefore returns `0`.
-    ///
-    /// Capped at the configurable whitelist batch limit
-    /// (`get_max_whitelist_batch_size`, default 50); panics with
-    /// `BatchTooLarge` above it.
+    //
+    // Re-adding an already-whitelisted merchant is a no-op: no storage is
+    // rewritten, no `merchant_added` event is emitted, and the entry does
+    // not count toward the returned value (same event-suppression rule as
+    // `freeze` / `unfreeze`, Issue #820). A batch of all-duplicates
+    // therefore returns `0`.
+    //
+    // Capped at the configurable whitelist batch limit
+    // (`get_max_whitelist_batch_size`, default 50); panics with
+    // `BatchTooLarge` above it.
     pub fn whitelist_batch_add(env: Env, merchants: Vec<Address>) -> u32 {
         admin::require_admin(&env);
 
@@ -1530,16 +1530,16 @@ impl FlowPay {
     /// Removes multiple merchants from the whitelist in a single call.
     /// Admin-only. Removing a non-whitelisted merchant is a no-op.
     /// Returns the number of merchants **actually removed**.
-    ///
-    /// Removing a merchant that is not currently whitelisted changes no
-    /// storage, emits no `merchant_removed` event, and does not count toward
-    /// the returned value (same event-suppression rule as `freeze` /
-    /// `unfreeze`, Issue #820). A batch of all non-whitelisted entries
-    /// therefore returns `0`.
-    ///
-    /// Capped at the configurable whitelist batch limit
-    /// (`get_max_whitelist_batch_size`, default 50); panics with
-    /// `BatchTooLarge` above it.
+    //
+    // Removing a merchant that is not currently whitelisted changes no
+    // storage, emits no `merchant_removed` event, and does not count toward
+    // the returned value (same event-suppression rule as `freeze` /
+    // `unfreeze`, Issue #820). A batch of all non-whitelisted entries
+    // therefore returns `0`.
+    //
+    // Capped at the configurable whitelist batch limit
+    // (`get_max_whitelist_batch_size`, default 50); panics with
+    // `BatchTooLarge` above it.
     pub fn whitelist_batch_remove(env: Env, merchants: Vec<Address>) -> u32 {
         admin::require_admin(&env);
 
@@ -1725,15 +1725,15 @@ impl FlowPay {
     /// Proposes new protocol fee collection settings (step 1 of two-step commit).
     /// Stores the proposed `(collector, bps)` in temporary storage and emits
     /// `fee_proposed`. Must be followed by `commit_fee()` to take effect.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from the current admin.
-    ///
-    /// # Errors
-    ///
-    /// Panics if `bps > 10000` (`InvalidFeeBps`) or if `collector` is the
-    /// contract's own address (`InvalidFeeCollector`).
+    //
+    // # Auth
+    //
+    // Requires authorization from the current admin.
+    //
+    // # Errors
+    //
+    // Panics if `bps > 10000` (`InvalidFeeBps`) or if `collector` is the
+    // contract's own address (`InvalidFeeCollector`).
     pub fn propose_fee(env: Env, collector: Address, bps: u32) {
         bump_instance_ttl(&env);
         admin::require_admin(&env);
@@ -1743,14 +1743,14 @@ impl FlowPay {
     /// Commits a pending fee proposal (step 2 of two-step commit).
     /// Reads the pending `(collector, bps)` from temporary storage, applies it
     /// to instance storage, removes the pending entry, and emits `fee_committed`.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from the current admin.
-    ///
-    /// # Errors
-    ///
-    /// Panics with `NoPendingProposal` if no pending fee exists.
+    //
+    // # Auth
+    //
+    // Requires authorization from the current admin.
+    //
+    // # Errors
+    //
+    // Panics with `NoPendingProposal` if no pending fee exists.
     pub fn commit_fee(env: Env) {
         bump_instance_ttl(&env);
         admin::require_admin(&env);
@@ -1762,10 +1762,10 @@ impl FlowPay {
     // ─────────────────────────────────────────────────────────────
 
     /// Charges multiple subscribers in a single transaction.
-    ///
-    /// Each user is processed independently — individual failures (inactive,
-    /// paused, interval not elapsed, etc.) are recorded as a `ChargeResult`
-    /// variant and do **not** abort the batch.
+    //
+    // Each user is processed independently — individual failures (inactive,
+    // paused, interval not elapsed, etc.) are recorded as a `ChargeResult`
+    // variant and do **not** abort the batch.
     pub fn batch_charge(env: Env, users: Vec<Address>) -> Vec<ChargeResult> {
         bump_instance_ttl(&env);
         ensure_contract_not_paused(&env);
@@ -1853,27 +1853,27 @@ impl FlowPay {
 
     /// Returns the subscribers whose next charge falls inside the window
     /// `[from, to]` (inclusive), paired with that due timestamp.
-    ///
-    /// Keepers use this to plan work ahead of time: instead of only asking what
-    /// is due *now* (`get_next_charge_batch`), a keeper can ask what is due in
-    /// the next N seconds and sleep until the earliest returned timestamp.
-    ///
-    /// # Bounded scan
-    ///
-    /// Like `get_next_charge_batch`, each call reads at most `limit` index slots
-    /// and `limit` must be ≤ 50 (`BatchTooLarge` otherwise). The window is applied
-    /// after the slot read, so a page may return fewer rows than `limit`, or none,
-    /// while later slots still match. Walk the whole index by advancing `offset`
-    /// by `limit` until `offset >= get_subscriber_count()`.
-    ///
-    /// # Filtering
-    ///
-    /// Only subscriptions that `compute_next_charge_at` considers chargeable are
-    /// returned (active and not paused). Tombstoned (cancelled) slots are skipped.
-    /// Grace-lapsed subscriptions are *not* filtered out here; a window that starts
-    /// in the past still reports them and the caller decides what to do.
-    ///
-    /// Returns an empty Vec when `limit == 0` or `from > to`.
+    //
+    // Keepers use this to plan work ahead of time: instead of only asking what
+    // is due *now* (`get_next_charge_batch`), a keeper can ask what is due in
+    // the next N seconds and sleep until the earliest returned timestamp.
+    //
+    // # Bounded scan
+    //
+    // Like `get_next_charge_batch`, each call reads at most `limit` index slots
+    // and `limit` must be ≤ 50 (`BatchTooLarge` otherwise). The window is applied
+    // after the slot read, so a page may return fewer rows than `limit`, or none,
+    // while later slots still match. Walk the whole index by advancing `offset`
+    // by `limit` until `offset >= get_subscriber_count()`.
+    //
+    // # Filtering
+    //
+    // Only subscriptions that `compute_next_charge_at` considers chargeable are
+    // returned (active and not paused). Tombstoned (cancelled) slots are skipped.
+    // Grace-lapsed subscriptions are *not* filtered out here; a window that starts
+    // in the past still reports them and the caller decides what to do.
+    //
+    // Returns an empty Vec when `limit == 0` or `from > to`.
     pub fn get_charges_due_between(
         env: Env,
         from: u64,
@@ -1902,19 +1902,19 @@ impl FlowPay {
     }
 
     /// Extends the TTL of all subscriber index entries to prevent archival.
-    ///
-    /// Iterates `SubscriberIndex(0..size)` and calls `extend_ttl` on each,
-    /// along with `SubscriberIndexSize`, `SubscriberIndexSlot`, and
-    /// `SubscriberIndexRemoved` entries. Bumps TTL to `SUBSCRIPTION_TTL_LEDGERS`.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from the contract admin.
-    ///
-    /// # Side Effects
-    ///
-    /// Extends the TTL of every persistent subscriber index entry and emits
-    /// a `subscriber_index_ttl_extended` event with the total count.
+    //
+    // Iterates `SubscriberIndex(0..size)` and calls `extend_ttl` on each,
+    // along with `SubscriberIndexSize`, `SubscriberIndexSlot`, and
+    // `SubscriberIndexRemoved` entries. Bumps TTL to `SUBSCRIPTION_TTL_LEDGERS`.
+    //
+    // # Auth
+    //
+    // Requires authorization from the contract admin.
+    //
+    // # Side Effects
+    //
+    // Extends the TTL of every persistent subscriber index entry and emits
+    // a `subscriber_index_ttl_extended` event with the total count.
     pub fn extend_subscriber_index_ttl(env: Env) {
         admin::require_admin(&env);
 
@@ -1949,23 +1949,23 @@ impl FlowPay {
 
     /// Extends the TTL of whitelist, freeze, and merchant-index/revenue state
     /// so a long-idle deployment does not silently lose those keys to archival.
-    ///
-    /// Bumps the whitelist index, the merchant index, and the per-merchant
-    /// state discovered through them (whitelist flag, freeze marker/reason,
-    /// revenue total, subscriber count, known marker, and revenue day buckets
-    /// plus history) to [`MERCHANT_STATE_TTL_LEDGERS`] (~90 days at 5s
-    /// ledgers). This is the whitelist/freeze/merchant-index counterpart of
-    /// `extend_subscriber_index_ttl`; it does not change the TTL value itself.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from the contract admin.
-    ///
-    /// # Side Effects
-    ///
-    /// Extends TTL for each key group and emits a `merchant_state_ttl_extended`
-    /// event with the number of merchants whose state was extended, consistent
-    /// with `subscriber_index_ttl_extended`.
+    //
+    // Bumps the whitelist index, the merchant index, and the per-merchant
+    // state discovered through them (whitelist flag, freeze marker/reason,
+    // revenue total, subscriber count, known marker, and revenue day buckets
+    // plus history) to [`MERCHANT_STATE_TTL_LEDGERS`] (~90 days at 5s
+    // ledgers). This is the whitelist/freeze/merchant-index counterpart of
+    // `extend_subscriber_index_ttl`; it does not change the TTL value itself.
+    //
+    // # Auth
+    //
+    // Requires authorization from the contract admin.
+    //
+    // # Side Effects
+    //
+    // Extends TTL for each key group and emits a `merchant_state_ttl_extended`
+    // event with the number of merchants whose state was extended, consistent
+    // with `subscriber_index_ttl_extended`.
     pub fn extend_merchant_state_ttl(env: Env) {
         admin::require_admin(&env);
 
@@ -2035,25 +2035,25 @@ impl FlowPay {
     }
 
     /// Admin-only repair: tombstones a single stale subscriber index slot.
-    ///
-    /// Looks up the occupant of `index`, refuses if that subscriber currently
-    /// has an active subscription, then marks the slot removed so keepers skip
-    /// it. This does **not** garbage-collect the rest of the index.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from the contract admin.
-    ///
-    /// # Errors
-    ///
-    /// Panics with `NoSubscriptionFound` if `index` is out of range, empty, or
-    /// already tombstoned. Panics with `CannotClearActiveSubscriber` if the
-    /// occupant still has an active subscription.
-    ///
-    /// # Side Effects
-    ///
-    /// Writes `SubscriberIndexRemoved(index)`, drops the reverse slot lookup
-    /// when it points at this index, and emits `subscriber_index_cleared`.
+    //
+    // Looks up the occupant of `index`, refuses if that subscriber currently
+    // has an active subscription, then marks the slot removed so keepers skip
+    // it. This does **not** garbage-collect the rest of the index.
+    //
+    // # Auth
+    //
+    // Requires authorization from the contract admin.
+    //
+    // # Errors
+    //
+    // Panics with `NoSubscriptionFound` if `index` is out of range, empty, or
+    // already tombstoned. Panics with `CannotClearActiveSubscriber` if the
+    // occupant still has an active subscription.
+    //
+    // # Side Effects
+    //
+    // Writes `SubscriberIndexRemoved(index)`, drops the reverse slot lookup
+    // when it points at this index, and emits `subscriber_index_cleared`.
     pub fn clear_subscriber_index_entry(env: Env, index: u64) {
         admin::require_admin(&env);
         let user = subscription_count::clear_subscriber_index_entry(&env, index);
@@ -2141,12 +2141,12 @@ impl FlowPay {
     }
 
     /// Returns a paginated list of subscriber addresses for `merchant` (issue #1399).
-    ///
-    /// `offset` is a slot index (not a count). `limit` is capped at 50 (`SUBSCRIBER_PAGE_SIZE`).
-    /// The result count will match `get_merchant_subscriber_count` when no concurrent
-    /// subscribes or cancels happen between calls.
-    ///
-    /// No auth required.
+    //
+    // `offset` is a slot index (not a count). `limit` is capped at 50 (`SUBSCRIBER_PAGE_SIZE`).
+    // The result count will match `get_merchant_subscriber_count` when no concurrent
+    // subscribes or cancels happen between calls.
+    //
+    // No auth required.
     pub fn get_merchant_subscribers(
         env: Env,
         merchant: Address,
@@ -2158,21 +2158,21 @@ impl FlowPay {
 
     /// Fully clears a merchant's revenue accounting. Only the contract admin can
     /// call this.
-    ///
-    /// This is a *full* reset (Issue #1215): it zeroes the cumulative counter,
-    /// removes every per-day bucket, empties the day-index, and drops the
-    /// consolidated revenue history, so `get_merchant_revenue`,
-    /// `get_merchant_revenue_summary`, `get_merchant_revenue_day`,
-    /// `get_merchant_revenue_day_page`, and `get_merchant_revenue_history` all
-    /// agree on a cleared post-reset state. See
-    /// `merchant_stats::reset_merchant_revenue` for the full semantics and how
-    /// they relate to `prune_merchant_revenue_days`.
-    ///
-    /// Note on Merchant Revenue:
-    /// Merchant revenue in PayFlow is non-custodial. Charges and pay-per-use payments
-    /// transfer tokens directly from subscriber to merchant via SAC `transfer_from`.
-    /// The contract never holds merchant revenue funds; `get_merchant_revenue` maintains
-    /// an on-chain cumulative metric for merchant stats and analytics.
+    //
+    // This is a *full* reset (Issue #1215): it zeroes the cumulative counter,
+    // removes every per-day bucket, empties the day-index, and drops the
+    // consolidated revenue history, so `get_merchant_revenue`,
+    // `get_merchant_revenue_summary`, `get_merchant_revenue_day`,
+    // `get_merchant_revenue_day_page`, and `get_merchant_revenue_history` all
+    // agree on a cleared post-reset state. See
+    // `merchant_stats::reset_merchant_revenue` for the full semantics and how
+    // they relate to `prune_merchant_revenue_days`.
+    //
+    // Note on Merchant Revenue:
+    // Merchant revenue in PayFlow is non-custodial. Charges and pay-per-use payments
+    // transfer tokens directly from subscriber to merchant via SAC `transfer_from`.
+    // The contract never holds merchant revenue funds; `get_merchant_revenue` maintains
+    // an on-chain cumulative metric for merchant stats and analytics.
     pub fn reset_merchant_revenue(env: Env, merchant: Address) {
         admin::require_admin(&env);
         merchant_stats::reset_merchant_revenue(&env, &merchant);
@@ -2192,11 +2192,11 @@ impl FlowPay {
     }
 
     /// Removes the caller's daily spending cap for `pay_per_use()`.
-    ///
-    /// Clears `DailyLimit`, `DailySpent`, and `DayStart` together, so
-    /// re-setting a limit afterwards starts a fresh window with the spend
-    /// counter reset to zero. This is the supported way to reset daily
-    /// tracking early.
+    //
+    // Clears `DailyLimit`, `DailySpent`, and `DayStart` together, so
+    // re-setting a limit afterwards starts a fresh window with the spend
+    // counter reset to zero. This is the supported way to reset daily
+    // tracking early.
     pub fn remove_daily_limit(env: Env, user: Address) {
         user.require_auth();
         spending_limit::remove_daily_limit(&env, &user);
@@ -2264,24 +2264,24 @@ impl FlowPay {
     // ─────────────────────────────────────────────────────────────
 
     /// Migrates the listed accounts toward the latest schema version. Admin only.
-    ///
-    /// Batch-safe and idempotent per account: an account already processed by an
-    /// earlier call is skipped. This does **not** advance `SchemaVersion`. Call
-    /// `finalize_migration` once every account is done. See `migration::migrate`.
+    //
+    // Batch-safe and idempotent per account: an account already processed by an
+    // earlier call is skipped. This does **not** advance `SchemaVersion`. Call
+    // `finalize_migration` once every account is done. See `migration::migrate`.
     pub fn migrate(env: Env, users: Vec<Address>) {
         migration::migrate(&env, users);
     }
 
     /// Completes the schema migration. Admin only.
-    ///
-    /// Advances `SchemaVersion` to the current version, which unblocks new
-    /// subscriptions, but only once at least `expected_total` accounts have been
-    /// processed by `migrate`. Idempotent after completion.
-    ///
-    /// # Errors
-    ///
-    /// `MigrationIncomplete` (53) when `migrated_accounts < expected_total`.
-    /// `MigrationIncomplete` (52) when `migrated_accounts < expected_total`.
+    //
+    // Advances `SchemaVersion` to the current version, which unblocks new
+    // subscriptions, but only once at least `expected_total` accounts have been
+    // processed by `migrate`. Idempotent after completion.
+    //
+    // # Errors
+    //
+    // `MigrationIncomplete` (53) when `migrated_accounts < expected_total`.
+    // `MigrationIncomplete` (52) when `migrated_accounts < expected_total`.
     pub fn finalize_migration(env: Env, expected_total: u64) {
         migration::finalize(&env, expected_total);
     }
@@ -2412,19 +2412,19 @@ impl FlowPay {
 
     /// Bootstrap-only entrypoint that writes the contract admin when no admin
     /// is configured. This is a narrower alternative to [`Self::initialize`]:
-    ///
-    /// - **`initialize(token, admin)`** atomically sets the default token *and*
-    ///   the admin together. Use this for standard deployments via
-    ///   `scripts/deploy-pipeline.ts` — it is the canonical full-init path.
-    /// - **`set_initial_admin(admin)`** sets only the admin slot. It is
-    ///   intended for partial-recovery or segmented-deploy scenarios where the
-    ///   token is written separately (or not at all), and admin-only governance
-    ///   is needed before full initialization.
-    ///
-    /// In both cases the proposed admin must sign the call via
-    /// `require_auth()`, and a second call on an already-configured contract
-    /// fails with a typed `ContractError::AdminAlreadySet` (code 42) so
-    /// deploy scripts can detect the condition without string-parsing panics.
+    //
+    // - **`initialize(token, admin)`** atomically sets the default token *and*
+    //   the admin together. Use this for standard deployments via
+    //   `scripts/deploy-pipeline.ts` — it is the canonical full-init path.
+    // - **`set_initial_admin(admin)`** sets only the admin slot. It is
+    //   intended for partial-recovery or segmented-deploy scenarios where the
+    //   token is written separately (or not at all), and admin-only governance
+    //   is needed before full initialization.
+    //
+    // In both cases the proposed admin must sign the call via
+    // `require_auth()`, and a second call on an already-configured contract
+    // fails with a typed `ContractError::AdminAlreadySet` (code 42) so
+    // deploy scripts can detect the condition without string-parsing panics.
     pub fn set_initial_admin(env: Env, admin: Address) {
         admin.require_auth();
         if env.storage().instance().has(&DataKey::Admin) {
@@ -2474,29 +2474,29 @@ impl FlowPay {
     }
 
     /// Transfers subscription ownership from `user` to `new_user`.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from `user`.
-    ///
-    /// # Errors
-    ///
-    /// Panics if the contract is paused, no active subscription exists for
-    /// `user`, or `new_user` already holds an active subscription.
-    ///
-    /// # Side Effects
-    ///
-    /// Moves the subscription struct to `new_user`, removes it from `user`,
-    /// refreshes TTL, and emits both transfer events:
-    /// - `sub_transferred` (compact/legacy: topics `[sub_transferred, old_user]`,
-    ///   data = new_user) via `publish_subscription_transferred`
-    /// - `subscription_transferred` (detailed: topics
-    ///   `[subscription_transferred, from, to]`, data =
-    ///   `(merchant, amount, interval, token)`) via
-    ///   `publish_subscription_transferred_detailed`
-    /// Prefer `subscription_transferred` for new indexers; keep listening to
-    /// `sub_transferred` for existing compact consumers. Topics and payloads
-    /// are unchanged.
+    //
+    // # Auth
+    //
+    // Requires authorization from `user`.
+    //
+    // # Errors
+    //
+    // Panics if the contract is paused, no active subscription exists for
+    // `user`, or `new_user` already holds an active subscription.
+    //
+    // # Side Effects
+    //
+    // Moves the subscription struct to `new_user`, removes it from `user`,
+    // refreshes TTL, and emits both transfer events:
+    // - `sub_transferred` (compact/legacy: topics `[sub_transferred, old_user]`,
+    //   data = new_user) via `publish_subscription_transferred`
+    // - `subscription_transferred` (detailed: topics
+    //   `[subscription_transferred, from, to]`, data =
+    //   `(merchant, amount, interval, token)`) via
+    //   `publish_subscription_transferred_detailed`
+    // Prefer `subscription_transferred` for new indexers; keep listening to
+    // `sub_transferred` for existing compact consumers. Topics and payloads
+    // are unchanged.
     pub fn transfer_subscription(env: Env, user: Address, new_user: Address) {
         ensure_contract_not_paused(&env);
         validation::require_valid_transfer_targets(&env, &user, &new_user);
@@ -2607,13 +2607,13 @@ impl FlowPay {
     }
 
     /// Admin-only: sets the maximum permitted pause duration in seconds.
-    ///
-    /// When `max_seconds` is `0`, the cap is removed and indefinite pauses
-    /// are allowed again (backward-compatible default). A positive value
-    /// causes `pause` to cap its expiry at `now + max_seconds` and
-    /// `pause_until` to reject calls where `expiry - now > max_seconds`.
-    ///
-    /// This setting does not retroactively shorten existing pauses.
+    //
+    // When `max_seconds` is `0`, the cap is removed and indefinite pauses
+    // are allowed again (backward-compatible default). A positive value
+    // causes `pause` to cap its expiry at `now + max_seconds` and
+    // `pause_until` to reject calls where `expiry - now > max_seconds`.
+    //
+    // This setting does not retroactively shorten existing pauses.
     pub fn set_max_pause_seconds(env: Env, max_seconds: u64) {
         admin::require_admin(&env);
         let old = get_max_pause_seconds(&env);
@@ -2662,12 +2662,12 @@ impl FlowPay {
 
     /// Returns the token address for a user's subscription without decoding
     /// the full `Subscription` struct.
-    ///
-    /// Returns `Some(token)` when any subscription record exists for `user`
-    /// (including inactive/cancelled ones), and `None` when the user has never
-    /// subscribed.
-    ///
-    /// No auth required (view-only).
+    //
+    // Returns `Some(token)` when any subscription record exists for `user`
+    // (including inactive/cancelled ones), and `None` when the user has never
+    // subscribed.
+    //
+    // No auth required (view-only).
     pub fn get_subscription_token(env: Env, user: Address) -> Option<Address> {
         let sub: Subscription = env
             .storage()
@@ -2692,25 +2692,25 @@ impl FlowPay {
     /// at 50 per call, filtered to only those whose subscription is
     /// currently active. Avoids forcing callers to over-fetch via
     /// `get_subscriber_page` and filter client-side.
-    ///
-    /// # Pagination semantics (Issue #823)
-    ///
-    /// `offset` is a **slot index** in the append-only subscriber index, not
-    /// a result count. The function scans slots `[offset, offset+cap)` (where
-    /// `cap = min(limit, 50)`), skipping tombstoned and inactive entries.
-    /// Callers **must** advance `offset` by `cap` on each call to avoid
-    /// overlap or gaps:
-    ///
-    /// ```text
-    ///   page = get_active_subscriber_page(offset, limit)
-    ///   process(page)
-    ///   offset += cap   // cap = min(limit, 50)
-    /// ```
-    ///
-    /// A page may return fewer than `cap` results when slots are tombstoned
-    /// or contain inactive subscriptions. An empty page signals the end of
-    /// the index. The scan is bounded: at most `cap` slots are examined per
-    /// call, preventing unbounded iteration even on sparse indexes.
+    //
+    // # Pagination semantics (Issue #823)
+    //
+    // `offset` is a **slot index** in the append-only subscriber index, not
+    // a result count. The function scans slots `[offset, offset+cap)` (where
+    // `cap = min(limit, 50)`), skipping tombstoned and inactive entries.
+    // Callers **must** advance `offset` by `cap` on each call to avoid
+    // overlap or gaps:
+    //
+    // ```text
+    //   page = get_active_subscriber_page(offset, limit)
+    //   process(page)
+    //   offset += cap   // cap = min(limit, 50)
+    // ```
+    //
+    // A page may return fewer than `cap` results when slots are tombstoned
+    // or contain inactive subscriptions. An empty page signals the end of
+    // the index. The scan is bounded: at most `cap` slots are examined per
+    // call, preventing unbounded iteration even on sparse indexes.
     pub fn get_active_subscriber_page(env: Env, offset: u64, limit: u32) -> Vec<Address> {
         views::get_active_subscriber_page(&env, offset, limit)
     }
