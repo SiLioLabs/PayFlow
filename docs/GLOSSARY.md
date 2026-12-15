@@ -174,6 +174,14 @@ Source: `contract/src/events.rs`, `docs/EVENTS.md`, `docs/EVENT-DRIVEN-GUIDE.md`
 
 See also: [Indexer](#indexer), [`EVENT-MAPPING.md`](../scripts/EVENT-MAPPING.md).
 
+## E
+
+### End Conditions
+
+Optional limits on a fixed-term subscription: `max_cycles` caps the number of scheduled charges and `end_at` sets a Unix timestamp after which charges are rejected.
+
+See also: [Fixed-Term Subscription](#fixed-term-subscription), [subscription terms](./API.md#get_subscription_terms).
+
 ## F
 
 ### Fee BPS
@@ -199,6 +207,12 @@ The address that receives protocol-fee transfers (when a fee is configured). It 
 Source: `contract/src/fee.rs`, `DataKey::FeeCollector`.
 
 See also: [Merchant Fee Recipient](#merchant-fee-recipient), [Protocol Fee](#protocol-fee).
+
+### Fixed-Term Subscription
+
+A subscription created with a charge-count limit, an end timestamp, or both. The contract deactivates it when an end condition is reached.
+
+See also: [End Conditions](#end-conditions), [creation API](./API.md#subscribe_with_end_conditions).
 
 ## G
 
@@ -249,6 +263,12 @@ See also: [Events](#events), [`EVENT-DRIVEN-GUIDE.md`](./EVENT-DRIVEN-GUIDE.md).
 The off-chain process responsible for triggering scheduled recurring charges. The keeper is the only required runtime piece for billing automation, because the contract does not schedule itself. Keeper workflows call `charge()` or `batch_charge()`, page the subscriber index, and log each [`ChargeResult`](#chargeresult). Production scripts live under `scripts/` (see [`scripts/README.md`](../scripts/README.md)).
 
 Source: [`KEEPER.md`](./KEEPER.md), [`ARCHITECTURE.md`](./ARCHITECTURE.md#system-overview).
+
+### Keeper Tip
+
+An optional share of the protocol fee paid to the keeper that signs a successful `charge_with_tip()` call. The admin can configure it in basis points of the protocol fee. It is off by default.
+
+See also: [Keeper runbook](./KEEPER.md#keeper-tip-charge_with_tip), [tip configuration API](./API.md#set_keeper_tip_bps).
 
 ## L
 
@@ -305,6 +325,22 @@ Source: `contract/src/merchant_stats.rs`, `DataKey::MerchantRevenueDay(merchant,
 TypeScript RPC wrapper in `scripts/rpc-client.ts` that load-balances and failovers across comma-separated `RPC_URLS`. Used by keeper, indexer, health-check, and other scripts instead of a single `Server` instance. Validates network passphrase against the active endpoint.
 
 Source: [`scripts/rpc-client.ts`](../scripts/rpc-client.ts), [`README.md`](../README.md).
+
+## N
+
+### Nonce
+
+A caller-chosen identifier used to retry a pay-per-use charge safely. Reusing a recorded `(subscriber, nonce)` pair triggers `NonceAlreadyUsed` without charging again.
+
+See also: [idempotent pay-per-use API](./API.md#pay_per_use_with_nonce).
+
+## O
+
+### Operator
+
+An address appointed by the admin to pause or unpause the contract and freeze or unfreeze merchants. The role does not grant authority to change fees or upgrade the contract.
+
+See also: [emergency operator API](./API.md#merchant-fee-overrides-and-emergency-operator).
 
 ## P
 
@@ -395,6 +431,12 @@ A stored record representing a subscriber’s recurring billing agreement. It in
 Source: `contract/src/lib.rs` (`Subscription` struct), `DataKey::Subscription(user)`.
 
 See also: [Subscription Transfer](#subscription-transfer), [Subscription Metadata](#subscription-metadata).
+
+### Subscription ID
+
+A number that identifies a subscription for a subscriber. ID zero refers to the legacy subscription slot. Additional subscriptions have their own IDs, which callers can list and use to look up an individual record.
+
+See also: [lookup by ID](./API.md#get_subscription_by_id), [list subscription IDs](./API.md#get_subscription_ids).
 
 ### Subscription Metadata
 
