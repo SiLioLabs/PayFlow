@@ -166,7 +166,23 @@ Source: [`operations/KEEPER-RUNBOOK.md`](./operations/KEEPER-RUNBOOK.md#dead-let
 
 ## E
 
-### Events
+### End Condition
+
+A configured stopping rule on a subscription—such as a maximum number of charges (`max_charges`) or an expiration timestamp (`end_time`)—after which no further recurring charges are permitted.
+
+Source: [`API.md`](./API.md), [`SUBSCRIBER-LIFECYCLE.md`](./SUBSCRIBER-LIFECYCLE.md).
+
+See also: [Fixed-Term Subscription](#fixed-term-subscription).
+
+### E
+
+### End Condition
+
+A configured stopping rule on a subscription—such as a maximum number of charges (`max_charges`) or an expiration timestamp (`end_time`)—after which no further recurring charges are permitted.
+
+Source: [`API.md`](./API.md), [`SUBSCRIBER-LIFECYCLE.md`](./SUBSCRIBER-LIFECYCLE.md).
+
+See also: [Fixed-Term Subscription](#fixed-term-subscription).vents
 
 The contract emits structured events for key lifecycle operations and state transitions. Off-chain services (indexers, dashboards) rely on these events for analytics and for driving keeper workflows. See `docs/EVENTS.md` for the canonical schema, and `docs/EVENT-DRIVEN-GUIDE.md` for polling, deduplication, reaction patterns, and reliability.
 
@@ -183,6 +199,12 @@ Fee configuration expressed in basis points (BPS). The contract uses fee BPS to 
 Source: `contract/src/fee.rs`, `DataKey::FeeBps`, `propose_fee()` / `commit_fee()`.
 
 See also: [Fee Bounds](#fee-bounds), [Fee Collector](#fee-collector).
+
+### Fixed-Term Subscription
+
+A subscription configured with an explicit [end condition](#end-condition) (a fixed charge count or end timestamp) rather than running indefinitely until cancelled.
+
+Source: [`API.md`](./API.md), [`SUBSCRIBER-LIFECYCLE.md`](./SUBSCRIBER-LIFECYCLE.md).
 
 ### Fee Bounds
 
@@ -250,6 +272,12 @@ The off-chain process responsible for triggering scheduled recurring charges. Th
 
 Source: [`KEEPER.md`](./KEEPER.md), [`ARCHITECTURE.md`](./ARCHITECTURE.md#system-overview).
 
+### Keeper Tip
+
+An optional per-charge incentive paid to the [keeper](#keeper) that submits a successful recurring `charge()` or `batch_charge()` transaction, offsetting transaction fees and encouraging timely execution.
+
+Source: [`KEEPER.md`](./KEEPER.md), [`API.md`](./API.md).
+
 ## L
 
 ### Locked/Eligibility Checks (Interval)
@@ -306,15 +334,63 @@ TypeScript RPC wrapper in `scripts/rpc-client.ts` that load-balances and failove
 
 Source: [`scripts/rpc-client.ts`](../scripts/rpc-client.ts), [`README.md`](../README.md).
 
+## N
+
+### Nonce (Idempotent Pay-Per-Use)
+
+A caller-supplied uniqueness value passed to pay-per-use / one-time charge flows so that retrying the same request after a network timeout does not double-charge the subscriber.
+
+Source: [`API.md`](./API.md), [`PAY-PER-USE.md`](./PAY-PER-USE.md).
+
+## O
+
+### Operator
+
+An address authorized by the contract admin (or merchant, depending on role) to perform operational actions—such as triggering charges or managing keeper workflows—without holding full admin upgrade/fee-governance privileges.
+
+Source: [`API.md`](./API.md), [`KEEPER.md`](./KEEPER.md).
+
 ## P
 
-### Permissionless Charge
+### N
+
+### Nonce (Idempotent Pay-Per-Use)
+
+A caller-supplied uniqueness value passed to pay-per-use / one-time charge flows so that retrying the same request after a network timeout does not double-charge the subscriber.
+
+Source: [`API.md`](./API.md), [`PAY-PER-USE.md`](./PAY-PER-USE.md).
+
+## O
+
+### Operator
+
+An address authorized by the contract admin (or merchant, depending on role) to perform operational actions—such as triggering charges or managing keeper workflows—without holding full admin upgrade/fee-governance privileges.
+
+Source: [`API.md`](./API.md), [`KEEPER.md`](./KEEPER.md).
+
+## Permissionless Charge
 
 A design choice where charging for recurring payments can be invoked without `user.require_auth()`. This enables keepers to call `charge()` and `batch_charge()` for any eligible subscriber. Eligibility is still validated on-chain (interval, pause, grace period, merchant freeze, etc.).
 
 Source: `docs/API.md` (Auth lines), `contract/src/charge_exec.rs`.
 
-### PayPerUseSimResult
+### N
+
+### Nonce (Idempotent Pay-Per-Use)
+
+A caller-supplied uniqueness value passed to pay-per-use / one-time charge flows so that retrying the same request after a network timeout does not double-charge the subscriber.
+
+Source: [`API.md`](./API.md), [`PAY-PER-USE.md`](./PAY-PER-USE.md).
+
+## O
+
+### Operator
+
+An address authorized by the contract admin (or merchant, depending on role) to perform operational actions—such as triggering charges or managing keeper workflows—without holding full admin upgrade/fee-governance privileges.
+
+Source: [`API.md`](./API.md), [`KEEPER.md`](./KEEPER.md).
+
+## PayPerUseSimResult
 
 Read-only outcome returned by `simulate_pay_per_use()` and `simulate_pay_per_use_to()`. Its ten variants describe whether a one-time payment would succeed or which eligibility check would prevent it.
 
@@ -330,7 +406,23 @@ Source: [`SUBSCRIBER-LIFECYCLE.md`](./SUBSCRIBER-LIFECYCLE.md#bounded-pause--pau
 
 See also: [Auto-Resume](#auto-resume), [`PAUSE-LIFECYCLE.md`](./architecture/PAUSE-LIFECYCLE.md).
 
-### Prorated Refund
+### N
+
+### Nonce (Idempotent Pay-Per-Use)
+
+A caller-supplied uniqueness value passed to pay-per-use / one-time charge flows so that retrying the same request after a network timeout does not double-charge the subscriber.
+
+Source: [`API.md`](./API.md), [`PAY-PER-USE.md`](./PAY-PER-USE.md).
+
+## O
+
+### Operator
+
+An address authorized by the contract admin (or merchant, depending on role) to perform operational actions—such as triggering charges or managing keeper workflows—without holding full admin upgrade/fee-governance privileges.
+
+Source: [`API.md`](./API.md), [`KEEPER.md`](./KEEPER.md).
+
+## Prorated Refund
 
 Refund issued by `cancel_and_refund_prorated()` for the unused portion of a subscription period. The merchant must match the subscription, the refund must be positive, and the merchant must have enough balance; failures use errors 38-40.
 
@@ -338,7 +430,23 @@ Source: [`SUBSCRIBER-LIFECYCLE.md`](./SUBSCRIBER-LIFECYCLE.md#cancellation-and-p
 
 See also: [`API.md`](./API.md), [`CANCEL-RESULTS.md`](./CANCEL-RESULTS.md).
 
-### Protocol Fee
+### N
+
+### Nonce (Idempotent Pay-Per-Use)
+
+A caller-supplied uniqueness value passed to pay-per-use / one-time charge flows so that retrying the same request after a network timeout does not double-charge the subscriber.
+
+Source: [`API.md`](./API.md), [`PAY-PER-USE.md`](./PAY-PER-USE.md).
+
+## O
+
+### Operator
+
+An address authorized by the contract admin (or merchant, depending on role) to perform operational actions—such as triggering charges or managing keeper workflows—without holding full admin upgrade/fee-governance privileges.
+
+Source: [`API.md`](./API.md), [`KEEPER.md`](./KEEPER.md).
+
+## Protocol Fee
 
 The protocol-level fee charged on recurring billing flows, expressed using fee BPS and transferred to the configured fee collector address. Fees may be skipped based on configuration or special cases (e.g., 0 BPS). Fee behavior is part of the `charge()` execution.
 
@@ -346,7 +454,23 @@ Source: `contract/src/fee.rs`, `docs/API.md` describing protocol fee accounting.
 
 See also: [Fee Bounds](#fee-bounds), [Fee Collector](#fee-collector), [Merchant Fee Recipient](#merchant-fee-recipient).
 
-### Protocol Stats
+### N
+
+### Nonce (Idempotent Pay-Per-Use)
+
+A caller-supplied uniqueness value passed to pay-per-use / one-time charge flows so that retrying the same request after a network timeout does not double-charge the subscriber.
+
+Source: [`API.md`](./API.md), [`PAY-PER-USE.md`](./PAY-PER-USE.md).
+
+## O
+
+### Operator
+
+An address authorized by the contract admin (or merchant, depending on role) to perform operational actions—such as triggering charges or managing keeper workflows—without holding full admin upgrade/fee-governance privileges.
+
+Source: [`API.md`](./API.md), [`KEEPER.md`](./KEEPER.md).
+
+## Protocol Stats
 
 A read-only view summarizing on-chain protocol configuration and runtime health counters. It includes active counts, fee configuration, grace period, whitelist enabled flag, schema version, and contract pause state. Exposed via `get_protocol_stats()`.
 
@@ -395,6 +519,12 @@ A stored record representing a subscriber’s recurring billing agreement. It in
 Source: `contract/src/lib.rs` (`Subscription` struct), `DataKey::Subscription(user)`.
 
 See also: [Subscription Transfer](#subscription-transfer), [Subscription Metadata](#subscription-metadata).
+
+### Subscription ID
+
+An identifier distinguishing multiple subscriptions belonging to the same subscriber address, allowing a user to hold additional subscriptions alongside their primary subscription.
+
+Source: [`API.md`](./API.md), [`SUBSCRIBER-LIFECYCLE.md`](./SUBSCRIBER-LIFECYCLE.md).
 
 ### Subscription Metadata
 
