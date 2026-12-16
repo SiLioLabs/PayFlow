@@ -78,6 +78,154 @@ Every error uses the same body:
 ## Read-only guarantees
 
 - The connection is opened with `readOnly: true` and `PRAGMA query_only = ON`.
+
+## Cookbook
+
+All examples below assume the API is running locally on `http://127.0.0.1:3100` (`API_HOST=127.0.0.1`, `API_PORT=3100`). Response excerpts follow [`docs/openapi/indexer-api.json`](./openapi/indexer-api.json).
+
+### 1. Health check
+
+```bash
+curl -s http://127.0.0.1:3100/health
+```
+
+```json
+{ "status": "ok" }
+```
+
+### 2. Inspecting the OpenAPI spec
+
+Fetch the live OpenAPI 3.0.3 document:
+
+```bash
+curl -s http://127.0.0.1:3100/openapi.json | jq .info
+```
+
+To browse [`docs/openapi/indexer-api.json`](./openapi/indexer-api.json) interactively:
+- **Redocly CLI:** `npx @redocly/cli preview-docs docs/openapi/indexer-api.json`
+- **Swagger Editor:** open <https://editor.swagger.io> and paste or import `docs/openapi/indexer-api.json`.
+
+### 3. Listing a user's events and filtering by `event_name`
+
+```bash
+curl -s "http://127.0.0.1:3100/v1/users/GABC...XYZ/events?limit=2&event_name=charged"
+```
+
+```json
+{
+  "data": [
+    {
+      "id": "1234-1",
+      "event_name": "charged",
+      "address": "GABC...XYZ",
+      "merchant": "GMER...123",
+      "amount": "10000000",
+      "fee_amount": "100000",
+      "token": "C...",
+      "result_code": null,
+      "ledger": 1234,
+      "timestamp": 1760000000,
+      "tx_hash": "a1b2c3...",
+      "data": {}
+    }
+  ],
+  "pagination": {
+    "limit": 2,
+    "offset": 0,
+    "total": 5,
+    "has_more": true
+  }
+}
+```
+
+### 4. Paginating through results (`has_more` loop)
+
+Use `pagination.has_more` to page through events until all pages are fetched:
+
+```bash
+offset=0
+limit=50
+while :; do
+  resp=$(curl -s "http://127.0.0.1:3100/v1/users/GABC...XYZ/events?limit=${limit}&offset=${offset}")
+  echo "$resp" | jq -c '.data[]'
+  has_more=$(echo "$resp" | jq -r '.pagination.has_more')
+  [ "$has_more" = "true" ] || break
+  offset=$((offset + limit))
+done
+```
+
+### 5. Listing a merchant's events
+
+```bash
+curl -s "http://127.0.0.1:3100/v1/merchants/GMER...123/events?limit=10"
+```
+
+Returns the same `{ "data": [...], "pagination": { ... } }` structure, filtered to events for `merchant = GMER...123`.
+
+### 6. Fetching merchant revenue
+
+```bash
+curl -s "http://127.0.0.1:3100/v1/merchants/GMER...123/revenue"
+```
+
+```json
+{
+  "merchant": "GMER...123",
+  "net_revenue": "99000000",
+  "gross_revenue": "100000000",
+  "total_fees": "1000000",
+  "active_subscribers": 12,
+  "daily_series": [
+    { "date": "2026-12-01", "net_revenue": "5000000", "charges": 3 }
+  ],
+  "freshness": { "last_ledger": 1234, "last_timestamp": 1760000000 }
+}
+```
+
+### 7. Fetching merchant churn
+
+```bash
+curl -s "http://127.0.0.1:3100/v1/merchants/GMER...123/churn?days=30"
+```
+
+```json
+{
+  "merchant": "GMER...123",
+  "days": 30,
+  "churn_rate_percent": 4.5,
+  "growth_rate_percent": 12.0,
+  "revenue_in_window": "45000000",
+  "freshness": { "last_ledger": 1234, "last_timestamp": 1760000000 }
+}
+```
+
+### 8. Error responses
+
+- **400 `invalid_request`** (e.g. `limit` out of range or invalid Stellar address):
+  ```bash
+  curl -i -s "http://127.0.0.1:3100/v1/users/not-an-address/events?limit=999"
+  ```
+  ```json
+  { "error": { "code": "invalid_request", "message": "limit must be between 1 and 500" } }
+  ```
+- **404 `not_found`** (unknown route):
+  ```bash
+  curl -i -s "http://127.0.0.1:3100/v1/unknown"
+  ```
+  ```json
+  { "error": { "code": "not_found", "message": "Not found" } }
+  ```
+- **405 `method_not_allowed`** (non-read method such as `POST`):
+  ```bash
+  curl -i -s -X POST "http://127.0.0.1:3100/v1/users/GABC...XYZ/events"
+  ```
+  ```json
+  { "error": { "code": "method_not_allowed", "message": "Method not allowed" } }
+  ```
+- **503 `database_unavailable`** (SQLite file missing or unreadable):
+  ```json
+  { "error": { "code": "database_unavailable", "message": "Database unavailable" } }
+  ```
 - Only bound SQL parameters are used; `event_name` and addresses are validated first.
 - Only read HTTP methods are routed.
 
