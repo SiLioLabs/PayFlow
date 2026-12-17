@@ -1,3 +1,7 @@
+---
+verified_against: 0.1.0
+---
+
 # FlowPay Keeper Runbook
 
 The keeper is the only required runtime piece for billing automation. The

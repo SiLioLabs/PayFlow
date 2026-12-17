@@ -1,3 +1,7 @@
+---
+verified_against: 0.1.0
+---
+
 # Merchant Integration Cookbook
 
 [`docs/INTEGRATION-GUIDE.md`](INTEGRATION-GUIDE.md) covers the **subscriber** side of PayFlow (subscribe, approve allowance, listen for charges). This cookbook is the companion for **merchants** — developers who want to accept subscription revenue, monitor their subscriber base, react to billing events, and track earned revenue.

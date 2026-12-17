@@ -1,3 +1,7 @@
+---
+verified_against: 0.1.0
+---
+
 # Architecture
 
 This document describes the current FlowPay contract architecture, module responsibilities, storage layout, event flow, and frontend integration.

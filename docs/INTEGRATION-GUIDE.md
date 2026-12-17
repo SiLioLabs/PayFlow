@@ -1,3 +1,7 @@
+---
+verified_against: 0.1.0
+---
+
 # PayFlow Integration Guide
 
 This guide is designed for third-party applications (such as SaaS billing dashboards, merchants, and mobile apps) that want to integrate the PayFlow recurring billing and `pay_per_use` microtransaction protocol on the Stellar network.

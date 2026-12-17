@@ -1,3 +1,7 @@
+---
+verified_against: 0.1.0
+---
+
 # PayFlow Documentation
 
 This is the documentation index for PayFlow (FlowPay) — decentralized subscriptions and recurring payments on Stellar (Soroban).
