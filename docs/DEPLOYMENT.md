@@ -124,11 +124,7 @@ VITE_NETWORK_PASSPHRASE=Test SDF Network ; September 2015
 
 > **Warning:** FlowPay has not been formally audited. Do not manage real funds on Mainnet until an independent security audit is complete.
 
-FlowPay is currently deployed on **Testnet only**. When you are ready for Mainnet, follow the full phased checklist:
-
-**→ [`MAINNET-DEPLOYMENT.md`](MAINNET-DEPLOYMENT.md)**
-
-Use the same pipeline commands after pointing `deployments/config.json` at Mainnet RPC, passphrase, SAC, and keys. Do not reuse the checked-in testnet config for Mainnet.
+FlowPay is currently deployed on **Testnet only**. Use the same build, WASM size check (`<= 64 KB`), and deploy/initialize pipeline commands after pointing `deployments/config.json` at Mainnet RPC, passphrase, SAC, and keys. Do not reuse the checked-in testnet config for Mainnet.
 
 Frontend Mainnet env:
 
@@ -137,6 +133,17 @@ VITE_CONTRACT_ID=<CONTRACT_ID>
 VITE_RPC_URL=https://soroban-mainnet.stellar.org
 VITE_NETWORK_PASSPHRASE=Public Global Stellar Network ; September 2015
 ```
+
+## Mainnet Readiness Checklist
+
+Before deploying or depositing real funds on Mainnet, verify every item below (see also [`security/AUDIT-PREPARATION.md`](security/AUDIT-PREPARATION.md)):
+
+- [ ] **Audit gate:** Independent security audit completed and all high/critical findings resolved.
+- [ ] **Reproducible build & WASM size:** `stellar contract build` succeeds cleanly and optimized WASM is within the Soroban size limit (`<= 64 KB`).
+- [ ] **Security gates:** Fee bounds (`MinFeeBps` / `MaxFeeBps`), volume cap, and `health-check.ts` verified on Testnet.
+- [ ] **Constructor / initialize:** `initialize()` called once with the Mainnet admin, fee collector, and token addresses; subsequent `initialize()` calls fail with `AlreadyInitialized (1)`.
+- [ ] **Post-deploy verification:** `health-check.ts` exits `0`, `get_schema_version` matches, and admin/operator keys are hardware-backed or multisig.
+- [ ] **Frontend & CSP:** Mainnet `VITE_CONTRACT_ID`, `VITE_RPC_URL`, and `VITE_NETWORK_PASSPHRASE` set; CSP headers verified.
 
 ---
 
