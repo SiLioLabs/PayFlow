@@ -47,6 +47,7 @@ This guide is aligned with [`FRONTEND.md`](FRONTEND.md) and the codebase under `
 
 | Document | Purpose |
 |----------|---------|
+| [`operations/INDEX.md`](operations/INDEX.md) | Operations index — situation-to-runbook map |
 | [`operations/KEEPER-RUNBOOK.md`](operations/KEEPER-RUNBOOK.md) | Keeper runbook |
 | [`operations/TROUBLESHOOTING.md`](operations/TROUBLESHOOTING.md) | Troubleshooting runbook |
 | [`operations/TWO-STEP-ADMIN-PLAYBOOKS.md`](operations/TWO-STEP-ADMIN-PLAYBOOKS.md) | Two-step admin playbooks |
@@ -95,7 +96,7 @@ Start here. Documents are grouped by what you are trying to do; every Markdown f
 - [Subscriber lifecycle guide](SUBSCRIBER-LIFECYCLE.md)
 - [Daily spending limits](DAILY-LIMITS.md)
 - [Multi-token architecture](MULTI-TOKEN.md)
-- [Referral system](REFERRALS.md) (canonical; [REFERRAL.md](REFERRAL.md) is a compatibility stub)
+- [Referral system](REFERRALS.md)
 - [Compliance and audit trails](COMPLIANCE.md)
 
 ## Understanding the contract
@@ -116,6 +117,7 @@ Start here. Documents are grouped by what you are trying to do; every Markdown f
 
 ## Running the keeper and operating a deployment
 
+- [Operations index](operations/INDEX.md) — situation-to-runbook map, one procedure per situation
 - [Keeper runbook](KEEPER.md) — runtime, flags and configuration for `keeper.ts`
 - [Keeper bot operations handbook](operations/KEEPER-RUNBOOK.md)
 - [Troubleshooting runbook](operations/TROUBLESHOOTING.md)
@@ -128,6 +130,7 @@ Start here. Documents are grouped by what you are trying to do; every Markdown f
 
 ## Frontend
 
+- [Frontend documentation index](frontend/INDEX.md) — topic-to-document map, one owner per topic
 - [Frontend architecture guide](FRONTEND.md)
 - [Frontend component reference](FRONTEND-COMPONENTS.md)
 - [Frontend component inventory](frontend/COMPONENTS.md)

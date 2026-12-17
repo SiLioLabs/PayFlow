@@ -2,7 +2,7 @@
 
 This document is the **canonical** referral guide for PayFlow: data model, subscribe authentication, self-referral, events, frontend (`ReferralPanel`), and operations.
 
-[`REFERRAL.md`](./REFERRAL.md) is a compatibility stub that points here. For storage TTL details see [`architecture/STORAGE-AND-TTL.md`](./architecture/STORAGE-AND-TTL.md). For the full function catalog see [`API.md`](./API.md). Errors: [`ERROR-CODES.md`](./ERROR-CODES.md). Event schema: [`EVENTS.md`](./EVENTS.md). Architecture: [`ARCHITECTURE.md`](./ARCHITECTURE.md).
+For storage TTL details see [`architecture/STORAGE-AND-TTL.md`](./architecture/STORAGE-AND-TTL.md). For the full function catalog see [`API.md`](./API.md). Errors: [`ERROR-CODES.md`](./ERROR-CODES.md). Event schema: [`EVENTS.md`](./EVENTS.md). Architecture: [`ARCHITECTURE.md`](./ARCHITECTURE.md).
 
 ---
 
@@ -861,7 +861,6 @@ See [`ERROR-CODES.md`](./ERROR-CODES.md) for the full catalog.
 | [`frontend/src/components/ReferralPanel.tsx`](../frontend/src/components/ReferralPanel.tsx) | Share link, referred count, self-referral warning                                          |
 | [`frontend/src/components/SubscribeForm.tsx`](../frontend/src/components/SubscribeForm.tsx) | Referrer pre-fill from link, validation, subscribe                        |
 | [`frontend/src/utils/subscribeLink.ts`](../frontend/src/utils/subscribeLink.ts)             | Build/parse `?ref=` and `?merchant=` link params                          |
-| [`docs/REFERRAL.md`](./REFERRAL.md)                                                         | Compatibility stub → this file                                            |
 | [`docs/EVENTS.md`](./EVENTS.md)                                                             | `referred` event schema                                                   |
 | [`docs/API.md`](./API.md)                                                                   | Full API reference                                                        |
 | [`docs/ERROR-CODES.md`](./ERROR-CODES.md)                                                   | `SelfReferral` (11)                                                       |
