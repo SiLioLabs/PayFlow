@@ -331,6 +331,10 @@ non-retryable errors by substring (`NoSubscriptionFound`, `SubscriptionInactive`
 [`scripts/README.md`](../scripts/README.md#dlq-replay-and-failover) for the full
 tooling.
 
+This queue holds failed on-chain transactions only. Failed webhook deliveries
+(for example a `charged` notification a merchant endpoint rejected) go to a
+separate DLQ; see [Webhooks Reference](WEBHOOKS.md#dead-letter-queue-dlq).
+
 A DLQ row is a **transaction-level** abort and carries no per-subscriber
 outcome. See [`CHARGE-RESULTS.md`](CHARGE-RESULTS.md#channel-3-the-dead-letter-queue-row).
 
