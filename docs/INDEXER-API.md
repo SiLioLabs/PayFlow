@@ -8,6 +8,7 @@ merchant metrics without opening the database file or scanning the chain.
   (OpenAPI 3.0.3; also served live at `GET /openapi.json`).
 - Metrics reuse `scripts/merchant-queries.ts`, so numbers match `merchant-analytics.ts` and
   `export-merchant-report.ts`.
+- Why the indexer defaults to SQLite: [ADR 0003](adr/0003-SQLITE-FOR-THE-INDEXER.md).
 
 ## Running
 

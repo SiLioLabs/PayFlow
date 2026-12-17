@@ -2,7 +2,7 @@
 
 PayFlow gates its most consequential admin operations — reassigning the admin, changing the protocol fee, changing the contract-wide grace period, and upgrading the contract's WASM — behind a two-step commit pattern instead of a single call. This document explains why that pattern exists, walks through all four flows with state diagrams, and covers what happens when a step is called out of order.
 
-For the individual function signatures and CLI examples, see [API.md](../API.md) (linked from each flow below). For the broader module layout, see [ARCHITECTURE.md](../ARCHITECTURE.md).
+For the individual function signatures and CLI examples, see [API.md](../API.md) (linked from each flow below). For the broader module layout, see [ARCHITECTURE.md](../ARCHITECTURE.md). The decision itself is recorded in [ADR 0001](../adr/0001-TWO-STEP-ADMIN-CHANGES.md).
 
 ---
 

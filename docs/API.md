@@ -2365,7 +2365,7 @@ get_charge_history(env: Env, user: Address) -> Vec<u64>
 
 Auth: none.
 
-Returns: `Vec<u64>`.
+Returns: `Vec<u64>`, the subscriber's most recent charge timestamps (at most 12, oldest first). See [ADR 0002](adr/0002-CHARGE-HISTORY-RING-BUFFER.md) for why the history is capped.
 
 CLI example:
 
