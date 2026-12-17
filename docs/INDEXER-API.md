@@ -2,13 +2,12 @@
 
 A small, **read-only** HTTP API over the indexer's SQLite database
 (`scripts/indexer-api.ts`). Dashboards and analytics can read indexed events and
-merchant metrics without opening the database file or scanning the chain.
+merchant metrics without opening the database file or scanning the chain. Why the indexer defaults to SQLite: [ADR 0003](adr/0003-SQLITE-FOR-THE-INDEXER.md).
 
 - Machine-readable spec: [`docs/openapi/indexer-api.json`](./openapi/indexer-api.json)
   (OpenAPI 3.0.3; also served live at `GET /openapi.json`).
 - Metrics reuse `scripts/merchant-queries.ts`, so numbers match `merchant-analytics.ts` and
   `export-merchant-report.ts`.
-- Why the indexer defaults to SQLite: [ADR 0003](adr/0003-SQLITE-FOR-THE-INDEXER.md).
 
 ## Running
 
