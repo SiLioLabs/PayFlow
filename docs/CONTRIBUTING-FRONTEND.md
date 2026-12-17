@@ -4,7 +4,8 @@ This guide covers developer setup, coding conventions, testing guidelines, styli
 
 > **Architecture Guide**: For application architecture, data flow, `stellar.ts` design, and provider hierarchies, see [`docs/FRONTEND.md`](FRONTEND.md).  
 > **Component Reference**: For component prop signatures, types, and component-level APIs, see [`docs/FRONTEND-COMPONENTS.md`](FRONTEND-COMPONENTS.md).  
-> **Component Inventory**: For the canonical vs. unmounted component map and single-source validation rules, see [`docs/frontend/COMPONENTS.md`](frontend/COMPONENTS.md).
+> **Component Inventory**: For the canonical vs. unmounted component map and single-source validation rules, see [`docs/frontend/COMPONENTS.md`](frontend/COMPONENTS.md).  
+> **Localization Guide**: For adding a new UI locale, key naming, and missing-key behavior, see [`docs/frontend/LOCALIZATION.md`](frontend/LOCALIZATION.md).
 
 ---
 
