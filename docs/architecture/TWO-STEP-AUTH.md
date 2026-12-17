@@ -95,6 +95,32 @@ stateDiagram-v2
   note right of PendingAdmin: Admin A remains active until acceptance
 ```
 
+**Sequence:**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Current admin
+    actor N as New admin
+    participant C as FlowPay contract
+    participant E as Events
+
+    A->>C: transfer_admin(new_admin)
+    C->>C: require_auth(current admin)
+    alt new_admin is the current admin or the contract
+        C-->>A: InvalidAdminAddress (54)
+    else valid
+        C->>C: store PendingAdmin = new_admin (instance)
+        C->>E: emit admin_transfer_proposed(new_admin)
+    end
+    Note over A,C: A is still the admin. Watchers can see the proposal.<br/>A new transfer_admin call overwrites PendingAdmin.
+    N->>C: accept_admin()
+    C->>C: load PendingAdmin, else NoPendingAdmin (45)
+    C->>C: require_auth(PendingAdmin)
+    C->>C: Admin = new_admin, remove PendingAdmin
+    C->>E: emit admin_transferred(old_admin, new_admin)
+```
+
 - **Step 1 auth:** the _current_ admin (`current_admin.require_auth()`).
 - **Step 2 auth:** the _proposed_ admin (`pending.require_auth()`) — `A` (the old admin) cannot call `accept_admin` on `new`'s behalf, and `new` cannot self-nominate by calling `transfer_admin`.
 - Until `accept_admin` is called, `A` remains the fully-functional admin — `PendingAdmin` being set does not restrict what `A` can still do.
@@ -242,6 +268,39 @@ pub fn commit_upgrade(env: &Env) {
 │ (no pending)          │  auth: admin              │ wasm still = current     │  auth: admin           │ deployer swaps live WASM  │
 │                        │                           │ TTL: 17280 ledgers (~1d) │                         │ PendingUpgrade cleared    │
 └────────────────────┘                             └───────────────────────┘                         └───────────────────────┘
+```
+
+**Sequence, including the release steps around it:**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Op as Admin / release operator
+    participant N as Stellar network
+    participant C as FlowPay contract
+    participant E as Events
+
+    Op->>Op: stellar contract build<br/>pre-upgrade-check.ts (WASM hash, RPC, schema version)
+    Op->>N: stellar contract upload (install WASM)
+    N-->>Op: wasm_hash
+    Op->>C: propose_upgrade(wasm_hash)
+    C->>C: require_admin()
+    C->>C: PendingUpgrade = wasm_hash<br/>(temporary, 17,280-ledger TTL)
+    C->>E: emit upg_proposed(wasm_hash)
+    Note over Op,C: Window to verify the hash, e.g. reproducible build.<br/>cancel_pending_upgrade() drops it (upg_cancelled).
+    Op->>C: commit_upgrade()
+    C->>C: require_admin()
+    C->>C: load and remove PendingUpgrade,<br/>else NoPendingProposal (23)
+    C->>N: update_current_contract(wasm_hash)
+    C->>E: emit upgrade(wasm_hash)
+    opt new version raises the storage schema
+        Note over C: subscribe() fails with SchemaMigrationRequired (42)<br/>until the migration is finalized
+        loop pages of subscribers
+            Op->>C: migrate(users)
+        end
+        Op->>C: finalize_migration(expected_total)
+        C->>E: emit migration_completed
+    end
 ```
 
 This is the highest-stakes flow in the contract: `commit_upgrade` replaces the contract's executable code entirely via `env.deployer().update_current_contract_wasm()`. Both steps require admin auth. Because the proposal is visible on-chain via the `upg_proposed` event as soon as `propose_upgrade` runs, and the pending hash is queryable, a ~24h temporary-storage window exists during which the exact WASM hash being proposed can be independently verified (e.g., reproducibly built and hash-compared) before anyone commits it — this is the primary practical benefit of splitting upgrade into two steps rather than making it instant.
