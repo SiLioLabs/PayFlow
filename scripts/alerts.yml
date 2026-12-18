@@ -20,6 +20,9 @@
 #                             5 min — network congestion is blocking batches.
 #   KeeperBatchSlow        : p95 batch latency > 30 s. Transactions are queued or
 #                            taking too long to confirm.
+#   IndexerLagHigh         : Indexer cursor is > 100 ledgers (or > 60 s) behind
+#                            the RPC's latest ledger. Dashboards are serving
+#                            stale data.
 
 groups:
   - name: payflow_keeper
@@ -174,3 +177,27 @@ groups:
             {{ $labels.contract_id }} at version {{ $labels.contract_version }}
             (schema {{ $labels.schema_version }}), which is outside the pinned range.
           runbook: "https://github.com/SiLioLabs/PayFlow/blob/main/docs/RUNBOOK.md#keeperunexpectedcontractversion"
+
+      # ── Indexer lag (#1673) ──────────────────────────────────────────────────
+      # indexer_lag_ledgers / indexer_lag_seconds are exported by the API's
+      # metrics server and mirror the lag_ledgers / lag_seconds fields returned
+      # by /health. Adjust the thresholds to match INDEXER_LAG_THRESHOLD_LEDGERS
+      # and INDEXER_LAG_THRESHOLD_SECONDS.
+      - alert: IndexerLagHigh
+        expr: >
+          indexer_lag_ledgers > 100
+          or
+          indexer_lag_seconds > 60
+        for: 5m
+        labels:
+          severity: warning
+          team: payflow-ops
+        annotations:
+          summary: "PayFlow indexer is lagging behind the network"
+          description: >
+            The indexer cursor is {{ $value }} behind the latest ledger
+            (lag_ledgers={{ with query "indexer_lag_ledgers" }}{{ . | first | value }}{{ end }},
+            lag_seconds={{ with query "indexer_lag_seconds" }}{{ . | first | value }}{{ end }}).
+            Dashboards and API responses are serving stale data. Check that the
+            indexer process is alive and keeping up with the RPC.
+          runbook: "https://github.com/SiLioLabs/PayFlow/blob/main/docs/RUNBOOK.md#indexerlaghigh"

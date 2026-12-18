@@ -18,9 +18,11 @@ import {
   parseArgs,
   runBackup,
   runRestore,
+  pruneBackups,
   type SqliteDb,
   type BackupOptions,
   type RestoreOptions,
+  type Uploader,
 } from "../backup-indexer-db";
 
 // ── Mock database factory ────────────────────────────────────────────────────
@@ -95,6 +97,32 @@ describe("parseArgs (backup-indexer-db)", () => {
     const { backup } = parseArgs([]);
     process.env.INDEXER_DB_PATH = orig;
     expect(backup.dbPath).toContain("events.db");
+  });
+
+  it("parses --keep flag for backup", () => {
+    const { backup } = parseArgs(["backup", "--keep", "5"]);
+    expect(backup.keep).toBe(5);
+  });
+
+  it("parses upload flags for backup", () => {
+    const { backup } = parseArgs([
+      "backup",
+      "--upload",
+      "s3",
+      "--upload-bucket",
+      "my-bucket",
+      "--upload-prefix",
+      "indexer/",
+    ]);
+    expect(backup.upload).toBe("s3");
+    expect(backup.uploadBucket).toBe("my-bucket");
+    expect(backup.uploadPrefix).toBe("indexer/");
+  });
+
+  it("parses custom upload command for backup", () => {
+    const { backup } = parseArgs(["backup", "--upload", "cmd", "--upload-cmd", "my-uploader"]);
+    expect(backup.upload).toBe("cmd");
+    expect(backup.uploadCmd).toBe("my-uploader");
   });
 });
 
@@ -340,6 +368,137 @@ describe("runRestore", () => {
     expect(result.success).toBe(true);
     expect(result.message).toContain("Dry-run");
     expect(fs.existsSync(destPath)).toBe(false);
+  });
+});
+
+// ── pruneBackups ──────────────────────────────────────────────────────────────
+
+describe("pruneBackups", () => {
+  function makeBackupDir(count: number): { dir: string; files: string[] } {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "payflow-prune-"));
+    const files: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const name = `events-2024-01-0${i + 1}.db`;
+      const filePath = path.join(dir, name);
+      fs.writeFileSync(filePath, `backup-${i}`);
+      // Ensure distinct mtimes so ordering is deterministic
+      const mtime = new Date(Date.now() - (count - i) * 60_000);
+      fs.utimesSync(filePath, mtime, mtime);
+      files.push(filePath);
+    }
+    return { dir, files };
+  }
+
+  it("keeps exactly N newest backups and removes older ones", () => {
+    const { dir, files } = makeBackupDir(5);
+    const removed = pruneBackups(dir, 2);
+
+    const remaining = fs.readdirSync(dir).filter((f) => f.endsWith(".db")).sort();
+    expect(remaining).toHaveLength(2);
+    expect(removed).toHaveLength(3);
+    // Newest two are the last two created
+    expect(remaining).toEqual([
+      path.basename(files[3]),
+      path.basename(files[4]),
+    ]);
+
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("is a no-op when fewer than N backups exist", () => {
+    const { dir, files } = makeBackupDir(2);
+    const removed = pruneBackups(dir, 5);
+
+    expect(removed).toHaveLength(0);
+    expect(fs.readdirSync(dir).filter((f) => f.endsWith(".db"))).toHaveLength(2);
+    for (const f of files) {
+      expect(fs.existsSync(f)).toBe(true);
+    }
+
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("removes associated checksum files alongside pruned backups", () => {
+    const { dir, files } = makeBackupDir(3);
+    for (const f of files) {
+      fs.writeFileSync(`${f}.sha256`, "deadbeef");
+    }
+
+    pruneBackups(dir, 1);
+
+    const remaining = fs.readdirSync(dir).sort();
+    expect(remaining).toHaveLength(2); // newest .db + its .sha256
+    expect(remaining).toContain(path.basename(files[2]));
+    expect(remaining).toContain(`${path.basename(files[2])}.sha256`);
+
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+// ── Upload hook ───────────────────────────────────────────────────────────────
+
+describe("runBackup upload hook", () => {
+  function makeUploader(overrides: Partial<Uploader> = {}): Uploader & {
+    calls: Array<{ backupPath: string; checksumPath: string }>;
+  } {
+    const calls: Array<{ backupPath: string; checksumPath: string }> = [];
+    return {
+      calls,
+      upload: async (backupPath: string, checksumPath: string) => {
+        calls.push({ backupPath, checksumPath });
+      },
+      ...overrides,
+    };
+  }
+
+  it("invokes the uploader with the backup and checksum paths", async () => {
+    const srcPath = tmpPath();
+    const destPath = tmpPath();
+    fs.writeFileSync(srcPath, "fake db");
+
+    const uploader = makeUploader();
+    const opts: BackupOptions = {
+      dbPath: srcPath,
+      outPath: destPath,
+      force: false,
+      dryRun: false,
+      uploader,
+    };
+
+    const result = await runBackup(opts, makeMockDb({ integrity: "ok", rowCount: 10 }));
+    fs.unlinkSync(srcPath);
+    if (fs.existsSync(destPath)) fs.unlinkSync(destPath);
+    if (fs.existsSync(`${destPath}.sha256`)) fs.unlinkSync(`${destPath}.sha256`);
+
+    expect(result.success).toBe(true);
+    expect(uploader.calls).toHaveLength(1);
+    expect(uploader.calls[0].backupPath).toBe(destPath);
+    expect(uploader.calls[0].checksumPath).toBe(`${destPath}.sha256`);
+  });
+
+  it("fails the run when the checksum mismatches after upload", async () => {
+    const srcPath = tmpPath();
+    const destPath = tmpPath();
+    fs.writeFileSync(srcPath, "fake db");
+
+    const uploader = makeUploader({
+      verifyChecksum: async () => false,
+    });
+    const opts: BackupOptions = {
+      dbPath: srcPath,
+      outPath: destPath,
+      force: false,
+      dryRun: false,
+      uploader,
+    };
+
+    const result = await runBackup(opts, makeMockDb({ integrity: "ok", rowCount: 10 }));
+    fs.unlinkSync(srcPath);
+    if (fs.existsSync(destPath)) fs.unlinkSync(destPath);
+    if (fs.existsSync(`${destPath}.sha256`)) fs.unlinkSync(`${destPath}.sha256`);
+
+    expect(result.success).toBe(false);
+    expect(result.message).toContain("checksum");
   });
 });
 
