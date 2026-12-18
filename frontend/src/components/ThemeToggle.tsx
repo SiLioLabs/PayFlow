@@ -3,7 +3,7 @@
  *
  * Wraps the useTheme hook and renders a single icon-button that flips between
  * sun (light mode) and moon (dark mode) icons. The current theme is persisted
- * in localStorage via useTheme → useLocalStorage so the preference survives
+ * through the shared storage helper (via useTheme) so the preference survives
  * page reloads.
  *
  * Usage:

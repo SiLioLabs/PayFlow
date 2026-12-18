@@ -23,9 +23,10 @@
 import { useCallback } from "react";
 import { useLocalStorage } from "./useLocalStorage";
 import { displayAmount as formatAmount, type AmountUnit } from "../utils/format";
+import { STORAGE_KEYS } from "../services/storage";
 
 /** localStorage key used to persist the user's preferred amount unit. */
-const UNIT_STORAGE_KEY = "flowpay_amount_unit";
+const UNIT_STORAGE_KEY = STORAGE_KEYS.AMOUNT_UNIT;
 
 interface UseAmountDisplayResult {
   /** The currently selected display unit. */

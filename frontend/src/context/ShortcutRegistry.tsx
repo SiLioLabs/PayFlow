@@ -8,6 +8,7 @@ import React, {
   useId,
 } from "react";
 import { KeyboardShortcut } from "../hooks/useKeyboardShortcuts";
+import { storage } from "../services/storage";
 
 interface ShortcutRegistryContextType {
   registerShortcuts: (id: string, shortcuts: KeyboardShortcut[]) => void;
@@ -21,7 +22,14 @@ export const ShortcutRegistryContext = createContext<ShortcutRegistryContextType
 );
 
 export function ShortcutRegistryProvider({ children }: { children: React.ReactNode }) {
-  const [registry, setRegistry] = useState<Record<string, KeyboardShortcut[]>>({});
+  const [registry, setRegistry] = useState<Record<string, KeyboardShortcut[]>>(() => {
+    const persisted = storage.get<Record<string, KeyboardShortcut[]>>("shortcutRegistry");
+    return persisted && typeof persisted === "object" ? persisted : {};
+  });
+
+  useEffect(() => {
+    storage.set("shortcutRegistry", registry);
+  }, [registry]);
 
   const registerShortcuts = useCallback((id: string, newShortcuts: KeyboardShortcut[]) => {
     setRegistry((prev) => ({

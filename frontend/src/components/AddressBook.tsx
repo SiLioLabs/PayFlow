@@ -2,10 +2,10 @@ import React, { useRef, useState, useCallback } from "react";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import {
-  STORAGE_KEY,
   validateAddressBookEntry,
   isValidEd25519Address,
 } from "../utils/addressValidation";
+import { STORAGE_KEYS } from "../services/storage";
 import { MAX_ADDRESS_BOOK_ENTRIES } from "../constants";
 import ConfirmModal from "./ConfirmModal";
 
@@ -26,7 +26,10 @@ interface Props {
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function AddressBook({ onSelect, onClose }: Props) {
-  const [entries, setEntries] = useLocalStorage<AddressEntry[]>(STORAGE_KEY, []);
+  const [entries, setEntries] = useLocalStorage<AddressEntry[]>(
+    STORAGE_KEYS.addressBook,
+    []
+  );
 
   // Search / filter
   const [query, setQuery] = useState("");
