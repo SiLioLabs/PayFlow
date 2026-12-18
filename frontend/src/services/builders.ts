@@ -144,8 +144,11 @@ export async function buildSetDailyLimitTx(user: string, amount: bigint): Promis
 
 export async function buildBatchChargeTx(merchantWallet: string, users: string[]): Promise<string> {
   return buildTx(merchantWallet, "batch_charge", [
-    users.map((u) => addressVal(u)),
-  ] as unknown as xdr.ScVal[]);
+    nativeToScVal(
+      users.map((u) => Address.fromString(u)),
+      { type: "vec" }
+    ),
+  ]);
 }
 
 export async function buildApproveTx(
