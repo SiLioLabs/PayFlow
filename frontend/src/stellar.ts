@@ -178,6 +178,10 @@ export async function buildPayPerUseTx(user: string, amount: bigint): Promise<st
   return buildTx(user, "pay_per_use", [addressVal(user), nativeToScVal(amount, { type: "i128" })]);
 }
 
+export async function buildWithdrawReferralRewardsTx(user: string, token: string): Promise<string> {
+  return buildTx(user, "withdraw_referral_rewards", [addressVal(user), addressVal(token)]);
+}
+
 /**
  * Builds a `pay_per_use_to` transaction that routes a one-shot payment to an
  * alternate `recipient` instead of the subscription's merchant. The contract
@@ -1711,5 +1715,28 @@ export function getReferrer(user: string): Promise<string | null> {
     } catch {
       return null;
     }
+  });
+}
+
+export function getReferralRewardBalance(user: string, token: string): Promise<bigint> {
+  return dedupedCall(`getReferralRewardBalance:${user}:${token}`, async () => {
+    const s = getServer();
+    const contract = new Contract(CONTRACT_ID);
+    const account = await s.getAccount(user);
+    const tx = new TransactionBuilder(account, {
+      fee: BASE_FEE,
+      networkPassphrase: NETWORK_PASSPHRASE,
+    })
+      .addOperation(
+        contract.call("get_referral_reward_balance", addressVal(user), addressVal(token))
+      )
+      .setTimeout(30)
+      .build();
+
+    const result = await s.simulateTransaction(tx);
+    if ("error" in result) throw new Error(result.error);
+
+    const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
+    return retval ? ScValDecoder.decodeI128(retval) : 0n;
   });
 }

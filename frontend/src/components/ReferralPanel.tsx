@@ -11,8 +11,27 @@
  * Issue #661
  */
 import React, { useEffect, useMemo, useState } from "react";
-import { fetchEvents } from "../stellar";
+import {
+  buildWithdrawReferralRewardsTx,
+  DEFAULT_TOKEN,
+  fetchEvents,
+  getReferralRewardBalance,
+  getSubscriptionToken,
+} from "../stellar";
 import { useClipboard } from "../hooks/useClipboard";
+import { useTransaction } from "../hooks/useTransaction";
+import { useAmountDisplay } from "../hooks/useAmountDisplay";
+import ConfirmModal from "./ConfirmModal";
+import { friendlyError } from "../utils/errors";
+
+interface RewardBalance {
+  token: string;
+  amount: bigint;
+}
+
+function shortAddress(address: string): string {
+  return `${address.slice(0, 6)}…${address.slice(-4)}`;
+}
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -109,6 +128,12 @@ interface Props {
 export default function ReferralPanel({ publicKey }: Props) {
   const [referredCount, setReferredCount] = useState<number | null>(null);
   const [loadingCount, setLoadingCount] = useState(false);
+  const [rewardBalances, setRewardBalances] = useState<RewardBalance[]>([]);
+  const [loadingRewards, setLoadingRewards] = useState(false);
+  const [rewardError, setRewardError] = useState<string | null>(null);
+  const [selectedReward, setSelectedReward] = useState<RewardBalance | null>(null);
+  const tx = useTransaction();
+  const { displayCurrentAmount } = useAmountDisplay();
 
   // Detect self-referral: check if current URL contains ?ref=<publicKey>
   const selfReferralWarning = useMemo(() => {
@@ -126,17 +151,77 @@ export default function ReferralPanel({ publicKey }: Props) {
   useEffect(() => {
     if (!publicKey) return;
 
+    let cancelled = false;
     setLoadingCount(true);
+    setLoadingRewards(true);
+    setRewardError(null);
     fetchEvents("referred", publicKey)
-      .then(({ events }) => {
+      .then(async ({ events }) => {
         // Each 'referred' event where topic[1] === publicKey means this user
         // referred someone. Count unique referred addresses.
-        const uniqueReferees = new Set(events.map((e) => e.address).filter(Boolean));
-        setReferredCount(uniqueReferees.size);
+        const referees = [...new Set(events.map((e) => e.address).filter(Boolean))];
+        if (cancelled) return;
+        setReferredCount(referees.length);
+
+        // Include the configured default token and tokens used by active referrals.
+        // Contract reward accounting is token-specific, so each balance is read separately.
+        const subscriptionTokens = await Promise.all(
+          referees.map((user) => getSubscriptionToken(user))
+        );
+        const tokens = [
+          ...new Set([DEFAULT_TOKEN, ...subscriptionTokens.filter((t): t is string => !!t)]),
+        ];
+        const balances = await Promise.all(
+          tokens.map(async (token) => ({
+            token,
+            amount: await getReferralRewardBalance(publicKey, token),
+          }))
+        );
+        if (!cancelled) setRewardBalances(balances);
       })
-      .catch(() => setReferredCount(null))
-      .finally(() => setLoadingCount(false));
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setReferredCount(null);
+        setRewardBalances([]);
+        setRewardError(friendlyError(error instanceof Error ? error.message : String(error)));
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingCount(false);
+          setLoadingRewards(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [publicKey]);
+
+  const handleWithdraw = async () => {
+    const reward = selectedReward;
+    if (!publicKey || !reward || reward.amount <= 0n) return;
+
+    setSelectedReward(null);
+    setRewardError(null);
+    try {
+      await tx.submit(
+        async () => buildWithdrawReferralRewardsTx(publicKey, reward.token),
+        "Withdraw referral rewards"
+      );
+    } catch (error: unknown) {
+      setRewardError(friendlyError(error instanceof Error ? error.message : String(error)));
+      return;
+    }
+
+    try {
+      const amount = await getReferralRewardBalance(publicKey, reward.token);
+      setRewardBalances((current) =>
+        current.map((item) => (item.token === reward.token ? { ...item, amount } : item))
+      );
+    } catch (error: unknown) {
+      setRewardError(friendlyError(error instanceof Error ? error.message : String(error)));
+    }
+  };
 
   return (
     <section className="referral-panel card" aria-label="Referral program">
@@ -218,6 +303,58 @@ export default function ReferralPanel({ publicKey }: Props) {
           )}
         </span>
       </div>
+
+      {publicKey && (
+        <div className="referral-panel__rewards" aria-labelledby="referral-rewards-heading">
+          <h4 id="referral-rewards-heading">Referral rewards</h4>
+          {loadingRewards ? (
+            <p className="text-sm text-muted" role="status">
+              Loading reward balances…
+            </p>
+          ) : rewardBalances.length > 0 ? (
+            <ul className="referral-panel__reward-list">
+              {rewardBalances.map((reward) => (
+                <li className="referral-panel__reward-row" key={reward.token}>
+                  <span>
+                    <strong>{displayCurrentAmount(reward.amount)}</strong>{" "}
+                    <span className="text-sm text-muted" title={reward.token}>
+                      {shortAddress(reward.token)}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={() => setSelectedReward(reward)}
+                    disabled={reward.amount <= 0n || tx.status === "pending"}
+                    aria-label={`Withdraw referral rewards in ${shortAddress(reward.token)}`}
+                  >
+                    {tx.status === "pending" && selectedReward?.token === reward.token
+                      ? "Withdrawing…"
+                      : "Withdraw"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted">No referral rewards available.</p>
+          )}
+        </div>
+      )}
+
+      {rewardError && (
+        <p className="text-error" role="alert">
+          Referral rewards: {rewardError}
+        </p>
+      )}
+      {selectedReward && (
+        <ConfirmModal
+          message={`Withdraw ${displayCurrentAmount(selectedReward.amount)} of referral rewards in ${shortAddress(selectedReward.token)}?`}
+          onConfirm={handleWithdraw}
+          onCancel={() => setSelectedReward(null)}
+          confirmTestId="referral-withdraw-confirm"
+          cancelTestId="referral-withdraw-cancel"
+        />
+      )}
     </section>
   );
 }
