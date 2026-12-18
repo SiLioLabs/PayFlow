@@ -1,3 +1,0 @@
-{"timestamp":"2026-12-18T12:01:45.320Z","destination":"http://localhost:42591/permanent","error":"HTTP 400","attempts":0,"payload":{"event_id":"123","type":"test"}}
-{"timestamp":"2026-12-18T12:01:45.394Z","destination":"http://localhost:42591/transient","error":"HTTP 500","attempts":4,"payload":{"event_id":"123","type":"test"}}
-{"timestamp":"2026-12-18T12:01:45.436Z","destination":"http://localhost:42591/rate-limited","error":"HTTP 429","attempts":4,"payload":{"event_id":"123","type":"test"}}
