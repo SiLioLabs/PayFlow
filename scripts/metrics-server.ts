@@ -239,6 +239,45 @@ class SimpleGauge {
   }
 }
 
+/** Escape a Prometheus label value (backslash, double quote, newline). */
+function escapeLabelValue(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n");
+}
+
+/**
+ * Info-style gauge: a constant 1 whose labels carry the information. Only one
+ * label set is exported at a time, so a refreshed value replaces the previous
+ * series instead of leaving a stale one behind.
+ */
+class SimpleInfoGauge {
+  private labels: Record<string, string> | null = null;
+
+  constructor(
+    private readonly name: string,
+    private readonly help: string,
+    private readonly labelNames: readonly string[]
+  ) {}
+
+  set(labels: Record<string, string>): void {
+    this.labels = labels;
+  }
+
+  reset(): void {
+    this.labels = null;
+  }
+
+  serialize(): string {
+    const lines = [`# HELP ${this.name} ${this.help}`, `# TYPE ${this.name} gauge`];
+    if (this.labels) {
+      const body = this.labelNames
+        .map((n) => `${n}="${escapeLabelValue(this.labels![n] ?? "unknown")}"`)
+        .join(",");
+      lines.push(`${this.name}{${body}} 1`);
+    }
+    return lines.join("\n");
+  }
+}
+
 class SimpleHistogram {
   private buckets: Map<number, number>;
   private sum = 0;
@@ -326,6 +365,49 @@ export const heartbeatCounter = new SimpleCounter(
   "Monotonically increasing heartbeat counter incremented on every keeper cycle."
 );
 
+export const BUILD_INFO_LABELS = [
+  "keeper_version",
+  "contract_id",
+  "contract_version",
+  "schema_version",
+] as const;
+
+/**
+ * payflow_build_info: which keeper build is talking to which contract build.
+ * Value is always 1; the labels are the data. Unknown values read "unknown".
+ */
+export const buildInfoGauge = new SimpleInfoGauge(
+  "payflow_build_info",
+  "Keeper and contract build information (labels carry the values; value is always 1).",
+  BUILD_INFO_LABELS
+);
+
+export interface BuildInfo {
+  keeperVersion?: string;
+  contractId?: string;
+  contractVersion?: string;
+  schemaVersion?: string | number;
+}
+
+/** Last values set, so a partial refresh keeps the labels it did not touch. */
+let currentBuildInfo: Record<(typeof BUILD_INFO_LABELS)[number], string> = {
+  keeper_version: "unknown",
+  contract_id: "unknown",
+  contract_version: "unknown",
+  schema_version: "unknown",
+};
+
+/** Set (or refresh) the payflow_build_info labels. Omitted fields keep their previous value. */
+export function setBuildInfo(info: BuildInfo): void {
+  const next = { ...currentBuildInfo };
+  if (info.keeperVersion !== undefined) next.keeper_version = String(info.keeperVersion);
+  if (info.contractId !== undefined) next.contract_id = info.contractId;
+  if (info.contractVersion !== undefined) next.contract_version = info.contractVersion;
+  if (info.schemaVersion !== undefined) next.schema_version = String(info.schemaVersion);
+  currentBuildInfo = next;
+  buildInfoGauge.set(next);
+}
+
 // ── All payflow_keeper_* metrics ─────────────────────────────────────────────
 
 const KEEPER_METRICS = [
@@ -338,6 +420,7 @@ const KEEPER_METRICS = [
   dlqSizeGauge,
   lastRunGauge,
   heartbeatCounter,
+  buildInfoGauge,
 ];
 
 // ── Public API for the keeper run loop ───────────────────────────────────────

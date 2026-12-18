@@ -1,8 +1,22 @@
 #!/usr/bin/env tsx
 import { nativeToScVal, Keypair, StrKey, Account } from "@stellar/stellar-sdk";
-import { it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, it } from "vitest";
 import { onboardMerchant } from "../onboard-merchant.js";
 import { SorobanConfig } from "../soroban-admin.js";
+
+// Keep the onboarding log out of the tracked scripts/data/ directory.
+let logDir: string;
+beforeAll(() => {
+  logDir = mkdtempSync(join(tmpdir(), "payflow-onboarding-"));
+  process.env.MERCHANT_LOG_PATH = join(logDir, "merchants.jsonl");
+});
+afterAll(() => {
+  delete process.env.MERCHANT_LOG_PATH;
+  rmSync(logDir, { recursive: true, force: true });
+});
 
 const adminKp = Keypair.random();
 const merchantKp = Keypair.random();

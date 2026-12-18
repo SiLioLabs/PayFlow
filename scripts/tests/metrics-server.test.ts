@@ -11,7 +11,7 @@
  *  - startMetricsServer / stopMetricsServer lifecycle
  */
 
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import http from "http";
 import {
   chargesTotalCounter,
@@ -122,5 +122,82 @@ describe("metrics HTTP server", () => {
 
     const res = await fetchUrl("http://127.0.0.1:19093/unknown");
     expect(res.status).toBe(404);
+  });
+});
+
+// ── payflow_build_info (issue #1667) ─────────────────────────────────────────
+
+import { metricsText, setBuildInfo } from "../metrics-server";
+import {
+  readKeeperVersion,
+  refreshBuildInfo,
+  startBuildInfoRefresh,
+} from "../lib/build-info";
+
+function buildInfoLine(text: string): string | undefined {
+  return text.split("\n").find((l) => l.startsWith("payflow_build_info{"));
+}
+
+describe("payflow_build_info", () => {
+  it("is exported as a gauge with the four labels and value 1", async () => {
+    setBuildInfo({
+      keeperVersion: "0.1.0",
+      contractId: "CABC",
+      contractVersion: "1.2.3",
+      schemaVersion: 4,
+    });
+    const text = await metricsText();
+    expect(text).toContain("# TYPE payflow_build_info gauge");
+    expect(buildInfoLine(text)).toBe(
+      'payflow_build_info{keeper_version="0.1.0",contract_id="CABC",contract_version="1.2.3",schema_version="4"} 1'
+    );
+  });
+
+  it("replaces the series on refresh instead of leaving a stale one", async () => {
+    setBuildInfo({ contractVersion: "1.2.3", schemaVersion: 4 });
+    setBuildInfo({ contractVersion: "1.3.0", schemaVersion: 5 });
+    const text = await metricsText();
+    expect(text.match(/^payflow_build_info\{/gm)).toHaveLength(1);
+    expect(buildInfoLine(text)).toContain('contract_version="1.3.0"');
+    expect(buildInfoLine(text)).toContain('schema_version="5"');
+  });
+
+  it("escapes label values", async () => {
+    setBuildInfo({ contractId: 'a"b\\c\nd' });
+    expect(buildInfoLine(await metricsText())).toContain('contract_id="a\\"b\\\\c\\nd"');
+  });
+
+  it("refreshBuildInfo keeps the last good labels when the contract read fails", async () => {
+    setBuildInfo({ contractVersion: "9.9.9" });
+    expect(await refreshBuildInfo(async () => { throw new Error("rpc down"); })).toBe(false);
+    expect(await refreshBuildInfo(async () => ({ contractVersion: null, schemaVersion: null }))).toBe(false);
+    expect(buildInfoLine(await metricsText())).toContain('contract_version="9.9.9"');
+  });
+
+  it("startBuildInfoRefresh publishes immediately and again on each interval", async () => {
+    vi.useFakeTimers();
+    try {
+      let calls = 0;
+      const stop = startBuildInfoRefresh({
+        keeperVersion: "0.1.0",
+        contractId: "CREFRESH",
+        intervalMs: 1000,
+        fetchVersions: async () => ({ contractVersion: `1.0.${calls++}`, schemaVersion: 1 }),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(buildInfoLine(await metricsText())).toContain('contract_version="1.0.0"');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(buildInfoLine(await metricsText())).toContain('contract_version="1.0.1"');
+      stop();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(calls).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads the keeper version from package.json and falls back to unknown", () => {
+    expect(readKeeperVersion()).toMatch(/^\d+\.\d+\.\d+/);
+    expect(readKeeperVersion("/nonexistent/package.json")).toBe("unknown");
   });
 });

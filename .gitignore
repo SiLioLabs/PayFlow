@@ -208,3 +208,7 @@ scripts/data/testnet-accounts.json
 **/testnet-accounts.json
 *.local.json
 data/testnet-accounts.json
+
+# Files written by tests/tools at runtime (tests now use temp dirs; safety net)
+scripts/data/merchants.jsonl
+scripts/data/test-dlq.jsonl

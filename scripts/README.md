@@ -125,6 +125,7 @@ npx ts-node scripts/deploy-pipeline.ts --summary-out artifacts/deploy-summary.js
 | Gate | Failure behaviour |
 | --- | --- |
 | RPC health | Aborts pipeline |
+| WASM size (vs 128 KiB upload limit) | Aborts before upload when over the limit (message shows the overage); warns under 5% headroom |
 | WASM hash (local vs on-chain) | Aborts on mismatch; warns if on-chain hash unavailable |
 | Schema version | Warns if migration pending (does not abort) |
 
@@ -138,6 +139,10 @@ npx ts-node scripts/deploy-pipeline.ts --summary-out artifacts/deploy-summary.js
 | `--source <addr>` | `$SOROBAN_SOURCE_ACCOUNT` | Source account for read queries |
 | `--summary-out <path>` | `deploy-summary.json` | Machine-readable JSON summary |
 | `--dry-run` | `false` | Skip all network calls |
+| `--deploy` | `false` | After the gates pass, upload and deploy (needs `--wasm`, `--source`, `--init-token`, `--init-admin`) |
+| `--init-token <id>` / `--init-admin <addr>` | — | Arguments for `__constructor` (or `initialize` when the WASM has no constructor) |
+
+See [`docs/DEPLOYMENT.md`](../docs/DEPLOYMENT.md#wasm-size-check-and-constructor-deploys) for the constructor and fallback behaviour.
 
 The summary artifact is always written, even on failure, so it can be archived.
 
@@ -234,6 +239,20 @@ aws s3 cp /tmp/events-backup.db.sha256 s3://my-bucket/flowpay-backups/   # keep 
 Closes [issue #898](https://github.com/SiLioLabs/PayFlow/issues/898).
 
 ---
+
+## Reporting scripts: common flags
+
+`fee-revenue-report.ts`, `subscriber-churn-report.ts`, `merchant-analytics.ts`, `churn-analysis.ts` and `daily-revenue-summary.ts` share their flag handling and output code in [`lib/cli.ts`](lib/cli.ts) and [`lib/report.ts`](lib/report.ts). Defaults are unchanged from before the migration.
+
+| Flag | Meaning |
+| --- | --- |
+| `--db <path>` | Indexer SQLite database (`daily-revenue-summary` also reads `INDEXER_DB`, default `indexer.db`) |
+| `--from YYYY-MM-DD` / `--to YYYY-MM-DD` | Inclusive UTC date range (`fee-revenue-report`, `subscriber-churn-report`); omitted = all events |
+| `--format json\|csv\|table` | Output format. Each script keeps its previous default (`json`, or `table` for `merchant-analytics`) |
+| `--out <path>` | Write to a file instead of stdout |
+| `--help`, `-h` | Print usage |
+
+Exit codes: `0` success, `1` validation or runtime failure. `csv` output follows RFC 4180 and prefixes cells that start with `=`, `+`, `-` or `@` with `'`. New reports should use `parseCommonFlags`, `openDb`, `renderReport` and `emitReport` instead of hand-rolled parsing. `top-merchants.ts` and `export-merchant-report.ts` read the contract or support extra formats and have not been migrated yet.
 
 ## Running Tests
 

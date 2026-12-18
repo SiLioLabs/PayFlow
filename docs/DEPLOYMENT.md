@@ -112,6 +112,26 @@ It does **not** set fee bounds or the global volume cap. Those are operator-only
 
 Save the printed contract ID.
 
+### WASM size check and constructor deploys
+
+The pipeline adds a `wasm-size` gate for `--wasm`. It runs before anything is uploaded and compares the file with Soroban's 128 KiB upload limit:
+
+- **pass**: prints the size and the headroom, for example `WASM is 100.00 KiB of 128.00 KiB (28.00 KiB headroom)`.
+- **warn**: less than 5% headroom (about 6.4 KiB) remains.
+- **fail**: the file is over the limit; the message says by how much and the pipeline stops with a non-zero exit before any upload. The summary records `wasmSizeBytes` and `wasmHeadroomBytes`.
+
+With `--deploy` (plus `--wasm`, `--source`, `--init-token` and `--init-admin`) the pipeline uploads and deploys after every gate passes:
+
+```bash
+npx tsx scripts/deploy-pipeline.ts --wasm target/wasm32-unknown-unknown/release/flowpay.wasm \
+  --source <identity> --init-token <token contract id> --init-admin <admin address> --deploy
+```
+
+- If the WASM exports `__constructor`, the init arguments are passed to `stellar contract deploy` (after `--`), so the contract is never live and uninitialized.
+- Otherwise it deploys and immediately calls `initialize`. If that call fails the pipeline fails and reports the contract id as **uninitialized**; initialize it right away or abandon that id. `initMethod` and `deployedContractId` are written to the summary.
+
+The `stellar` CLI must be on `PATH`. Tests replace it with a mock runner (`tests/wasm-deploy.test.ts`).
+
 ### Frontend env after deploy
 
 Copy [`frontend/.env.example`](../frontend/.env.example) to `frontend/.env` and set:
