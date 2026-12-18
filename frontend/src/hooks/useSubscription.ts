@@ -14,6 +14,14 @@
  * @returns {string|null} returns.error - Error message if the fetch failed
  * @returns {Function} returns.refresh - Manually re-fetches the subscription
  *
+ * @remarks
+ * Side effects: performs a `getSubscription` RPC call on mount and whenever
+ * `userKey`, `refreshTrigger`, or the circuit breaker state changes; reads the
+ * RPC circuit breaker from `RpcHealthContext` (skipping the call and reporting
+ * "RPC unavailable" when open); and re-fetches when the tab becomes visible or
+ * the window regains focus via `useVisibilityRefresh` (throttled by the
+ * visibility cooldown).
+ *
  * @example
  * const { subscription, loading, error, refresh } = useSubscription(publicKey);
  *

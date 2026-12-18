@@ -1,11 +1,32 @@
+import { useState, useEffect, useRef } from "react";
+import { server } from "../stellar";
+
+const CIRCUIT_FAILURE_THRESHOLD = 3;
+
+export type RpcStatus = "healthy" | "degraded" | "unreachable";
+
+export interface UseRpcHealthResult {
+  healthy: boolean;
+  circuitOpen: boolean;
+  status: RpcStatus;
+  latencyMs: number | null;
+  error: string | null;
+}
+
 /**
- * useRpcHealth - Monitors the health and latency of the configured Stellar RPC endpoint.
+ * Monitors the health and latency of the configured Stellar RPC endpoint.
  *
  * Implements exponential backoff and a circuit-breaker pattern. After 3 consecutive
  * failures, the circuit opens and dependent hooks (e.g., useTransaction) will reject
  * immediately without making network calls.
  *
- * @returns {Object} RPC health metrics
+ * Side effects:
+ * - Polls `server.getHealth()` on mount and then every 60s while healthy.
+ * - On failure, retries with exponential backoff (2s doubling up to 30s).
+ * - Opens the circuit after 3 consecutive failures.
+ * - Schedules timers via `setTimeout` and clears them on unmount.
+ *
+ * @returns {UseRpcHealthResult} RPC health metrics
  * @returns {boolean} returns.healthy - True when the last check succeeded
  * @returns {boolean} returns.circuitOpen - True after 3+ consecutive failures
  * @returns {"healthy"|"degraded"|"unreachable"} returns.status - Overall status classification
@@ -22,21 +43,6 @@
  *   </StatusBar>
  * );
  */
-import { useState, useEffect, useRef } from "react";
-import { server } from "../stellar";
-
-const CIRCUIT_FAILURE_THRESHOLD = 3;
-
-export type RpcStatus = "healthy" | "degraded" | "unreachable";
-
-export interface UseRpcHealthResult {
-  healthy: boolean;
-  circuitOpen: boolean;
-  status: RpcStatus;
-  latencyMs: number | null;
-  error: string | null;
-}
-
 export function useRpcHealth(): UseRpcHealthResult {
   const [healthy, setHealthy] = useState(true);
   const [circuitOpen, setCircuitOpen] = useState(false);

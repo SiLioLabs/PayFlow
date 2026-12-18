@@ -103,10 +103,22 @@ export function validateInterval(seconds: number, minSeconds: number): Validatio
 }
 
 /**
- * validateAddress - Validates a Stellar Ed25519 public key.
+ * validateAddress - Validates a Stellar address (Ed25519 public key or contract ID).
  *
- * @param addr - Stellar public key
- * @returns {ValidationResult} Validation outcome
+ * Purpose:
+ * - Ensures the value is non-empty.
+ * - Accepts either a valid Stellar Ed25519 public key (`G…`) or a valid
+ *   contract ID (`C…`).
+ *
+ * Side effects: none (pure function).
+ *
+ * @param addr - Stellar public key or contract ID to validate
+ * @returns {ValidationResult} `{ valid: true }` when the address is acceptable,
+ *   otherwise `{ valid: false, error }` with a human-readable message
+ *
+ * @example
+ * validateAddress("GABC..."); // { valid: true }
+ * validateAddress("");        // { valid: false, error: "Address is required." }
  */
 export function validateAddress(addr: string): ValidationResult {
   if (!addr) {
@@ -132,9 +144,12 @@ export function validateAddress(addr: string): ValidationResult {
  *   account exists on the connected Stellar RPC endpoint.
  *
  * Side effects:
- * - Calls `server.getAccount` during `validateAsync`.
- * - Updates React state.
- * - Cancels in-flight async validation via `AbortController`.
+ * - Performs a network RPC call via `server.getAccount` during `validateAsync`
+ *   (skipped for contract IDs, which have no classic account entry).
+ * - Updates React state (`errors`, `isValidating`) on validation and on
+ *   async resolution/rejection.
+ * - Creates and aborts `AbortController` instances to cancel superseded or
+ *   stale in-flight async checks; aborts any pending check on unmount.
  *
  * @returns {Object} Form validation state and functions
  * @returns {FormErrors} returns.errors - Field-level error messages
@@ -147,13 +162,20 @@ export function validateAddress(addr: string): ValidationResult {
  * @returns {() => void} returns.cancelValidation - Abort a stale in-flight check (e.g. when field values change)
  *
  * @example
- * const { validateAsync, isValidating } = useFormValidation();
+ * const { errors, validate, validateAsync, isValidating, cancelValidation } = useFormValidation();
  *
+ * // Synchronous validation on change
+ * const ok = validate(fields);
+ *
+ * // Async validation on submit (includes server.getAccount RPC check)
  * async function onSubmit() {
  *   if (isValidating) return;
  *   if (!(await validateAsync(fields))) return;
  *   submit();
  * }
+ *
+ * // Cancel a pending check when the user edits a field
+ * cancelValidation();
  */
 export function useFormValidation(): UseFormValidationResult {
   const [errors, setErrors] = useState<FormErrors>({});
