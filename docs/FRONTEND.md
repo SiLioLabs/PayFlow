@@ -190,6 +190,63 @@ Adding a wallet requires only a new `WalletAdapter` implementation under `src/se
 
 Adapters expose optional `installUrl` and `installHint` fields. When `isInstalled()` returns `false`, the modal renders the hint and a "Get <wallet>" link so unavailable wallets show actionable install guidance instead of a dead-end badge. WalletConnect requires the host page to bootstrap a WalletConnect bridge provider; the adapter deliberately stays dependency-free and follows the same injected-provider contract as the extension wallets. Adapter unit tests live in `src/__tests__/walletAdapters.test.ts` and use injected provider mocks.
 
+### Wallet adapter contract
+
+Every adapter implements the `WalletAdapter` interface (`src/services/wallets/WalletAdapter.ts`) and must behave consistently across the following surface:
+
+| Member | Contract |
+| --- | --- |
+| `id` | Stable, unique identifier used by `AVAILABLE_WALLETS` and persisted session state. |
+| `name` | Human-readable label shown in `WalletSelectModal`. |
+| `isInstalled()` | Returns `true` when the provider is present, `false` otherwise. Must never throw. |
+| `connect()` | Requests authorization and resolves with the active public key. Rejects with a descriptive error when the user declines or the provider is missing. |
+| `getAddress()` | Returns the currently authorized public key, or `null` when disconnected. |
+| `getNetwork()` | Returns the wallet's network passphrase so `useNetworkStatus` can compare it against `VITE_NETWORK_PASSPHRASE`. |
+| `signTransaction(xdr)` | Prompts the user to sign the transaction XDR and resolves with the signed XDR. Rejects when the user declines or the provider is missing. |
+| `disconnect()` | Clears any adapter-local session state. Must be safe to call when already disconnected. |
+| `installUrl` / `installHint` | Optional install guidance rendered when `isInstalled()` is `false`. |
+
+Behavioral requirements:
+
+- **Missing extension**: when the provider is absent, `isInstalled()` returns `false`, `connect()` and `signTransaction()` reject with an actionable error, and `WalletSelectModal` shows the install hint and link.
+- **Rejection handling**: user-declined authorization or signing must reject (never resolve with `undefined`/empty values) so `useWallet` can surface a toast and leave the previous connection state intact.
+- **Network mismatch**: `getNetwork()` must report the wallet's actual passphrase; `useNetworkStatus` blocks writes and shows the network gate banner when it differs from `VITE_NETWORK_PASSPHRASE`. Adapters must not silently switch networks.
+
+### Adding a new wallet adapter
+
+Use this checklist when introducing a wallet:
+
+- [ ] Create `src/services/wallets/<Name>Adapter.ts` implementing every `WalletAdapter` member listed above.
+- [ ] Read the provider from an injectable source (e.g. `window.<provider>`) so tests can supply a mock; never hard-require the extension at module load.
+- [ ] Return `false` from `isInstalled()` and reject from `connect()`/`signTransaction()` when the provider is missing.
+- [ ] Propagate user rejections as rejected promises with a clear message.
+- [ ] Implement `getNetwork()` returning the wallet's real passphrase (no hard-coded fallback that masks a mismatch).
+- [ ] Set `installUrl` and `installHint` for the install guidance UI.
+- [ ] Register the adapter in `AVAILABLE_WALLETS` in `src/hooks/useWallet.ts`.
+- [ ] Add the adapter to the shared contract suite (see below) with a mock provider.
+- [ ] Add the wallet to the supported-adapters table in this document.
+
+### Shared adapter contract tests
+
+`src/__tests__/walletAdapterContract.ts` exports `runWalletAdapterContractTests`, a shared suite that takes an adapter factory and a mock provider and asserts the full `WalletAdapter` interface, rejection handling, missing-extension behavior, and network mismatch reporting. Each adapter runs the suite once from `src/__tests__/walletAdapters.test.ts`:
+
+```ts
+runWalletAdapterContractTests({
+  name: "Freighter",
+  createAdapter: (provider) => new FreighterAdapter(provider),
+  createMockProvider: () => ({ /* provider stub */ }),
+  expectedNetwork: Networks.TESTNET,
+});
+```
+
+Run the suite with:
+
+```bash
+cd frontend && npx vitest run src/__tests__/walletAdapters.test.ts
+```
+
+A new adapter is not considered complete until its contract-suite run passes.
+
 ---
 
 ## Component Tree & Application Hierarchy
