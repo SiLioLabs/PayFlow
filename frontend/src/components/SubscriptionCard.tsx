@@ -8,6 +8,7 @@ interface SubscriptionCardProps {
   subscription: Subscription;
   onCancel: () => void;
   onCancelAndRefund?: () => void;
+  onSkipCharge?: () => void;
   onPause: (xdr: string) => Promise<string>;
   onRefresh: () => void;
 }
@@ -47,6 +48,7 @@ export default function SubscriptionCard({
   userKey,
   onCancel,
   onCancelAndRefund,
+  onSkipCharge,
   onPause,
   onRefresh,
 }: SubscriptionCardProps & { userKey: string }) {
@@ -140,6 +142,11 @@ export default function SubscriptionCard({
             <button onClick={() => setShowPauseConfirm(true)} className="btn-secondary pause-btn">
               Pause
             </button>
+            {onSkipCharge && (
+              <button onClick={onSkipCharge} className="btn-secondary skip-btn" aria-label="Skip next charge">
+                Skip
+              </button>
+            )}
             <button onClick={onCancel} className="btn-danger cancel-btn" aria-label="Cancel subscription">
               Cancel
             </button>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, lazy, Suspense, useCallback } from "react";
-import { buildCancelTx, buildPayPerUseTx, buildCancelAndRefundProratedTx, getSubscription } from "../stellar";
+import { buildCancelTx, buildPayPerUseTx, buildCancelAndRefundProratedTx, buildSkipNextChargeTx, getSubscription } from "../stellar";
 import { friendlyError } from "../utils/errors";
 import SubscriptionCard from "./SubscriptionCard";
 import SubscriptionCardSkeleton from "./Skeleton";
@@ -10,6 +10,7 @@ const SubscriptionHistory = lazy(() => import("./SubscriptionHistory"));
 import PayPerUseForm from "./PayPerUseForm";
 import ConfirmModal from "./ConfirmModal";
 import RefundDialog from "./RefundDialog";
+import SkipChargeDialog from "./SkipChargeDialog";
 import DailyLimitCard from "./DailyLimitCard";
 import DailyLimitModal from "./DailyLimitModal";
 import IncreaseAllowanceModal from "./IncreaseAllowanceModal";
@@ -38,8 +39,10 @@ export default function Dashboard({ userKey, onSign, refreshTrigger, announce, o
   const cancelTx = useTransaction();
   const ppuTx = useTransaction();
   const refundTx = useTransaction();
+  const skipChargeTx = useTransaction();
   const [showConfirm, setShowConfirm] = useState(false);
   const [showRefundDialog, setShowRefundDialog] = useState(false);
+  const [showSkipChargeDialog, setShowSkipChargeDialog] = useState(false);
   const [refundAmount, setRefundAmount] = useState<string>("0");
   const [showDailyLimit, setShowDailyLimit] = useState(false);
   const [showIncreaseAllowance, setShowIncreaseAllowance] = useState(false);
@@ -117,6 +120,29 @@ export default function Dashboard({ userKey, onSign, refreshTrigger, announce, o
       addToast("Cancelled with refund.", "success", hash);
       announce("Transaction confirmed");
       onCancelled?.();
+      refresh();
+    } catch (e: unknown) {
+      const msg = `Error: ${friendlyError(e instanceof Error ? e.message : String(e))}`;
+      addToast(msg, "error");
+      announce(msg);
+    }
+  };
+
+  const handleShowSkipCharge = () => {
+    if (!sub) return;
+    setShowSkipChargeDialog(true);
+  };
+
+  const performSkipCharge = async () => {
+    setShowSkipChargeDialog(false);
+    announce("Transaction submitted");
+    try {
+      const hash = await skipChargeTx.submit(async () => {
+        const xdr = await buildSkipNextChargeTx(userKey);
+        return onSign(xdr);
+      });
+      addToast("Next charge skipped!", "success", hash);
+      announce("Transaction confirmed");
       refresh();
     } catch (e: unknown) {
       const msg = `Error: ${friendlyError(e instanceof Error ? e.message : String(e))}`;
@@ -208,6 +234,7 @@ export default function Dashboard({ userKey, onSign, refreshTrigger, announce, o
             userKey={userKey}
             onCancel={() => setShowConfirm(true)}
             onCancelAndRefund={handleShowCancelAndRefund}
+            onSkipCharge={handleShowSkipCharge}
             onPause={onSign}
             onRefresh={refresh}
           />
@@ -218,6 +245,10 @@ export default function Dashboard({ userKey, onSign, refreshTrigger, announce, o
 
           {refundTx.status === "pending" && (
             <p className="status-text status-text--pending">Processing refund…</p>
+          )}
+
+          {skipChargeTx.status === "pending" && (
+            <p className="status-text status-text--pending">Skipping charge…</p>
           )}
 
           {sub.active && (
@@ -288,6 +319,17 @@ export default function Dashboard({ userKey, onSign, refreshTrigger, announce, o
           onConfirm={performCancelAndRefund}
           onCancel={() => setShowRefundDialog(false)}
           loading={refundTx.status === "pending"}
+        />
+      )}
+
+      {showSkipChargeDialog && sub && (
+        <SkipChargeDialog
+          currentNextCharge={sub.last_charged + sub.interval}
+          subscriptionAmount={sub.amount}
+          subscriptionInterval={sub.interval}
+          onConfirm={performSkipCharge}
+          onCancel={() => setShowSkipChargeDialog(false)}
+          loading={skipChargeTx.status === "pending"}
         />
       )}
 

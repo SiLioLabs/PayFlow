@@ -206,3 +206,10 @@ pub fn publish_cancel_refund(env: &Env, user: &Address, refund_amount: i128) {
         refund_amount,
     );
 }
+
+pub fn publish_skip_next_charge(env: &Env, user: &Address, new_next_charge: u64) {
+    env.events().publish(
+        (Symbol::new(env, "skip_next_charge"), user.clone()),
+        new_next_charge,
+    );
+}

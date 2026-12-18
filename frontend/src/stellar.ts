@@ -131,6 +131,10 @@ export async function buildResumeTx(user: string): Promise<string> {
   return buildTx(user, "resume", [addressVal(user)]);
 }
 
+export async function buildSkipNextChargeTx(user: string): Promise<string> {
+  return buildTx(user, "skip_next_charge", [addressVal(user)]);
+}
+
 export async function buildRefundLastChargeTx(merchant: string, user: string): Promise<string> {
   return buildTx(merchant, "refund_last_charge", [
     addressVal(user),

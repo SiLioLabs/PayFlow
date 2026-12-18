@@ -758,6 +758,65 @@ impl FlowPay {
         events::publish_resumed(&env, &user);
     }
 
+    /// Skips the next charge for a subscription without pausing it.
+    /// The next charge date is postponed by one billing interval.
+    /// This is a one-time skip; the subscription remains active.
+    ///
+    /// # Parameters
+    ///
+    /// - `user`: Subscriber address. Must authorize the call.
+    ///
+    /// # Returns
+    ///
+    /// Returns the new next-charge timestamp (last_charged + 2*interval).
+    ///
+    /// # Auth
+    ///
+    /// Requires authorization from `user`.
+    ///
+    /// # Errors
+    ///
+    /// Panics if:
+    /// - No subscription exists for `user`
+    /// - The subscription is not active
+    /// - The subscription is paused
+    ///
+    /// # Side Effects
+    ///
+    /// Updates `last_charged` to skip one billing interval, effectively
+    /// postponing the next charge. Emits `skip_next_charge` event.
+    pub fn skip_next_charge(env: Env, user: Address) -> u64 {
+        user.require_auth();
+
+        let key = DataKey::Subscription(user.clone());
+
+        let mut sub: Subscription = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| env.panic_with_error(ContractError::NoSubscriptionFound));
+
+        if !sub.active {
+            env.panic_with_error(ContractError::SubscriptionNotActive);
+        }
+
+        if sub.paused {
+            env.panic_with_error(ContractError::SubscriptionPaused);
+        }
+
+        // Skip one interval: advance last_charged forward by one interval
+        // This postpones the next charge from (last_charged + interval) to (last_charged + 2*interval)
+        sub.last_charged += sub.interval;
+
+        env.storage().persistent().set(&key, &sub);
+        extend_subscription_ttl(&env, &user);
+
+        // Return the new next charge time
+        let new_next_charge = sub.last_charged + sub.interval;
+        events::publish_skip_next_charge(&env, &user, new_next_charge);
+
+        new_next_charge
+    }
 
     /// Proposes a new admin (step 1 of two-step transfer).
     /// The proposed address must call `accept_admin()` to complete the transfer.
