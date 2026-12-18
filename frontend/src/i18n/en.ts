@@ -128,4 +128,9 @@ export const en: Record<string, string> = {
   "error.freezeReasonTooLong": "Merchant freeze reason must be 128 bytes or fewer.",
   "error.archived": "Your subscription data has been archived by the Stellar network. Use Restore to recover it.",
   "error.requireAuth": "Wallet authorization required. Connect as the contract admin.",
+
+  // ── Contract version banner ────────────────────────────────────────────────
+  "contractVersion.minorMismatch": "This UI was built for contract version {supported}, but the connected contract reports {actual}. Some features may behave unexpectedly.",
+  "contractVersion.incompatibleMajor": "Incompatible contract version: this UI supports {supported}, but the connected contract reports {actual}. Please update the UI or point it at a compatible contract.",
+  "contractVersion.dismiss": "Dismiss",
 };
