@@ -264,7 +264,7 @@ export default function Dashboard({
 
               <ErrorBoundary>
                 <Suspense fallback={<SubscriptionCardSkeleton />}>
-                  <SubscriptionHistory userKey={userKey} />
+                  <SubscriptionHistory userKey={userKey} label={sub?.label ?? null} />
                 </Suspense>
               </ErrorBoundary>
 

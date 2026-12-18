@@ -11,6 +11,8 @@ import { formatDate } from "../utils/format";
 
 interface Props {
   userKey: string;
+  /** The subscriber's on-chain label (#1622), shown in the header and CSV export. */
+  label?: string | null;
 }
 
 /** Number of charge events shown per page. */
@@ -30,15 +32,15 @@ function csvCell(value: string): string {
 
 /**
  * Build a CSV string from charge events and trigger a browser download.
- * Columns: Date, Amount (XLM), TX Hash, Merchant
+ * Columns: Date, Amount (XLM), TX Hash, Merchant, Label
  */
-function exportToCsv(events: ChargeEvent[]): void {
-  const header = ["Date", "Amount (XLM)", "TX Hash", "Merchant"].map(csvCell).join(",");
+function exportToCsv(events: ChargeEvent[], label?: string | null): void {
+  const header = ["Date", "Amount (XLM)", "TX Hash", "Merchant", "Label"].map(csvCell).join(",");
 
   const rows = events.map((event) => {
     const date = event.date.toISOString().slice(0, 10); // YYYY-MM-DD, locale-independent
     const xlm = (Number(event.amount) / STROOPS_PER_XLM).toFixed(7);
-    return [date, xlm, event.txHash, event.merchant].map(csvCell).join(",");
+    return [date, xlm, event.txHash, event.merchant, label ?? ""].map(csvCell).join(",");
   });
 
   const csv = [header, ...rows].join("\r\n");
@@ -117,7 +119,7 @@ function applyFilters(events: ChargeEvent[], f: FilterState): ChargeEvent[] {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-export default function SubscriptionHistory({ userKey }: Props) {
+export default function SubscriptionHistory({ userKey, label }: Props) {
   const {
     events: contractEvents,
     loading,
@@ -265,12 +267,23 @@ export default function SubscriptionHistory({ userKey }: Props) {
           marginBottom: "var(--space-2)",
         }}
       >
-        <h3 className="subscription-card__title" style={{ margin: 0 }}>
-          Charge History
-        </h3>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
+          <h3 className="subscription-card__title" style={{ margin: 0 }}>
+            Charge History
+          </h3>
+          {label && (
+            <span
+              className="subscription-card__label"
+              data-testid="history-label"
+              style={{ marginTop: 0 }}
+            >
+              {label}
+            </span>
+          )}
+        </div>
         <button
           className="btn-secondary"
-          onClick={() => exportToCsv(filteredEvents)}
+          onClick={() => exportToCsv(filteredEvents, label)}
           disabled={filteredEvents.length === 0}
           aria-label="Export charge history as CSV"
           title="Download charge history as a CSV file"
