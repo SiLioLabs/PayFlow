@@ -8,6 +8,10 @@
  * @returns {"dark"|"light"} returns.theme - Current active theme
  * @returns {Function} returns.toggle - Switches between "dark" and "light"
  *
+ * @sideEffects
+ * - Persists the theme to localStorage under the key "flowpay_theme" via `useLocalStorage`.
+ * - Sets the `data-theme` attribute on `document.documentElement` whenever the theme changes.
+ *
  * @example
  * const { theme, toggle } = useTheme();
  *

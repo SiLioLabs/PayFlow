@@ -15,6 +15,31 @@ export interface UseAdminResult {
  * Resolves contract admin status by comparing the connected wallet
  * against the on-chain admin address returned by `get_admin` and
  * the pending admin from `get_pending_admin`.
+ *
+ * @param publicKey - The connected wallet's Stellar public key, or `null` when no wallet is connected.
+ * @returns An object containing:
+ *   - `adminAddress`: the on-chain admin address, or `null` if unavailable.
+ *   - `pendingAdminAddress`: the pending admin address, or `null` if none.
+ *   - `isAdmin`: `true` when `publicKey` matches `adminAddress`.
+ *   - `isPendingAdmin`: `true` when `publicKey` matches `pendingAdminAddress`.
+ *   - `loading`: `true` while admin data is being fetched.
+ *   - `error`: an error message if fetching failed, otherwise `null`.
+ *   - `refresh`: a callback that re-fetches the admin data.
+ *
+ * @remarks
+ * Side effects: calls `getContractAdmin` and `getContractPendingAdmin` on the
+ * Stellar network, updates React state, and automatically runs on mount and
+ * whenever `publicKey` changes.
+ *
+ * @example
+ * ```tsx
+ * function AdminPanel() {
+ *   const { isAdmin, loading, error } = useAdmin(publicKey);
+ *   if (loading) return <p>Loading…</p>;
+ *   if (error) return <p>{error}</p>;
+ *   return isAdmin ? <AdminControls /> : <p>Not authorized</p>;
+ * }
+ * ```
  */
 export function useAdmin(publicKey: string | null): UseAdminResult {
   const [adminAddress, setAdminAddress] = useState<string | null>(null);

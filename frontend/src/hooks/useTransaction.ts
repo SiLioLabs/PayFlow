@@ -4,14 +4,26 @@
  * Wraps transaction submission with RPC health checking, queue integration,
  * and polling until the transaction reaches a terminal state (SUCCESS or FAILED).
  *
- * @returns {Object} Transaction state and submission handler
+ * @returns {UseTransactionResult} Transaction state and submission handler
  * @returns {"idle"|"pending"|"success"|"failed"} returns.status - Current transaction status
  * @returns {string|null} returns.hash - Transaction hash after submission
  * @returns {string|null} returns.error - Error message if submission or confirmation failed
+ * @returns {boolean} returns.isError - True when status is "failed"
  * @returns {Function} returns.submit - Builds, signs, and submits the transaction
  *
+ * @remarks
+ * Side effects:
+ * - Reads the RPC health circuit breaker from `RpcHealthContext`; when the circuit
+ *   is open, `submit` fails fast without prompting the wallet.
+ * - Enforces the mainnet confirmation gate via `ensureMainnetConfirmed()` before
+ *   any mutating transaction.
+ * - Creates and updates persisted entries in `txQueue` (enqueue, markSubmitted,
+ *   markConfirmed, markFailed, setRetry) so interrupted signings survive reloads.
+ * - Polls `server.getTransaction` every 2s for up to 30s until a terminal state,
+ *   scheduling timers that are cleared on completion and on unmount.
+ *
  * @example
- * const { status, hash, error, submit } = useTransaction();
+ * const { status, hash, error, isError, submit } = useTransaction();
  *
  * const handlePurchase = async () => {
  *   try {
