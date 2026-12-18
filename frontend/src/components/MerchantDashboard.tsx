@@ -16,6 +16,8 @@ import { useTransaction } from "../hooks/useTransaction";
 import { useVirtualList } from "../hooks/useVirtualList";
 import { useResponsive } from "../hooks/useResponsive";
 import CopyButton from "./CopyButton";
+import RefundDialog from "./RefundDialog";
+import ToastContainer from "./Toast";
 import RevenueSparkline from "./RevenueSparkline";
 import EventFeed from "./EventFeed";
 import SubscriptionExport from "./SubscriptionExport";
@@ -54,6 +56,10 @@ export default function MerchantDashboard({
   const { isMobile } = useResponsive();
   const { displayCurrentAmount } = useAmountDisplay();
   const [outcomes, setOutcomes] = useState<Record<string, BatchChargeOutcome>>({});
+  
+  const [showRefundDialog, setShowRefundDialog] = useState(false);
+  const [refundAmount, setRefundAmount] = useState<string>("0");
+  const [selectedSubscriber, setSelectedSubscriber] = useState<MerchantSubscriber | null>(null);
 
   const dueSubscribers = subscribers.filter((s) => s.nextChargeAt <= Math.floor(Date.now() / 1000));
   const virtualSubscribers = useVirtualList(
@@ -91,6 +97,31 @@ export default function MerchantDashboard({
       setLoading(false);
     }
   }, [merchantKey]);
+
+  const handleRefundClick = async (subscriber: MerchantSubscriber) => {
+    setSelectedSubscriber(subscriber);
+    // Refund is the full last charge amount
+    setRefundAmount(subscriber.amount);
+    setShowRefundDialog(true);
+  };
+
+  const performRefund = async () => {
+    if (!selectedSubscriber) return;
+    
+    setShowRefundDialog(false);
+    
+    try {
+      const hash = await refundTx.submit(async () => {
+        const xdr = await buildRefundLastChargeTx(merchantKey, selectedSubscriber.subscriber);
+        return onSign(xdr);
+      });
+      addToast("Refund issued successfully.", "success", hash);
+      refresh();
+    } catch (e: unknown) {
+      const msg = `Error: ${friendlyError(e instanceof Error ? e.message : String(e))}`;
+      addToast(msg, "error");
+    }
+  };
 
   useEffect(() => {
     refresh();
@@ -268,6 +299,14 @@ export default function MerchantDashboard({
                             {outcomes[entry.subscriber]}
                           </span>
                         )}
+                        <button
+                          className="btn-sm btn-secondary"
+                          onClick={() => handleRefundClick(entry)}
+                          disabled={refundTx.status === "pending"}
+                          aria-label="Refund last charge"
+                        >
+                          Refund
+                        </button>
                       </div>
                     </div>
                   </div>
