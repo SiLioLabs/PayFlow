@@ -9,10 +9,18 @@
  * Endpoints (all GET; see /openapi.json or docs/openapi/indexer-api.json):
  *   GET /health
  *   GET /openapi.json
- *   GET /v1/users/{address}/events        ?limit&offset&event_name
- *   GET /v1/merchants/{address}/events    ?limit&offset&event_name
+ *   GET /v1/users/{address}/events        ?limit&cursor&event_name&include_total
+ *   GET /v1/merchants/{address}/events    ?limit&cursor&event_name&include_total
  *   GET /v1/merchants/{address}/revenue
  *   GET /v1/merchants/{address}/churn     ?days
+ *
+ * Pagination:
+ *   List endpoints use keyset (cursor) pagination over the stable event key
+ *   (ledger, id). Pass the `next_cursor` from one page as `cursor` to fetch the
+ *   next page; results stay stable while new events are inserted. `offset` is
+ *   still accepted for backwards compatibility but is deprecated and mutually
+ *   exclusive with `cursor`. `total` is only computed when `include_total=true`
+ *   (or `count=true`) is passed; otherwise it is null.
  *
  * Safety:
  *   - The database is opened with { readOnly: true } and PRAGMA query_only=ON,
@@ -45,6 +53,7 @@ import {
   computeMerchantReport,
   type EventRow,
 } from "./merchant-queries.js";
+import { decodeCursor, encodeCursor } from "./db/store.js";
 
 const logger = rootLogger.child({ script: "indexer-api" });
 
@@ -142,7 +151,13 @@ export function openReadOnlyDb(dbFile: string): DatabaseSync {
 
 interface Page<T> {
   data: T[];
-  pagination: { limit: number; offset: number; total: number; has_more: boolean };
+  pagination: {
+    limit: number;
+    offset: number;
+    total: number | null;
+    has_more: boolean;
+    next_cursor: string | null;
+  };
 }
 
 const EVENT_COLUMNS =
@@ -171,27 +186,56 @@ function serializeEvent(row: EventRow): Record<string, unknown> {
   };
 }
 
+interface QueryEventsOptions {
+  eventName: string | undefined;
+  limit: number;
+  /** Keyset cursor (decoded ledger/id) — preferred over offset. */
+  cursor?: { ledger: number; id: number };
+  /** Deprecated offset fallback, used only when no cursor is given. */
+  offset: number;
+  /** Compute the total row count (expensive; opt-in). */
+  includeTotal: boolean;
+}
+
 function queryEvents(
   db: DatabaseSync,
   where: string,
   whereArgs: string[],
-  eventName: string | undefined,
-  limit: number,
-  offset: number,
+  opts: QueryEventsOptions,
 ): Page<Record<string, unknown>> {
-  const clause = eventName ? `${where} AND event_name = ?` : where;
-  const args = eventName ? [...whereArgs, eventName] : whereArgs;
-  const total = Number(
-    (db.prepare(`SELECT COUNT(*) AS c FROM events WHERE ${clause}`).get(...args) as { c: number }).c,
-  );
-  const rows = db
-    .prepare(
-      `SELECT ${EVENT_COLUMNS} FROM events WHERE ${clause} ORDER BY ledger DESC, id DESC LIMIT ? OFFSET ?`,
-    )
-    .all(...args, limit, offset) as unknown as EventRow[];
+  const { eventName, limit, cursor, offset, includeTotal } = opts;
+  let clause = eventName ? `${where} AND event_name = ?` : where;
+  const args: Array<string | number> = eventName ? [...whereArgs, eventName] : [...whereArgs];
+  if (cursor) {
+    // Keyset predicate over the stable (ledger, id) key, ordered DESC.
+    clause += " AND (ledger < ? OR (ledger = ? AND id < ?))";
+    args.push(cursor.ledger, cursor.ledger, cursor.id);
+  }
+  const total = includeTotal
+    ? Number((db.prepare(`SELECT COUNT(*) AS c FROM events WHERE ${clause}`).get(...args) as { c: number }).c)
+    : null;
+  // Fetch limit+1 to derive has_more without a COUNT.
+  const fetchLimit = limit + 1;
+  const rows = (
+    cursor
+      ? db
+          .prepare(
+            `SELECT ${EVENT_COLUMNS} FROM events WHERE ${clause} ORDER BY ledger DESC, id DESC LIMIT ?`,
+          )
+          .all(...args, fetchLimit)
+      : db
+          .prepare(
+            `SELECT ${EVENT_COLUMNS} FROM events WHERE ${clause} ORDER BY ledger DESC, id DESC LIMIT ? OFFSET ?`,
+          )
+          .all(...args, fetchLimit, offset)
+  ) as unknown as EventRow[];
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const last = pageRows[pageRows.length - 1];
+  const nextCursor = hasMore && last ? encodeCursor({ ledger: Number(last.ledger), id: Number(last.id) }) : null;
   return {
-    data: rows.map(serializeEvent),
-    pagination: { limit, offset, total, has_more: offset + rows.length < total },
+    data: pageRows.map(serializeEvent),
+    pagination: { limit, offset, total, has_more: hasMore, next_cursor: nextCursor },
   };
 }
 
@@ -202,6 +246,8 @@ interface RouteContext {
   config: ApiConfig;
   params: Record<string, string>;
   query: URLSearchParams;
+  /** Deprecation notes collected while handling the request (sent as headers). */
+  deprecationNotes: string[];
 }
 
 interface Route {
@@ -228,7 +274,27 @@ const pagingParams = (config: Pick<ApiConfig, "defaultLimit" | "maxLimit">): Arr
     description: "Page size.",
     schema: { type: "integer", minimum: 1, maximum: config.maxLimit, default: config.defaultLimit },
   },
-  { name: "offset", in: "query", description: "Rows to skip.", schema: { type: "integer", minimum: 0, default: 0 } },
+  {
+    name: "cursor",
+    in: "query",
+    description:
+      "Opaque keyset cursor from a previous page's pagination.next_cursor. Preferred over offset; results stay stable while new events are inserted.",
+    schema: { type: "string" },
+  },
+  {
+    name: "offset",
+    in: "query",
+    deprecated: true,
+    description:
+      "Deprecated: rows to skip. Use `cursor` instead. Mutually exclusive with `cursor`.",
+    schema: { type: "integer", minimum: 0, default: 0 },
+  },
+  {
+    name: "include_total",
+    in: "query",
+    description: "When true, compute pagination.total (requires a COUNT). Defaults to false.",
+    schema: { type: "boolean", default: false },
+  },
   {
     name: "event_name",
     in: "query",
@@ -237,18 +303,44 @@ const pagingParams = (config: Pick<ApiConfig, "defaultLimit" | "maxLimit">): Arr
   },
 ];
 
+function parseBoolParam(params: URLSearchParams, name: string): boolean {
+  const all = params.getAll(name);
+  if (all.length === 0) return false;
+  if (all.length > 1) throw badRequest(`${name} must be provided at most once`);
+  if (all[0] === "true" || all[0] === "1") return true;
+  if (all[0] === "false" || all[0] === "0") return false;
+  throw badRequest(`${name} must be true or false`);
+}
+
 function pagedEvents(ctx: RouteContext, where: string, addressArgs: 1 | 2): Page<Record<string, unknown>> {
   const { config, query } = ctx;
-  rejectUnknownParams(query, ["limit", "offset", "event_name"]);
+  rejectUnknownParams(query, ["limit", "cursor", "offset", "include_total", "count", "event_name"]);
   const limit = parseIntParam(query, "limit", { min: 1, max: config.maxLimit, fallback: config.defaultLimit });
-  const offset = parseIntParam(query, "offset", { min: 0, max: 100_000_000, fallback: 0 });
+  const rawCursor = query.get("cursor");
+  const hasOffset = query.has("offset");
+  if (rawCursor !== null && hasOffset) {
+    throw badRequest("cursor and offset are mutually exclusive");
+  }
+  let cursor: { ledger: number; id: number } | undefined;
+  if (rawCursor !== null) {
+    const decoded = decodeCursor(rawCursor);
+    if (!decoded) throw badRequest("cursor is invalid or malformed");
+    cursor = decoded;
+  }
+  const offset = hasOffset
+    ? parseIntParam(query, "offset", { min: 0, max: 100_000_000, fallback: 0 })
+    : 0;
+  if (hasOffset) {
+    ctx.deprecationNotes.push("The `offset` parameter is deprecated; use `cursor` pagination instead.");
+  }
+  const includeTotal = parseBoolParam(query, "include_total") || parseBoolParam(query, "count");
   const eventName = query.get("event_name") ?? undefined;
   if (eventName !== undefined && !EVENT_NAME_RE.test(eventName)) {
     throw badRequest("event_name must be lowercase letters, digits or underscores");
   }
   const address = parseAddress(ctx.params.address);
   const args = addressArgs === 2 ? [address, address] : [address];
-  return queryEvents(ctx.db, where, args, eventName, limit, offset);
+  return queryEvents(ctx.db, where, args, { eventName, limit, cursor, offset, includeTotal });
 }
 
 function freshness(db: DatabaseSync): Record<string, unknown> {
@@ -389,7 +481,9 @@ export function buildOpenApiSpec(
       title: "FlowPay Indexer API",
       version: "1.0.0",
       description:
-        "Read-only HTTP API over the FlowPay event indexer database. All amounts are stroop strings.",
+        "Read-only HTTP API over the FlowPay event indexer database. All amounts are stroop strings. " +
+        "List endpoints use keyset (cursor) pagination: pass pagination.next_cursor as `cursor` to fetch the next page. " +
+        "`offset` is deprecated and mutually exclusive with `cursor`; `total` is only computed when include_total=true.",
     },
     paths: Object.fromEntries(Object.entries(paths).sort(([a], [b]) => a.localeCompare(b))),
     components: {
@@ -420,7 +514,23 @@ export function buildOpenApiSpec(
             data: { type: "array", items: { $ref: "#/components/schemas/Event" } },
             pagination: {
               type: "object",
-              properties: { limit: int, offset: int, total: int, has_more: { type: "boolean" } },
+              description:
+                "Keyset pagination metadata. Pass next_cursor as the `cursor` query parameter to fetch the next page.",
+              properties: {
+                limit: { type: "integer", description: "Page size used for this response." },
+                offset: { type: "integer", description: "Offset used for this response (0 when cursor pagination is used)." },
+                total: {
+                  type: "integer",
+                  nullable: true,
+                  description: "Total matching rows, or null unless include_total=true was requested.",
+                },
+                has_more: { type: "boolean", description: "True when another page is available." },
+                next_cursor: {
+                  type: "string",
+                  nullable: true,
+                  description: "Opaque cursor for the next page, or null on the last page.",
+                },
+              },
             },
           },
         },
@@ -555,13 +665,20 @@ export function createApiServer(config: ApiConfig): IndexerApi {
       }
       if (!matched) throw new ApiError(404, "not_found", "No such endpoint");
 
+      const deprecationNotes: string[] = [];
       const result = matched.route.handler({
         db: getDb(),
         config,
         params: matched.params,
         query: url.searchParams,
+        deprecationNotes,
       });
-      send(res, 200, result, headers);
+      const responseHeaders = { ...headers };
+      if (deprecationNotes.length > 0) {
+        responseHeaders["Deprecation"] = "true";
+        responseHeaders["Warning"] = deprecationNotes.map((n) => `299 - "${n}"`).join(", ");
+      }
+      send(res, 200, result, responseHeaders);
     } catch (err) {
       if (err instanceof ApiError) {
         return send(res, err.status, { error: { code: err.code, message: err.message } }, headers);
