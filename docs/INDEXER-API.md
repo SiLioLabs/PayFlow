@@ -8,6 +8,8 @@ merchant metrics without opening the database file or scanning the chain. Why th
   (OpenAPI 3.0.3; also served live at `GET /openapi.json`).
 - Metrics reuse `scripts/merchant-queries.ts`, so numbers match `merchant-analytics.ts` and
   `export-merchant-report.ts`.
+- To be notified of events as they happen instead of querying, use webhooks:
+  [Webhooks Reference](WEBHOOKS.md) and [Webhook Receiver Guide](WEBHOOK-RECEIVER-GUIDE.md).
 
 ## Running
 
