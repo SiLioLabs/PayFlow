@@ -85,6 +85,9 @@ pub(super) fn create(
     persistent.set(&slot, &sub);
     persistent.set(&counter, &next);
     bump(env, &user, id);
+    if !persistent.has(&DataKey::SubscriberIndexSlot(user.clone())) {
+        crate::subscription_count::append_subscriber_index(env, &user);
+    }
     AdditionalSubscriptionCreated {
         user,
         id,

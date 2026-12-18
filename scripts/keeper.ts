@@ -2,9 +2,9 @@
 /**
  * keeper.ts — PayFlow Keeper Bot
  *
- * Processes recurring payments by calling batch_charge() on a regular interval.
- * Uses buildOptimizedBatches() so only ready subscribers are charged, ordered by
- * grace urgency and overdue age.
+ * Processes recurring payments on a regular interval. It uses batch_charge()
+ * when keeper tips are disabled and charge_with_tip() for due legacy
+ * subscriptions when the protocol tip is enabled.
  * Supports dry-run mode via DRY_RUN=true env var for simulation without state changes.
  *
  * Usage:
@@ -78,6 +78,9 @@ import {
   incrementDlqSize,
   recordBatchCharge,
   recordChargeResults,
+  recordTypedChargeResults,
+  recordKeeperTip,
+  recordIndividualCharge,
   incrementCycles,
   setActiveSubscribers,
 } from "./metrics-server.js";
@@ -89,6 +92,7 @@ import {
   TransactionBuilder,
   BASE_FEE,
   nativeToScVal,
+  scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
 import { logger as rootLogger } from "./logger.js";
@@ -121,6 +125,11 @@ import {
   type CleanupResult,
 } from "./lib/shutdown.js";
 import { createCoordinator } from "./lib/keeper-coordinator.js";
+import { calculateKeeperTip } from "./lib/keeper-tip.js";
+import {
+  selectDueByIdSubscriptions,
+  type ByIdSubscriptionCandidate,
+} from "./lib/subscription-scheduling.js";
 
 // ── Configuration ────────────────────────────────────────────────────────────
 
@@ -479,6 +488,7 @@ interface LatestLiveRecord {
   totalChecked: number;
   totalCharged: number;
   totalVolume: string;
+  totalTipStroops: string;
   totalSkips: number;
 }
 
@@ -494,6 +504,8 @@ interface DryRunReport {
     totalChecked: number;
     totalCharged: number;
     totalVolumeStroops: string;
+    totalTipStroops: string;
+    keeperTipBps: number;
     skipCounts: Record<string, number>;
   };
   /** Lapsed-vs-charged metrics by urgency bucket. */
@@ -650,6 +662,152 @@ async function getSubscriberPage(offset: number, limit: number): Promise<string[
   return vec.map((item: xdr.ScVal) => Address.fromScVal(item).toString());
 }
 
+const SUBSCRIPTION_ID_PAGE_SIZE = 50;
+
+async function getSubscriptionIds(user: string): Promise<number[]> {
+  const contract = new Contract(CONTRACT_ID);
+  const account = await server.getAccount(KEEPER_PUBLIC_KEY);
+  const ids: number[] = [];
+  let from = 0;
+
+  while (true) {
+    const tx = new TransactionBuilder(account, {
+      fee: BASE_FEE,
+      networkPassphrase: NETWORK_PASSPHRASE,
+    })
+      .addOperation(
+        contract.call(
+          "get_subscription_ids",
+          addressVal(user),
+          nativeToScVal(from, { type: "u64" }),
+          nativeToScVal(SUBSCRIPTION_ID_PAGE_SIZE, { type: "u32" }),
+        ),
+      )
+      .setTimeout(30)
+      .build();
+
+    const result = await server.simulateTransaction(tx);
+    if ("error" in result) throw new Error(result.error);
+
+    const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
+    const page =
+      retval?.vec()?.map((value) => {
+        const id = Number(value.u64());
+        if (!Number.isSafeInteger(id)) {
+          throw new Error("Subscription ID exceeds the keeper's safe integer range");
+        }
+        return id;
+      }) ?? [];
+    if (page.length === 0) break;
+
+    ids.push(...page);
+    from = page[page.length - 1] + 1;
+    if (page.length < SUBSCRIPTION_ID_PAGE_SIZE) break;
+  }
+
+  return ids;
+}
+
+async function getNextChargeAtById(user: string, id: number): Promise<number | null> {
+  const contract = new Contract(CONTRACT_ID);
+  const account = await server.getAccount(KEEPER_PUBLIC_KEY);
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      contract.call(
+        "next_charge_at_by_id",
+        addressVal(user),
+        nativeToScVal(id, { type: "u64" }),
+      ),
+    )
+    .setTimeout(30)
+    .build();
+
+  const result = await server.simulateTransaction(tx);
+  if ("error" in result) throw new Error(result.error);
+  const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
+  if (!retval || retval.switch().name === "scvVoid") return null;
+  const dueAt = Number(retval.u64());
+  if (!Number.isSafeInteger(dueAt)) {
+    throw new Error(`Subscription ${user}#${id} due time exceeds the keeper's safe integer range`);
+  }
+  return dueAt;
+}
+
+async function getGracePeriod(): Promise<number> {
+  const contract = new Contract(CONTRACT_ID);
+  const account = await server.getAccount(KEEPER_PUBLIC_KEY);
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(contract.call("get_grace_period"))
+    .setTimeout(30)
+    .build();
+
+  const result = await server.simulateTransaction(tx);
+  if ("error" in result) throw new Error(result.error);
+  const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
+  if (!retval) throw new Error("get_grace_period returned no value");
+  return Number(retval.u64());
+}
+
+async function discoverDueByIdSubscriptions(nowSeconds: number): Promise<ByIdSubscriptionCandidate[]> {
+  const count = await getSubscriberCount();
+  const gracePeriod = await getGracePeriod();
+  const candidates: ByIdSubscriptionCandidate[] = [];
+  const seenUsers = new Set<string>();
+
+  for (let offset = 0; offset < count; offset += SUBSCRIPTION_ID_PAGE_SIZE) {
+    const users = await getSubscriberPage(offset, SUBSCRIPTION_ID_PAGE_SIZE);
+    for (const user of users) {
+      if (seenUsers.has(user)) continue;
+      seenUsers.add(user);
+      const ids = await getSubscriptionIds(user);
+      for (const id of ids) {
+        if (id === 0) continue;
+        const dueAt = await getNextChargeAtById(user, id);
+        if (dueAt !== null) candidates.push({ user, id, dueAt });
+      }
+    }
+  }
+
+  return selectDueByIdSubscriptions(candidates, nowSeconds, gracePeriod);
+}
+
+async function getSubscriptionAmountById(user: string, id: number): Promise<bigint | null> {
+  const contract = new Contract(CONTRACT_ID);
+  const account = await server.getAccount(KEEPER_PUBLIC_KEY);
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      contract.call(
+        "get_subscription_by_id",
+        addressVal(user),
+        nativeToScVal(id, { type: "u64" }),
+      ),
+    )
+    .setTimeout(30)
+    .build();
+
+  const result = await server.simulateTransaction(tx);
+  if ("error" in result) throw new Error(result.error);
+  const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
+  if (!retval || retval.switch().name === "scvVoid") {
+    return null;
+  }
+
+  const native = scValToNative(retval) as { amount?: unknown } | null;
+  if (!native || native.amount === undefined) {
+    return null;
+  }
+  return BigInt(String(native.amount));
+}
+
 /** Page size for `get_charges_due_between`. Matches the contract's cap (50). */
 const WINDOW_PAGE_LIMIT = 50;
 
@@ -761,6 +919,63 @@ async function getSubscriptionAmount(user: string): Promise<bigint | null> {
   } catch {
     return null;
   }
+}
+
+async function readKeeperContract(method: string, ...args: xdr.ScVal[]): Promise<xdr.ScVal | null> {
+  const contract = new Contract(CONTRACT_ID);
+  const account = await server.getAccount(KEEPER_PUBLIC_KEY);
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(contract.call(method, ...args))
+    .setTimeout(30)
+    .build();
+  const result = await server.simulateTransaction(tx);
+  if ("error" in result) throw new Error(result.error);
+  return (result as { result?: { retval?: xdr.ScVal } }).result?.retval ?? null;
+}
+
+async function getKeeperTipBps(): Promise<number> {
+  const retval = await readKeeperContract("get_keeper_tip_bps");
+  if (!retval) throw new Error("get_keeper_tip_bps returned no value");
+  return retval.u32();
+}
+
+async function estimateLegacyKeeperTip(
+  user: string,
+  keeperTipBps: number,
+): Promise<{ amount: bigint; tip: bigint }> {
+  const sub = await readKeeperContract("get_subscription", addressVal(user));
+  if (!sub || sub.switch().name === "scvVoid") {
+    throw new Error(`No legacy subscription found for ${user}`);
+  }
+
+  let amount: bigint | undefined;
+  let merchant: string | undefined;
+  for (const entry of sub.map() ?? []) {
+    const key = entry.key().sym().toString();
+    if (key === "amount") amount = BigInt(entry.val().i128().toString());
+    if (key === "merchant") merchant = Address.fromScVal(entry.val()).toString();
+  }
+  if (amount === undefined || merchant === undefined) {
+    throw new Error(`Incomplete legacy subscription details for ${user}`);
+  }
+
+  const merchantAddress = addressVal(merchant);
+  const feeBpsValue = await readKeeperContract("get_effective_fee_bps", merchantAddress);
+  if (!feeBpsValue) throw new Error("get_effective_fee_bps returned no value");
+
+  const [globalRecipient, merchantRecipient] = await Promise.all([
+    readKeeperContract("get_fee_collector"),
+    readKeeperContract("get_merchant_fee_recipient", merchantAddress),
+  ]);
+  const hasFeeRecipient = Boolean(
+    (globalRecipient && globalRecipient.switch().name !== "scvVoid") ||
+    (merchantRecipient && merchantRecipient.switch().name !== "scvVoid"),
+  );
+  const tip = calculateKeeperTip(amount, feeBpsValue.u32(), keeperTipBps, hasFeeRecipient);
+  return { amount, tip };
 }
 
 /**
@@ -934,6 +1149,116 @@ async function submitBatchCharge(users: string[]): Promise<{
   return { results: previewResults, amounts, txHash };
 }
 
+async function submitChargeWithTip(
+  user: string,
+  keeperTipBps: number,
+  dryRun: boolean,
+): Promise<{ amount: bigint; tip: bigint; txHash?: string }> {
+  const estimate = await estimateLegacyKeeperTip(user, keeperTipBps);
+  const contract = new Contract(CONTRACT_ID);
+  const account = await server.getAccount(KEEPER_PUBLIC_KEY);
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      contract.call(
+        "charge_with_tip",
+        addressVal(user),
+        addressVal(KEEPER_PUBLIC_KEY),
+      ),
+    )
+    .setTimeout(30)
+    .build();
+
+  const simResult = await server.simulateTransaction(tx);
+  if ("error" in simResult) throw new Error(simResult.error);
+  if (dryRun) return estimate;
+
+  const prepared = assembleTransaction(tx, simResult) as any;
+  prepared.sign(Keypair.fromSecret(KEEPER_SECRET));
+  const sendResult = await server.sendTransaction(prepared);
+  if (sendResult.status === "ERROR") {
+    throw new Error(`charge_with_tip transaction failed for ${user}`);
+  }
+
+  const txHash = sendResult.hash;
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    const txResult = await server.getTransaction(txHash);
+    if (txResult.status === "SUCCESS") return { ...estimate, txHash };
+    if (txResult.status === "FAILED") {
+      throw new Error(`Transaction ${txHash} failed on chain`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+  throw new Error(`Timed out waiting for transaction ${txHash}`);
+}
+
+async function chargeByIdSubscription(
+  user: string,
+  id: number,
+  dryRun: boolean,
+): Promise<{ amount: bigint; txHash?: string }> {
+  const contract = new Contract(CONTRACT_ID);
+  const account = await server.getAccount(KEEPER_PUBLIC_KEY);
+  let amount = 0n;
+  try {
+    const amountRead = await getSubscriptionAmountById(user, id);
+    if (amountRead === null) {
+      logger.warn("Could not read by-id subscription amount; recording zero volume", {
+        user,
+        subscription_id: id,
+      });
+    } else {
+      amount = amountRead;
+    }
+  } catch (err) {
+    logger.warn("Could not read by-id subscription amount; continuing charge", {
+      user,
+      subscription_id: id,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      contract.call(
+        "charge_subscription",
+        addressVal(user),
+        nativeToScVal(id, { type: "u64" }),
+      ),
+    )
+    .setTimeout(30)
+    .build();
+
+  const simResult = await server.simulateTransaction(tx);
+  if ("error" in simResult) throw new Error(simResult.error);
+  if (dryRun) return { amount };
+
+  const prepared = assembleTransaction(tx, simResult) as any;
+  prepared.sign(Keypair.fromSecret(KEEPER_SECRET));
+  const sendResult = await server.sendTransaction(prepared);
+  if (sendResult.status === "ERROR") {
+    throw new Error(`Transaction failed for ${user}#${id}`);
+  }
+
+  const txHash = sendResult.hash;
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    const txResult = await server.getTransaction(txHash);
+    if (txResult.status === "SUCCESS") return { amount, txHash };
+    if (txResult.status === "FAILED") {
+      throw new Error(`Transaction ${txHash} failed on chain`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+  throw new Error(`Timed out waiting for transaction ${txHash}`);
+}
+
 // ── Page Processing ──────────────────────────────────────────────────────────
 
 async function processPageDryRun(
@@ -970,6 +1295,7 @@ async function processPageDryRun(
       durationMs,
     });
     recordChargeResults({ Charged: result.wouldCharge, ...result.skipCounts });
+    recordTypedChargeResults("legacy", { Charged: result.wouldCharge, ...result.skipCounts });
   } catch (err) {
     const durationMs = Date.now() - startMs;
     recordBatchCharge({
@@ -979,6 +1305,7 @@ async function processPageDryRun(
       durationMs,
       rpcError: true,
     });
+    recordTypedChargeResults("legacy", { Failed: 1 });
     const errorStr = err instanceof Error ? err.message : String(err);
     result.errors.push(`Page ${pageOffset}: ${errorStr}`);
   }
@@ -1021,6 +1348,7 @@ async function processPageLive(
       durationMs,
     });
     recordChargeResults({ Charged: result.charged, ...result.skipCounts });
+    recordTypedChargeResults("legacy", { Charged: result.charged, ...result.skipCounts });
 
   } catch (err) {
     const durationMs = Date.now() - startMs;
@@ -1031,6 +1359,7 @@ async function processPageLive(
       durationMs,
       rpcError: true,
     });
+    recordTypedChargeResults("legacy", { Failed: 1 });
 
     const errorStr = err instanceof Error ? err.message : String(err);
     result.errors.push(`Page ${pageOffset}: ${errorStr}`);
@@ -1056,12 +1385,147 @@ async function processPageLive(
   return result;
 }
 
+async function processByIdSubscriptions(
+  report: CycleReport,
+  isDryRun: boolean,
+): Promise<void> {
+  let candidates: ByIdSubscriptionCandidate[];
+  try {
+    candidates = await discoverDueByIdSubscriptions(Math.floor(Date.now() / 1000));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    report.errors.push(`By-id subscription discovery failed: ${message}`);
+    logger.error("By-id subscription discovery failed", { error: message });
+    return;
+  }
+
+  for (const candidate of candidates) {
+    if (!canScheduleNextBatch(shutdown) || batchBudgetExhausted()) break;
+    batchesProcessed++;
+    report.totalChecked++;
+    const label = `${candidate.user}#${candidate.id}`;
+
+    try {
+      const { amount, txHash } = await chargeByIdSubscription(
+        candidate.user,
+        candidate.id,
+        isDryRun,
+      );
+      report.totalCharged++;
+      report.totalVolume += amount;
+      report.candidates.push({
+        user: label,
+        result: "Charged",
+        amountStroops: amount.toString(),
+      });
+      if (txHash) report.txHashes.push(txHash);
+      recordChargeResults({ Charged: 1 });
+      recordTypedChargeResults("by_id", { Charged: 1 });
+      logger.info(isDryRun ? "By-id subscription simulated" : "By-id subscription charged", {
+        user: candidate.user,
+        subscription_id: candidate.id,
+        due_at: candidate.dueAt,
+        tx_hash: txHash,
+        amount_stroops: amount.toString(),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      report.totalSkips.Failed = (report.totalSkips.Failed ?? 0) + 1;
+      report.candidates.push({
+        user: label,
+        result: "Failed",
+        amountStroops: "0",
+      });
+      report.errors.push(`By-id subscription ${label}: ${message}`);
+      recordChargeResults({ Failed: 1 });
+      recordTypedChargeResults("by_id", { Failed: 1 });
+      logger.error("By-id subscription charge failed", {
+        user: candidate.user,
+        subscription_id: candidate.id,
+        error: message,
+      });
+    }
+  }
+}
+
+async function runCycleWithTip(
+  report: CycleReport,
+  isDryRun: boolean,
+  keeperTipBps: number,
+): Promise<void> {
+  process.env.CONTRACT_ID = CONTRACT_ID;
+  process.env.RPC_URL = RPC_URL;
+  process.env.NETWORK_PASSPHRASE = NETWORK_PASSPHRASE;
+
+  const optimized = await buildOptimizedBatches();
+  report.totalChecked = optimized.ready_count + optimized.deferred_count;
+
+  for (const batch of optimized.batches) {
+    if (!canScheduleNextBatch(shutdown) || batchBudgetExhausted()) break;
+    batchesProcessed++;
+    for (const user of batch.users) {
+      if (!canScheduleNextBatch(shutdown)) break;
+      const startMs = Date.now();
+      try {
+        const { amount, tip, txHash } = await submitChargeWithTip(
+          user,
+          keeperTipBps,
+          isDryRun,
+        );
+        report.totalCharged++;
+        report.totalVolume += amount;
+        report.totalTipStroops += tip;
+        report.candidates.push({
+          user,
+          result: "Charged",
+          amountStroops: amount.toString(),
+          tipAmountStroops: tip.toString(),
+        });
+        if (txHash) report.txHashes.push(txHash);
+        recordChargeResults({ Charged: 1 });
+        recordTypedChargeResults("legacy", { Charged: 1 });
+        recordKeeperTip(tip, isDryRun ? "dry_run" : "live");
+        recordIndividualCharge({
+          status: "success",
+          durationMs: Date.now() - startMs,
+        });
+        logger.info(isDryRun ? "Subscription tip simulated" : "Subscription charged with tip", {
+          user,
+          keeper_tip_bps: keeperTipBps,
+          estimated_tip_stroops: tip.toString(),
+          tx_hash: txHash,
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        report.totalSkips.Failed = (report.totalSkips.Failed ?? 0) + 1;
+        report.candidates.push({
+          user,
+          result: "Failed",
+          amountStroops: "0",
+          tipAmountStroops: "0",
+        });
+        report.errors.push(`charge_with_tip for ${user}: ${message}`);
+        recordChargeResults({ Failed: 1 });
+        recordTypedChargeResults("legacy", { Failed: 1 });
+        recordIndividualCharge({
+          status: "failed",
+          durationMs: Date.now() - startMs,
+          rpcError: true,
+        });
+        logger.error("charge_with_tip failed", { user, error: message });
+      }
+    }
+  }
+}
+
 // ── Cycle ────────────────────────────────────────────────────────────────────
 
 interface CycleReport {
   totalChecked: number;
   totalCharged: number;
   totalVolume: bigint;
+  totalTipStroops: bigint;
+  keeperTipBps: number;
   totalSkips: Record<string, number>;
   candidates: CandidateRecord[];
   errors: string[];
@@ -1081,6 +1545,8 @@ async function runCycle(): Promise<CycleReport> {
     totalChecked: 0,
     totalCharged: 0,
     totalVolume: 0n,
+    totalTipStroops: 0n,
+    keeperTipBps: 0,
     totalSkips: {},
     candidates: [],
     errors: [],
@@ -1099,13 +1565,33 @@ async function runCycle(): Promise<CycleReport> {
     return report;
   }
 
-  if (USE_LEGACY_PAGING) {
+  let keeperTipBps: number;
+  try {
+    keeperTipBps = await getKeeperTipBps();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    report.errors.push(`Failed to read keeper tip configuration: ${message}`);
+    logger.error("Failed to read keeper tip configuration; skipping cycle", {
+      error: message,
+    });
+    return report;
+  }
+  report.keeperTipBps = keeperTipBps;
+
+  if (keeperTipBps > 0) {
+    logger.info("Keeper tip enabled; using individual charge_with_tip calls", {
+      keeper_tip_bps: keeperTipBps,
+    });
+    await runCycleWithTip(report, isDryRun, keeperTipBps);
+  } else if (USE_LEGACY_PAGING) {
     log(isDryRun, "Using LEGACY sequential paging (KEEPER_USE_LEGACY_PAGING=true)");
     await runCycleLegacy(report, isDryRun);
   } else {
     log(isDryRun, "Using OPTIMIZED grace-urgency ordering (default)");
     await runCycleOptimized(report, isDryRun);
   }
+
+  await processByIdSubscriptions(report, isDryRun);
 
   const skipDetails = Object.entries(report.totalSkips)
     .map(([k, v]) => `${k}: ${v}`)
@@ -1398,6 +1884,7 @@ function writeLatestLive(report: CycleReport): void {
     totalChecked: report.totalChecked,
     totalCharged: report.totalCharged,
     totalVolume: report.totalVolume.toString(),
+    totalTipStroops: report.totalTipStroops.toString(),
     totalSkips,
   };
   const dest = path.join(REPORT_DIR, "keeper-latest-live.json");
@@ -1455,6 +1942,8 @@ function writeDryRunReport(report: CycleReport, useLegacyPaging: boolean): void 
       totalChecked: report.totalChecked,
       totalCharged: report.totalCharged,
       totalVolumeStroops: report.totalVolume.toString(),
+      totalTipStroops: report.totalTipStroops.toString(),
+      keeperTipBps: report.keeperTipBps,
       skipCounts,
     },
     graceMetrics: { ...report.graceMetrics },
