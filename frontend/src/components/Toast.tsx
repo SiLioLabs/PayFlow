@@ -27,6 +27,7 @@
  * this app (see `ContractPauseBanner` and the announcer in `App.tsx`).
  */
 import type { Toast } from "../hooks/useToast";
+import { useI18n } from "../i18n";
 import { explorerTxUrl } from "../stellar";
 import { formatAddress } from "../utils/format";
 import { shouldShowToastWhilePaused } from "../utils/notificationPriority";
@@ -49,6 +50,7 @@ export default function ToastContainer({
   onResume,
   isPaused = false,
 }: Props) {
+  const { t: translate } = useI18n();
   const visibleToasts = toasts.filter((t) => shouldShowToastWhilePaused(t.variant, isPaused));
   if (!visibleToasts.length) return null;
   return (
@@ -89,8 +91,8 @@ export default function ToastContainer({
           <button
             type="button"
             className="btn-secondary toast__dismiss"
-            aria-label="Dismiss notification"
-            title="Dismiss"
+            aria-label={translate("common.toast.dismissNotification")}
+            title={translate("common.toast.dismiss")}
             onClick={() => onRemove(t.id)}
           >
             ×
