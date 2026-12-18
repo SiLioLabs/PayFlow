@@ -252,6 +252,29 @@ describe("KeeperCoordinator", () => {
 
       await coordinator2.releaseLock();
     });
+
+    it("concurrent acquisition never yields two simultaneous holders", async () => {
+      // Race N coordinators; at most one should hold the lock at any instant.
+      const N = 8;
+      const coordinators = Array.from({ length: N }, (_, i) =>
+        new FileCoordinator({
+          totalKeepers: 1,
+          keeperId: 0,
+          lockDir: testLockDir,
+          useExclusiveLocking: true,
+          lockTtlMs: 5000,
+        })
+      );
+
+      const results = await Promise.all(coordinators.map((c) => c.acquireLock()));
+      const holders = results.filter(Boolean);
+
+      // Exactly one coordinator must win.
+      expect(holders.length).toBe(1);
+
+      // Release the winner.
+      await Promise.all(coordinators.map((c) => c.releaseLock()));
+    });
   });
 
   describe("Heartbeat tracking", () => {
