@@ -155,10 +155,12 @@ export default function MerchantDashboard({
         className={`merchant-stats-grid grid gap-4 mb-6${isMobile ? " grid-cols-1" : " grid-cols-2"}`}
       >
         <div className="card">
-          <span className="text-sm text-muted block mb-1">Total Revenue Earned</span>
+          <span className="text-sm text-muted block mb-1">Tracked Revenue (Analytics)</span>
           <span className="text-2xl font-bold" data-testid="merchant-total-revenue">{displayCurrentAmount(revenue)}</span>
-          <p className="text-xs text-muted mt-2">
-            Non-custodial: Revenue is transferred directly to your wallet upon each charge.
+          <p className="text-xs text-muted mt-2" data-testid="merchant-revenue-settlement-note">
+            Revenue is transferred directly to your wallet when each charge settles. This figure is
+            an analytics total, not a withdrawable balance; the legacy contract withdrawal method
+            attempts to transfer funds held by the contract and is not safe to use.
           </p>
         </div>
         <div className="card">
