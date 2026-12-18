@@ -244,6 +244,53 @@ logged and retried next cycle, not treated as a failure.
 4. On a page-level failure, write a DLQ row and continue with the next page.
 5. Write the cycle report and update the metrics.
 
+```mermaid
+sequenceDiagram
+    autonumber
+    participant K as keeper.ts
+    participant O as batch-optimizer.ts
+    participant R as Soroban RPC
+    participant C as FlowPay contract
+    participant T as SAC token
+    participant D as DLQ / report
+
+    K->>O: buildOptimizedBatches()
+    O->>R: simulate get_max_batch_size, get_grace_period,<br/>subscriber pages and subscriptions
+    O-->>K: batches of due users, grace-urgent first
+    loop each batch
+        K->>R: simulateTransaction(batch_charge(users))
+        R-->>K: preview ChargeResult list
+        alt dry run
+            K->>D: tally preview only
+        else live
+            K->>R: sendTransaction (signed with KEEPER_SECRET)
+            R->>C: batch_charge(users)
+            C->>C: reject if contract paused (18)<br/>or users > max batch size (20)
+            loop each user
+                C->>C: auto-resume if pause expired,<br/>precheck interval, grace, active
+                alt due and allowance covers amount
+                    C->>T: transfer_from(user → fee collector, merchant)
+                    C->>C: record revenue, last_charged, history
+                    C->>C: emit charged
+                else not due / paused / inactive / grace elapsed / low allowance
+                    C->>C: result = Skipped, Paused, ... or AllowanceInsufficient
+                end
+            end
+            C->>C: emit batch_charge_skips (counts)
+            C-->>R: ChargeResult list, one per user
+            K->>R: getTransaction(hash) until SUCCESS or FAILED (60 s)
+            alt transaction failed
+                K->>D: append row to dlq/failed-batches.jsonl
+            else success
+                K->>D: tally ChargeResult values
+            end
+        end
+    end
+    K->>D: write cycle report, update metrics
+```
+
+A subscriber that cannot be charged never fails the batch: it gets a per-user `ChargeResult`, and only a page-level failure (simulation error, rejected or failed transaction) goes to the DLQ.
+
 By default batches come from `buildOptimizedBatches()` in
 `batch-optimizer.ts`, which orders by grace urgency and skips subscribers that
 are not yet due. Set `KEEPER_USE_LEGACY_PAGING=true` to fall back to
