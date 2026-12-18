@@ -226,7 +226,16 @@ FlowPay is open source and welcomes contributions. Good first issues include:
 - Subscription pause/resume
 - Additional contract tests
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) to get started.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) to get started. All contributors are
+expected to follow our [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+---
+
+## Support
+
+Need help? See [SUPPORT.md](SUPPORT.md) for guidance on where to ask
+questions, report bugs, request features, and disclose security
+vulnerabilities.
 
 ---
 
@@ -234,7 +243,15 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) to get started.
 
 FlowPay is deployed on Testnet and has not been audited. Do not use with mainnet funds until a formal audit is completed.
 
-See [docs/SECURITY.md](docs/SECURITY.md) for the full security model and vulnerability disclosure policy.
+See [docs/SECURITY.md](docs/SECURITY.md) for the full security model and vulnerability disclosure policy. To report a vulnerability privately, follow the instructions in [SUPPORT.md](SUPPORT.md#security-disclosure).
+
+---
+
+## Code of Conduct
+
+This project follows the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.md).
+By participating you agree to abide by its terms. Report violations to
+conduct@payflow.dev.
 
 ---
 

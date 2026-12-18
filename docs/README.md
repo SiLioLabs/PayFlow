@@ -42,3 +42,11 @@ For a project overview and quick-start see the root [README.md](../README.md).
 
 - [CHANGELOG.md](../CHANGELOG.md) — version history with all added, changed, and breaking items.
 - [UPGRADING.md](UPGRADING.md) — integrator upgrade guide with breaking changes and migration steps per version.
+
+---
+
+## Community
+
+- [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) — expected behavior and enforcement process.
+- [SUPPORT.md](../SUPPORT.md) — where to ask questions, report bugs, and disclose security issues.
+- [CONTRIBUTING.md](../CONTRIBUTING.md) — development setup and pull request process.

@@ -21,7 +21,14 @@ Thank you for considering a contribution to FlowPay. This document covers everyt
 
 ## Code of Conduct
 
-Be respectful. We welcome contributors of all experience levels. Harassment, gatekeeping, or dismissive behaviour will not be tolerated.
+All contributors are expected to follow our
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). It is based on the
+[Contributor Covenant](https://www.contributor-covenant.org/) v2.1.
+
+Unacceptable behavior includes harassment, derogatory comments, personal
+attacks, publishing others' private information, and any other conduct
+inappropriate in a professional setting. Report violations to
+**conduct@payflow.dev**.
 
 ---
 
@@ -156,6 +163,11 @@ Before opening a PR, confirm:
 
 ---
 
-## Questions
+## Questions and Support
 
-Open a GitHub Discussion or leave a comment on the relevant issue. We're happy to help you get unstuck.
+If you are unsure whether something is a bug, or if you just have a question,
+please use [GitHub Discussions](https://github.com/SiLioLabs/PayFlow/discussions)
+rather than opening an issue.
+
+See [SUPPORT.md](SUPPORT.md) for the full breakdown of when to use
+Discussions vs Issues vs the security advisory channel.
