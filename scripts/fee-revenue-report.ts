@@ -6,15 +6,15 @@
  *
  * Usage:
  *   node --experimental-sqlite scripts/fee-revenue-report.ts \
- *     --db <path-to-indexer.db> [--out report.json]
+ *     --db <path-to-indexer.db> [--out report.json] [--format json|csv|table] [--from YYYY-MM-DD] [--to YYYY-MM-DD]
  *
  * Expected table: events(event_name TEXT, raw_data TEXT, timestamp INTEGER)
  * Charged event data JSON: { fee: "123", ... }
  */
 
-import { DatabaseSync } from "node:sqlite";
-import { writeFileSync } from "node:fs";
 import { logger } from "./logger";
+import { openDb, parseCommonFlags, runCli, timestampRangeClause } from "./lib/cli.js";
+import { emitReport, renderReport, type Row } from "./lib/report.js";
 import { fileURLToPath } from "node:url";
 
 interface EventRow {
@@ -62,29 +62,25 @@ export function parseChargedEvent(rawData: string): ChargedEventData | null {
   }
 }
 
-function getArg(flag: string): string | undefined {
-  const idx = process.argv.indexOf(flag);
-  return idx !== -1 ? process.argv[idx + 1] : undefined;
-}
-
 function toDateStr(ts: number): string {
   return new Date(ts * 1000).toISOString().slice(0, 10);
 }
 
 function main() {
-  const dbPath = getArg("--db");
-  if (!dbPath) {
-    logger.error("--db <path> required");
-    process.exit(1);
-  }
+  const flags = parseCommonFlags(process.argv.slice(2), {
+    formats: ["json", "csv", "table"],
+    defaultFormat: "json",
+    dbRequired: true,
+  });
+  const dbPath = flags.db!;
+  const db = openDb(dbPath);
 
-  const db = new DatabaseSync(dbPath, { open: true });
-
+  const range = timestampRangeClause(flags);
   const rows = db
     .prepare(
-      "SELECT raw_data, timestamp FROM events WHERE event_name = 'charged' ORDER BY timestamp ASC",
+      `SELECT raw_data, timestamp FROM events WHERE event_name = 'charged'${range.sql} ORDER BY timestamp ASC`,
     )
-    .all() as unknown as EventRow[];
+    .all(...range.params) as unknown as EventRow[];
 
   db.close();
 
@@ -122,13 +118,18 @@ function main() {
     days,
   };
 
-  const out = getArg("--out");
-  const json = JSON.stringify(report, null, 2);
-  if (out) {
-    writeFileSync(out, json);
-    console.log(`Wrote report to ${out}`);
-  } else process.stdout.write(json + "\n");
+  emitReport(
+    renderReport(
+      {
+        json: report,
+        columns: [{ key: "date" }, { key: "fee_revenue" }, { key: "charge_count" }],
+        rows: days as unknown as Row[],
+      },
+      flags.format,
+    ),
+    flags.out,
+  );
 }
 
 const isMain = process.argv[1] === fileURLToPath(import.meta.url);
-if (isMain) main();
+if (isMain) void runCli(main, (m) => logger.error(m));

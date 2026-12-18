@@ -75,3 +75,7 @@ The pre-commit hook automatically runs secret scanning to prevent accidental com
 ## Historical Note
 
 **Previous committed secrets are considered burned.** If you cloned this repository before the security fix, the secret keys that were previously tracked in git history should not be used for any purpose. The setup script generates fresh keys automatically.
+
+## Runtime files
+
+`merchants.jsonl` (written by `onboard-merchant.ts`; override with `MERCHANT_LOG_PATH`) and `test-dlq.jsonl` are generated at runtime and are gitignored. Tests write them to a temporary directory instead; this directory should only contain fixtures and the example files above.

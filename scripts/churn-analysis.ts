@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { fetchEventsFromRpc } from "./rpc-client.js";
+import { getFlag } from "./lib/cli.js";
 
 // ── Interface Definitions ───────────────────────────────────────────────────
 
@@ -75,25 +76,14 @@ class CommandLineArgs {
   outPath?: string;
   resubscriptionLogic: "new" | "retention" = "new";
 
-  constructor() {
-    const args = process.argv.slice(2);
-    for (let i = 0; i < args.length; i++) {
-      if (args[i] === "--format" && args[i + 1]) {
-        const f = args[++i].toLowerCase();
-        if (f === "json" || f === "csv") {
-          this.format = f;
-        }
-      } else if (args[i] === "--db" && args[i + 1]) {
-        this.dbPath = args[++i];
-      } else if (args[i] === "--out" && args[i + 1]) {
-        this.outPath = args[++i];
-      } else if (args[i] === "--resubscription-logic" && args[i + 1]) {
-        const r = args[++i].toLowerCase();
-        if (r === "new" || r === "retention") {
-          this.resubscriptionLogic = r;
-        }
-      }
-    }
+  constructor(argv: readonly string[] = process.argv.slice(2)) {
+    // Lenient on purpose (unchanged behaviour): unknown --format / logic values keep the defaults.
+    const f = getFlag(argv, "--format")?.toLowerCase();
+    if (f === "json" || f === "csv") this.format = f;
+    this.dbPath = getFlag(argv, "--db");
+    this.outPath = getFlag(argv, "--out");
+    const r = getFlag(argv, "--resubscription-logic")?.toLowerCase();
+    if (r === "new" || r === "retention") this.resubscriptionLogic = r;
   }
 }
 

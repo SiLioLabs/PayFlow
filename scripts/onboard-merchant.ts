@@ -55,7 +55,13 @@ interface MerchantOutcome {
   message: string;
 }
 
-const LOG_PATH = projectPath("data", "merchants.jsonl");
+/**
+ * Onboarding log location. MERCHANT_LOG_PATH overrides the default so tests
+ * (and operators) never have to write into the tracked scripts/data/ directory.
+ */
+function merchantLogPath(): string {
+  return process.env.MERCHANT_LOG_PATH ?? projectPath("data", "merchants.jsonl");
+}
 
 export function parseArgs(argv: string[]): CliArgs {
   let address: string | undefined;
@@ -151,7 +157,7 @@ async function logMerchant(
   address: string,
   txHash: string | null,
 ): Promise<void> {
-  await appendJsonLine(LOG_PATH, {
+  await appendJsonLine(merchantLogPath(), {
     address,
     onboarded_at: new Date().toISOString(),
     tx_hash: txHash,

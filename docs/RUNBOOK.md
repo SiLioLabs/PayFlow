@@ -151,3 +151,16 @@ Operational procedures for responding to Prometheus alerts. For a full situation
 4. Check whether the `simulate` or `send` RPC operation is slow by comparing error counters.
 
 **Thresholds:** 30 s p95. Adjust if your poll interval allows for longer confirmation windows.
+
+## KeeperContractVersionMismatch
+
+Keepers pointed at the same contract report different `contract_version` values in `payflow_build_info`.
+
+1. `curl -s <keeper>:9090/metrics | grep payflow_build_info` on each keeper and compare `contract_id` and `contract_version`.
+2. A half-finished upgrade is the usual cause: confirm with `deployments/manifest.json` and re-run the pipeline or wait for the five-minute refresh.
+3. If one keeper uses a different `RPC_URL`/network, fix its environment.
+
+## KeeperUnexpectedContractVersion
+
+A keeper sees a contract version outside the range pinned in `scripts/alerts.yml`. Either the contract was upgraded (update the regex) or the keeper is configured with the wrong `CONTRACT_ID`/network. Compare `contract_id` and `schema_version` from `payflow_build_info` with the deployment manifest.
+

@@ -411,6 +411,32 @@ Track at minimum:
 If `last_ledger` in the DLQ stops advancing, or no new report appears in
 `REPORT_DIR`, the keeper is wedged rather than idle.
 
+### Build info (`payflow_build_info`)
+
+An info gauge (always `1`) that says which keeper build is talking to which
+contract build, so incidents can be triaged from a dashboard:
+
+```
+payflow_build_info{keeper_version="0.1.0",contract_id="C...",contract_version="1.2.3",schema_version="4"} 1
+```
+
+| Label              | Source                                                         |
+| ------------------ | -------------------------------------------------------------- |
+| `keeper_version`   | `version` in `scripts/package.json`                            |
+| `contract_id`      | `CONTRACT_ID`                                                  |
+| `contract_version` | the contract's `get_version()` (release in `contract/Cargo.toml`) |
+| `schema_version`   | the contract's `get_schema_version()` (storage layout)         |
+
+The contract labels are read by simulation at startup and refreshed every five
+minutes, so an upgrade shows up without restarting the keeper. If a read
+fails, the last good value is kept; before the first successful read the labels
+are `unknown`. Only one series is exported per keeper, so a refreshed value
+replaces the previous one.
+
+`scripts/alerts.yml` includes `KeeperContractVersionMismatch` (keepers for one
+contract disagree on the version) and `KeeperUnexpectedContractVersion` (edit
+the pinned version regex on each release).
+
 ## Running as a service
 
 The keeper is a plain long-running process; any supervisor works. It does not

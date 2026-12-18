@@ -47,6 +47,10 @@
  *   --source <keypair>    Source Stellar address for simulated queries
  *   --summary-out <path>  Where to write the JSON summary (default: deploy-summary.json)
  *   --dry-run             Validate config and print what would happen without calling RPC
+  --deploy              After the gates pass, upload and deploy the WASM (needs --source,
+                        --init-token and --init-admin; uses __constructor when the WASM has one)
+  --init-token <id>     Token address passed to the constructor / initialize
+  --init-admin <addr>   Admin address passed to the constructor / initialize
  *
  * Environment variables:
  *   RPC_URL / VITE_RPC_URL
@@ -68,6 +72,7 @@ import {
 } from "@stellar/stellar-sdk";
 import { fileURLToPath } from "url";
 import { MultiEndpointServer } from "./rpc-client.js";
+import { checkWasmSize, deployContract, type CliRunner } from "./lib/wasm-deploy.js";
 
 export type GateStatus = "pass" | "fail" | "skip" | "warn";
 
@@ -91,6 +96,12 @@ export interface PipelineSummary {
   contractVersion: string | null;
   /** Version this build embeds (contract/Cargo.toml). */
   buildVersion: string | null;
+  /** WASM size in bytes and headroom against the 128 KiB upload limit, when checked. */
+  wasmSizeBytes?: number | null;
+  wasmHeadroomBytes?: number | null;
+  /** Set when --deploy ran. */
+  deployedContractId?: string;
+  initMethod?: "constructor" | "initialize";
   rpcHealthy: boolean;
   gates: GateResult[];
   passed: boolean;
@@ -106,6 +117,10 @@ interface ParsedArgs {
   sourceAccount?: string;
   summaryOut: string;
   dryRun: boolean;
+  /** Upload and deploy the WASM after the gates pass. */
+  deploy?: boolean;
+  initToken?: string;
+  initAdmin?: string;
 }
 
 export function parseArgs(argv: string[]): ParsedArgs {
@@ -136,6 +151,15 @@ export function parseArgs(argv: string[]): ParsedArgs {
         break;
       case "--dry-run":
         args.dryRun = true;
+        break;
+      case "--deploy":
+        args.deploy = true;
+        break;
+      case "--init-token":
+        args.initToken = argv[++i];
+        break;
+      case "--init-admin":
+        args.initAdmin = argv[++i];
         break;
     }
   }
@@ -387,6 +411,33 @@ export async function runWasmHashGate(
 }
 
 /**
+ * WASM size gate: fails before any upload when the file exceeds the Soroban
+ * upload limit, and reports the remaining headroom.
+ */
+export function runWasmSizeGate(
+  wasmPath: string | undefined
+): GateResult & { sizeBytes: number | null; headroomBytes: number | null } {
+  if (!wasmPath) {
+    return {
+      gate: "wasm-size",
+      status: "skip",
+      message: "No --wasm path provided; skipping size check",
+      sizeBytes: null,
+      headroomBytes: null,
+    };
+  }
+  const r = checkWasmSize(wasmPath);
+  return {
+    gate: "wasm-size",
+    status: r.status,
+    message: r.message,
+    detail: { sizeBytes: r.sizeBytes, limitBytes: r.limitBytes, headroomBytes: r.headroomBytes },
+    sizeBytes: r.sizeBytes,
+    headroomBytes: r.headroomBytes,
+  };
+}
+
+/**
  * Gate 3: Schema Version
  * Reads the on-chain schema version. Warns if migration is pending.
  */
@@ -496,7 +547,8 @@ export function writeSummary(
 // ── Pipeline orchestrator ─────────────────────────────────────────────────────
 
 export async function runPipeline(
-  args: ParsedArgs
+  args: ParsedArgs,
+  cli?: CliRunner
 ): Promise<PipelineSummary> {
   const { rpcUrl, contractId, networkPassphrase, sourceAccount } =
     resolveConfig(args);
@@ -530,6 +582,7 @@ export async function runPipeline(
     console.log("  [DRY-RUN] Skipping all network calls.\n");
     summary.gates = [
       { gate: "rpc-health", status: "skip", message: "Dry-run — skipped" },
+      { gate: "wasm-size", status: "skip", message: "Dry-run — skipped" },
       { gate: "wasm-hash", status: "skip", message: "Dry-run — skipped" },
       { gate: "schema-version", status: "skip", message: "Dry-run — skipped" },
       { gate: "contract-version", status: "skip", message: "Dry-run — skipped" },
@@ -554,6 +607,20 @@ export async function runPipeline(
     console.error(
       "\n  ✗ PIPELINE FAILED: RPC node is unhealthy. Aborting.\n"
     );
+    return summary;
+  }
+
+  // ── Gate 1b: WASM size (before anything is uploaded) ──────────────────────
+  const sizeGate = runWasmSizeGate(args.wasmPath);
+  summary.gates.push(sizeGate);
+  summary.wasmSizeBytes = sizeGate.sizeBytes;
+  summary.wasmHeadroomBytes = sizeGate.headroomBytes;
+  printGate(sizeGate);
+
+  if (sizeGate.status === "fail") {
+    summary.passed = false;
+    writeSummary(summary, args.summaryOut);
+    console.error("\n  ✗ PIPELINE FAILED: WASM size check failed. Aborting before upload.\n");
     return summary;
   }
 
@@ -599,6 +666,43 @@ export async function runPipeline(
   summary.passed = summary.gates.every(
     (g) => g.status === "pass" || g.status === "warn" || g.status === "skip"
   );
+
+  if (summary.passed && args.deploy) {
+    if (!args.wasmPath || !sourceAccount || !args.initToken || !args.initAdmin) {
+      summary.passed = false;
+      summary.gates.push({
+        gate: "deploy",
+        status: "fail",
+        message: "--deploy needs --wasm, --source, --init-token and --init-admin",
+      });
+    } else {
+      try {
+        const deployed = await deployContract(
+          {
+            wasmPath: args.wasmPath,
+            source: sourceAccount,
+            rpcUrl,
+            networkPassphrase,
+            initArgs: { token: args.initToken, admin: args.initAdmin },
+          },
+          cli
+        );
+        summary.deployedContractId = deployed.contractId;
+        summary.initMethod = deployed.initMethod;
+        summary.gates.push({
+          gate: "deploy",
+          status: "pass",
+          message: `Deployed ${deployed.contractId} (initialized via ${deployed.initMethod})`,
+        });
+      } catch (err) {
+        summary.passed = false;
+        const failedId = (err as { contractId?: string }).contractId;
+        if (failedId) summary.deployedContractId = failedId;
+        summary.gates.push({ gate: "deploy", status: "fail", message: (err as Error).message });
+      }
+    }
+    printGate(summary.gates[summary.gates.length - 1]);
+  }
 
   writeSummary(summary, args.summaryOut);
 

@@ -141,3 +141,36 @@ groups:
             The 95th-percentile batch processing time is {{ $value | humanizeDuration }}.
             Transactions may be queued on the network or the RPC node is slow.
           runbook: "https://github.com/SiLioLabs/PayFlow/blob/main/docs/RUNBOOK.md#keeperbatchslow"
+
+      # ── Build / version info (#1667) ─────────────────────────────────────────
+      # payflow_build_info{keeper_version, contract_id, contract_version,
+      # schema_version} is a constant-1 info gauge, one series per keeper.
+      - alert: KeeperContractVersionMismatch
+        expr: count by (contract_id) (count by (contract_id, contract_version) (payflow_build_info{contract_version!="unknown"})) > 1
+        for: 10m
+        labels:
+          severity: warning
+          team: payflow-ops
+        annotations:
+          summary: "PayFlow keepers disagree on the contract version"
+          description: >
+            Keepers pointed at contract {{ $labels.contract_id }} report more
+            than one contract_version. This usually means a contract upgrade
+            is half rolled out or a keeper is reading a different network.
+          runbook: "https://github.com/SiLioLabs/PayFlow/blob/main/docs/RUNBOOK.md#keepercontractversionmismatch"
+
+      # Pin the version you expect (edit the regex on each release) to catch a
+      # keeper that is talking to an unexpected contract build:
+      - alert: KeeperUnexpectedContractVersion
+        expr: payflow_build_info{contract_version!~"1\\.[0-9]+\\.[0-9]+|unknown"}
+        for: 10m
+        labels:
+          severity: warning
+          team: payflow-ops
+        annotations:
+          summary: "PayFlow keeper sees an unexpected contract version"
+          description: >
+            Keeper {{ $labels.keeper_version }} reports contract
+            {{ $labels.contract_id }} at version {{ $labels.contract_version }}
+            (schema {{ $labels.schema_version }}), which is outside the pinned range.
+          runbook: "https://github.com/SiLioLabs/PayFlow/blob/main/docs/RUNBOOK.md#keeperunexpectedcontractversion"

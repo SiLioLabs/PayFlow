@@ -14,7 +14,9 @@
  */
 
 import { createHmac } from "node:crypto";
-import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createServer, type Server as HttpServer } from "node:http";
 import { it } from "vitest";
 import { fetchWithTimeout } from "../utils/fetchWithTimeout.js";
@@ -246,7 +248,7 @@ async function runTestServer(): Promise<{ server: HttpServer; port: number }> {
   });
 }
 
-async function runTests() {
+async function runTests(dlqDir: string) {
   const { server, port } = await runTestServer();
   const baseUrl = `http://localhost:${port}`;
   const secret = "test-secret-key";
@@ -254,7 +256,7 @@ async function runTests() {
   const config: WebhookConfig = {
     url: "",
     secret,
-    dlqFile: "data/test-dlq.jsonl",
+    dlqFile: join(dlqDir, "test-dlq.jsonl"),
     maxRetries: 3
   };
 
@@ -297,5 +299,10 @@ async function runTests() {
 }
 
 it("delivers, retries, and records DLQ entries for webhooks", async () => {
-  await runTests();
+  const dlqDir = mkdtempSync(join(tmpdir(), "payflow-webhook-dlq-"));
+  try {
+    await runTests(dlqDir);
+  } finally {
+    rmSync(dlqDir, { recursive: true, force: true });
+  }
 });

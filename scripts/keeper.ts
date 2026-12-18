@@ -81,6 +81,7 @@ import {
   incrementCycles,
   setActiveSubscribers,
 } from "./metrics-server.js";
+import { createContractVersionFetcher, startBuildInfoRefresh } from "./lib/build-info.js";
 import {
   Address,
   Contract,
@@ -1509,6 +1510,16 @@ async function main(): Promise<void> {
   });
 
   startMetricsServer();
+  // payflow_build_info: keeper + contract version labels, refreshed periodically (#1667).
+  startBuildInfoRefresh({
+    contractId: CONTRACT_ID,
+    fetchVersions: createContractVersionFetcher({
+      rpc: server,
+      contractId: CONTRACT_ID,
+      networkPassphrase: NETWORK_PASSPHRASE,
+      sourceAccount: KEEPER_PUBLIC_KEY,
+    }),
+  });
   BATCH_SIZE = await resolveBatchSize();
   log(DRY_RUN, `Effective legacy page size (BATCH_SIZE): ${BATCH_SIZE}`);
 

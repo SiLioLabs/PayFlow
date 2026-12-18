@@ -10,7 +10,7 @@
  *
  * Usage:
  *   node --experimental-sqlite scripts/subscriber-churn-report.ts \
- *     --db <path-to-indexer.db> [--out report.json]
+ *     --db <path-to-indexer.db> [--out report.json] [--format json|csv|table] [--from YYYY-MM-DD] [--to YYYY-MM-DD]
  *
  * Expected tables:
  *   events(event_name TEXT, address TEXT, raw_data TEXT, timestamp INTEGER)
@@ -26,8 +26,9 @@
  *   non-zero churn rate rather than a silently-zero one.
  */
 
-import { DatabaseSync } from "node:sqlite";
-import { writeFileSync } from "node:fs";
+import type { DatabaseSync } from "node:sqlite";
+import { openDb, parseCommonFlags, runCli, timestampRangeClause } from "./lib/cli.js";
+import { emitReport, renderReport, type Row } from "./lib/report.js";
 import { logger } from "./logger";
 import { fileURLToPath } from "node:url";
 
@@ -49,11 +50,6 @@ interface Report {
   days: DayChurn[];
 }
 
-function getArg(flag: string): string | undefined {
-  const idx = process.argv.indexOf(flag);
-  return idx !== -1 ? process.argv[idx + 1] : undefined;
-}
-
 function toDateStr(ts: number): string {
   return new Date(ts * 1000).toISOString().slice(0, 10);
 }
@@ -68,20 +64,21 @@ function tableExists(db: DatabaseSync, name: string): boolean {
 }
 
 function main() {
-  const dbPath = getArg("--db");
-  if (!dbPath) {
-    logger.error("--db <path> required");
-    process.exit(1);
-  }
-
-  const db = new DatabaseSync(dbPath, { open: true });
+  const flags = parseCommonFlags(process.argv.slice(2), {
+    formats: ["json", "csv", "table"],
+    defaultFormat: "json",
+    dbRequired: true,
+  });
+  const dbPath = flags.db!;
+  const db = openDb(dbPath);
+  const range = timestampRangeClause(flags);
 
   // Cancelled events grouped by day
   const cancelRows = db
     .prepare(
-      "SELECT timestamp FROM events WHERE event_name = 'cancelled' ORDER BY timestamp ASC",
+      `SELECT timestamp FROM events WHERE event_name = 'cancelled'${range.sql} ORDER BY timestamp ASC`,
     )
-    .all() as unknown as EventRow[];
+    .all(...range.params) as unknown as EventRow[];
 
   // Active subscriber counts per day (optional table)
   const hasActiveTable = tableExists(db, "daily_active_subscribers");
@@ -136,13 +133,24 @@ function main() {
     days,
   };
 
-  const out = getArg("--out");
-  const json = JSON.stringify(report, null, 2);
-  if (out) {
-    writeFileSync(out, json);
-    logger.info(`Wrote report to ${out}`);
-  } else process.stdout.write(json + "\n");
+  emitReport(
+    renderReport(
+      {
+        json: report,
+        columns: [
+          { key: "date" },
+          { key: "cancellations" },
+          { key: "active_subscribers" },
+          { key: "churn_rate" },
+        ],
+        rows: days as unknown as Row[],
+      },
+      flags.format,
+    ),
+    flags.out,
+    (m) => logger.info(m),
+  );
 }
 
 const isMain = process.argv[1] === fileURLToPath(import.meta.url);
-if (isMain) main();
+if (isMain) void runCli(main, (m) => logger.error(m));
