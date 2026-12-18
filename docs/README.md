@@ -114,6 +114,7 @@ Start here. Documents are grouped by what you are trying to do; every Markdown f
   - [Two-step authorization flows](architecture/TWO-STEP-AUTH.md)
   - [Pause lifecycle](architecture/PAUSE-LIFECYCLE.md)
   - [`batch_charge` estimate vs live execution](architecture/BATCH-ESTIMATE-VS-LIVE.md)
+- [Architecture Decision Records](adr/README.md) — why key design choices were made
 
 ## Running the keeper and operating a deployment
 
