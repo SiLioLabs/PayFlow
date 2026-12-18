@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef, lazy, Suspense } from "react";
-import { buildCancelTx, buildPayPerUseTx } from "../stellar";
+import React, { useState, useEffect, useRef, lazy, Suspense, useCallback } from "react";
+import { buildCancelTx, buildPayPerUseTx, buildCancelAndRefundProratedTx, getSubscription } from "../stellar";
 import { friendlyError } from "../utils/errors";
 import SubscriptionCard from "./SubscriptionCard";
 import SubscriptionCardSkeleton from "./Skeleton";
@@ -9,6 +9,7 @@ import ErrorBoundary from "./ErrorBoundary";
 const SubscriptionHistory = lazy(() => import("./SubscriptionHistory"));
 import PayPerUseForm from "./PayPerUseForm";
 import ConfirmModal from "./ConfirmModal";
+import RefundDialog from "./RefundDialog";
 import DailyLimitCard from "./DailyLimitCard";
 import DailyLimitModal from "./DailyLimitModal";
 import IncreaseAllowanceModal from "./IncreaseAllowanceModal";
@@ -19,6 +20,7 @@ import { usePolling } from "../hooks/usePolling";
 import { useToast } from "../hooks/useToast";
 import { useRpcHealth } from "../hooks/useRpcHealth";
 import { useTransaction } from "../hooks/useTransaction";
+import { STROOPS_PER_XLM } from "../constants";
 
 interface Props {
   userKey: string;
@@ -35,7 +37,10 @@ export default function Dashboard({ userKey, onSign, refreshTrigger, announce, o
   const { status: rpcStatus, latencyMs: rpcLatency, error: rpcError } = useRpcHealth();
   const cancelTx = useTransaction();
   const ppuTx = useTransaction();
+  const refundTx = useTransaction();
   const [showConfirm, setShowConfirm] = useState(false);
+  const [showRefundDialog, setShowRefundDialog] = useState(false);
+  const [refundAmount, setRefundAmount] = useState<string>("0");
   const [showDailyLimit, setShowDailyLimit] = useState(false);
   const [showIncreaseAllowance, setShowIncreaseAllowance] = useState(false);
   const [allowanceRefresh, setAllowanceRefresh] = useState(0);
@@ -70,6 +75,55 @@ export default function Dashboard({ userKey, onSign, refreshTrigger, announce, o
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [sub?.active, showConfirm]);
+
+  // Calculate prorated refund amount
+  const calculateProratedRefund = useCallback(() => {
+    if (!sub) return 0n;
+    
+    const now = Math.floor(Date.now() / 1000);
+    const lastCharged = sub.last_charged;
+    const interval = sub.interval;
+    const amount = BigInt(sub.amount);
+
+    if (interval === 0) return 0n;
+
+    const elapsed = BigInt(now - lastCharged);
+    const intervalBig = BigInt(interval);
+    const prorated = (elapsed * amount) / intervalBig;
+
+    return prorated > amount ? amount : prorated;
+  }, [sub]);
+
+  const handleShowCancelAndRefund = async () => {
+    if (!sub) return;
+    
+    try {
+      const prorated = calculateProratedRefund();
+      setRefundAmount(prorated.toString());
+      setShowRefundDialog(true);
+    } catch (e) {
+      addToast(`Error calculating refund: ${e instanceof Error ? e.message : String(e)}`, "error");
+    }
+  };
+
+  const performCancelAndRefund = async () => {
+    setShowRefundDialog(false);
+    announce("Transaction submitted");
+    try {
+      const hash = await refundTx.submit(async () => {
+        const xdr = await buildCancelAndRefundProratedTx(userKey);
+        return onSign(xdr);
+      });
+      addToast("Cancelled with refund.", "success", hash);
+      announce("Transaction confirmed");
+      onCancelled?.();
+      refresh();
+    } catch (e: unknown) {
+      const msg = `Error: ${friendlyError(e instanceof Error ? e.message : String(e))}`;
+      addToast(msg, "error");
+      announce(msg);
+    }
+  };
 
   async function performCancel() {
     setShowConfirm(false);
@@ -153,12 +207,17 @@ export default function Dashboard({ userKey, onSign, refreshTrigger, announce, o
             subscription={sub}
             userKey={userKey}
             onCancel={() => setShowConfirm(true)}
+            onCancelAndRefund={handleShowCancelAndRefund}
             onPause={onSign}
             onRefresh={refresh}
           />
 
           {cancelPending && (
             <p className="status-text status-text--pending">Confirming cancellation…</p>
+          )}
+
+          {refundTx.status === "pending" && (
+            <p className="status-text status-text--pending">Processing refund…</p>
           )}
 
           {sub.active && (
@@ -216,6 +275,19 @@ export default function Dashboard({ userKey, onSign, refreshTrigger, announce, o
           message="Are you sure you want to cancel your subscription? This cannot be undone."
           onConfirm={performCancel}
           onCancel={() => setShowConfirm(false)}
+        />
+      )}
+
+      {showRefundDialog && sub && (
+        <RefundDialog
+          refundAmount={refundAmount}
+          refundType="prorated"
+          paidBy="merchant"
+          subscriber={userKey}
+          merchant={sub.merchant}
+          onConfirm={performCancelAndRefund}
+          onCancel={() => setShowRefundDialog(false)}
+          loading={refundTx.status === "pending"}
         />
       )}
 

@@ -192,3 +192,17 @@ pub fn publish_merchant_withdrawal(env: &Env, merchant: &Address, amount: i128) 
         amount,
     );
 }
+
+pub fn publish_refund_issued(env: &Env, user: &Address, merchant: &Address, amount: i128) {
+    env.events().publish(
+        (Symbol::new(env, "refund_issued"), user.clone()),
+        (merchant.clone(), amount),
+    );
+}
+
+pub fn publish_cancel_refund(env: &Env, user: &Address, refund_amount: i128) {
+    env.events().publish(
+        (Symbol::new(env, "cancel_refund"), user.clone()),
+        refund_amount,
+    );
+}

@@ -1,10 +1,14 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { getMerchantSubscribers, type MerchantSubscriber, buildBatchChargeTx, simulateBatchCharge, type BatchChargeOutcome, getMerchantRevenue, getMerchantRevenueHistory } from "../stellar";
+import { getMerchantSubscribers, type MerchantSubscriber, buildBatchChargeTx, simulateBatchCharge, type BatchChargeOutcome, getMerchantRevenue, getMerchantRevenueHistory, buildRefundLastChargeTx, getSubscription } from "../stellar";
 import { formatAddress, formatXlm } from "../utils/format";
+import { friendlyError } from "../utils/errors";
 import { usePolling } from "../hooks/usePolling";
 import { useTransaction } from "../hooks/useTransaction";
 import { useVirtualList } from "../hooks/useVirtualList";
+import { useToast } from "../hooks/useToast";
 import CopyButton from "./CopyButton";
+import RefundDialog from "./RefundDialog";
+import ToastContainer from "./Toast";
 import RevenueSparkline from "./RevenueSparkline";
 
 const SUBSCRIBER_ROW_HEIGHT = 72;
@@ -33,7 +37,13 @@ export default function MerchantDashboard({
   const [error, setError] = useState<string | null>(null);
 
   const tx = useTransaction();
+  const refundTx = useTransaction();
+  const { toasts, addToast, removeToast } = useToast();
   const [outcomes, setOutcomes] = useState<Record<string, BatchChargeOutcome>>({});
+  
+  const [showRefundDialog, setShowRefundDialog] = useState(false);
+  const [refundAmount, setRefundAmount] = useState<string>("0");
+  const [selectedSubscriber, setSelectedSubscriber] = useState<MerchantSubscriber | null>(null);
 
   const dueSubscribers = subscribers.filter(
     (s) => s.nextChargeAt <= Math.floor(Date.now() / 1000)
@@ -66,6 +76,31 @@ export default function MerchantDashboard({
       setLoading(false);
     }
   }, [merchantKey]);
+
+  const handleRefundClick = async (subscriber: MerchantSubscriber) => {
+    setSelectedSubscriber(subscriber);
+    // Refund is the full last charge amount
+    setRefundAmount(subscriber.amount);
+    setShowRefundDialog(true);
+  };
+
+  const performRefund = async () => {
+    if (!selectedSubscriber) return;
+    
+    setShowRefundDialog(false);
+    
+    try {
+      const hash = await refundTx.submit(async () => {
+        const xdr = await buildRefundLastChargeTx(merchantKey, selectedSubscriber.subscriber);
+        return onSign(xdr);
+      });
+      addToast("Refund issued successfully.", "success", hash);
+      refresh();
+    } catch (e: unknown) {
+      const msg = `Error: ${friendlyError(e instanceof Error ? e.message : String(e))}`;
+      addToast(msg, "error");
+    }
+  };
 
   useEffect(() => {
     refresh();
@@ -229,6 +264,14 @@ export default function MerchantDashboard({
                             {outcomes[entry.subscriber]}
                           </span>
                         )}
+                        <button
+                          className="btn-sm btn-secondary"
+                          onClick={() => handleRefundClick(entry)}
+                          disabled={refundTx.status === "pending"}
+                          aria-label="Refund last charge"
+                        >
+                          Refund
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -237,6 +280,21 @@ export default function MerchantDashboard({
             </div>
           </div>
         </div>
+      )}
+
+      <ToastContainer toasts={toasts} onRemove={removeToast} />
+
+      {showRefundDialog && selectedSubscriber && (
+        <RefundDialog
+          refundAmount={refundAmount}
+          refundType="last_charge"
+          paidBy="merchant"
+          subscriber={selectedSubscriber.subscriber}
+          merchant={merchantKey}
+          onConfirm={performRefund}
+          onCancel={() => setShowRefundDialog(false)}
+          loading={refundTx.status === "pending"}
+        />
       )}
     </div>
   );

@@ -7,6 +7,7 @@ import { BILLING_INTERVALS, STROOPS_PER_XLM } from "../constants";
 interface SubscriptionCardProps {
   subscription: Subscription;
   onCancel: () => void;
+  onCancelAndRefund?: () => void;
   onPause: (xdr: string) => Promise<string>;
   onRefresh: () => void;
 }
@@ -45,6 +46,7 @@ export default function SubscriptionCard({
   subscription,
   userKey,
   onCancel,
+  onCancelAndRefund,
   onPause,
   onRefresh,
 }: SubscriptionCardProps & { userKey: string }) {
@@ -141,6 +143,11 @@ export default function SubscriptionCard({
             <button onClick={onCancel} className="btn-danger cancel-btn" aria-label="Cancel subscription">
               Cancel
             </button>
+            {onCancelAndRefund && (
+              <button onClick={onCancelAndRefund} className="btn-secondary refund-btn" aria-label="Cancel subscription and refund">
+                Cancel & Refund
+              </button>
+            )}
           </>
         )}
         {active && paused && (

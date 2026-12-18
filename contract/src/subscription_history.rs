@@ -70,3 +70,20 @@ pub fn get_charge_history_page(env: &Env, user: &Address, offset: u32, limit: u3
 
     page
 }
+
+/// Removes the most recent charge entry from the subscriber's charge history.
+/// Returns silently if history is empty.
+pub fn remove_last_charge(env: &Env, user: &Address) {
+    let mut history = get_charge_history(env, user);
+
+    if history.len() > 0 {
+        // Remove the last entry
+        let mut trimmed: Vec<u64> = Vec::new(env);
+        for i in 0..(history.len() - 1) {
+            trimmed.push_back(history.get(i).unwrap());
+        }
+        env.storage()
+            .persistent()
+            .set(&DataKey::ChargeHistory(user.clone()), &trimmed);
+    }
+}

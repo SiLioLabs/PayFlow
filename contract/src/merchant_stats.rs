@@ -19,6 +19,20 @@ pub fn increment_revenue(env: &Env, merchant: &Address, amount: i128) {
     );
 }
 
+/// Subtracts `amount` from the merchant's running revenue total (floor 0).
+pub fn decrement_revenue(env: &Env, merchant: &Address, amount: i128) {
+    let current = get_merchant_revenue(env, merchant);
+    let new_amount = if current >= amount {
+        current - amount
+    } else {
+        0i128
+    };
+    env.storage().persistent().set(
+        &DataKey::MerchantRevenue(merchant.clone()),
+        &new_amount,
+    );
+}
+
 /// Returns the merchant's revenue history as a Vec (oldest -> newest), limited to the
 /// most recent `days` entries. Returns an empty Vec when unset or after clearing.
 pub fn get_merchant_revenue_history(env: &Env, merchant: &Address, days: u32) -> Vec<i128> {
