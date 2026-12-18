@@ -1,6 +1,8 @@
 # Project Structure
 
-A detailed breakdown of the FlowPay repository as tracked in git. Compared against `git ls-files` at documentation time. Generated artifacts (`target/`, `node_modules/`, `dist/`, most WASM) are gitignored and omitted.
+A detailed breakdown of the PayFlow repository as tracked in git. Compared against `git ls-files` at documentation time. Generated artifacts (`target/`, `node_modules/`, `dist/`, most WASM) are gitignored and omitted.
+
+> **Naming:** The product display name is **PayFlow**. The Rust/Soroban contract uses the implementation name **FlowPay** in its crate (`flowpay`), struct (`FlowPay`), and compiled artifact (`flowpay.wasm`). These technical identifiers are intentional and must not be renamed. Prose in all documentation uses PayFlow. See [`CONTRIBUTING.md § Naming Convention`](../CONTRIBUTING.md#naming-convention) for the authoritative decision and the full identifier table.
 
 ---
 
@@ -253,7 +255,6 @@ docs/
 ├── MULTI-TOKEN.md
 ├── ONBOARDING.md
 ├── README.md                # Documentation index — start here
-├── REFERRAL.md              # Compatibility stub → REFERRALS.md
 ├── REFERRALS.md
 ├── SECURITY.md
 ├── SECURITY-REVIEW.html

@@ -1,6 +1,6 @@
-# Contributing to FlowPay
+# Contributing to PayFlow
 
-Thank you for considering a contribution to FlowPay. This document covers everything you need to know to get your changes merged cleanly.
+Thank you for considering a contribution to PayFlow. This document covers everything you need to know to get your changes merged cleanly.
 
 > **New to the project?** If this is your first contribution, start with [`docs/ONBOARDING.md`](docs/ONBOARDING.md) — a step-by-step walkthrough from environment setup to your first merged PR. Backend/keeper contributors: see [§2.5 Backend / scripts path](docs/ONBOARDING.md#25-backend--scripts-path-keeper--indexer). Come back here as the reference once you're up and running.
 
@@ -8,6 +8,7 @@ Thank you for considering a contribution to FlowPay. This document covers everyt
 
 ## Table of Contents
 
+- [Naming Convention](#naming-convention)
 - [Code of Conduct](#code-of-conduct)
 - [Ways to Contribute](#ways-to-contribute)
 - [Good First Issues](#good-first-issues)
@@ -23,6 +24,29 @@ Thank you for considering a contribution to FlowPay. This document covers everyt
 - [Changelog and versioning](#changelog-and-versioning)
 - [Pull Request Checklist](#pull-request-checklist)
 - [Questions](#questions)
+
+---
+
+## Naming Convention
+
+**PayFlow** is the product and repository display name. Use it in all prose, documentation, commit messages, and user-facing copy (e.g. "Contributing to PayFlow", "the PayFlow protocol").
+
+**FlowPay** / `flowpay` is the Rust/Soroban implementation name. It appears in the following technical identifiers that are intentionally different and must not be renamed:
+
+| Identifier | Value | Why it stays |
+| --- | --- | --- |
+| Rust crate name (`contract/Cargo.toml`) | `flowpay` | Cargo package identity; renaming requires a breaking crate publish |
+| Cargo test invocation | `cargo test -p flowpay` | Follows the crate name |
+| WASM artifact path | `target/wasm32v1-none/release/flowpay.wasm` | Produced by the crate name; scripts depend on this path |
+| Soroban CLI build flag | `--package flowpay` | Follows the crate name |
+| Rust contract struct | `FlowPay` (in `contract/src/lib.rs`) | Rust type identity |
+
+When writing documentation:
+- Refer to the product as **PayFlow**.
+- Refer to the smart contract implementation as the **FlowPay contract** or use backtick-quoted identifiers (`FlowPay`, `flowpay`) when naming the Rust struct or crate specifically.
+- Do not mix the two names interchangeably in a single sentence when the distinction matters (e.g. "the PayFlow protocol uses the `flowpay` Soroban crate").
+
+See also [`docs/STRUCTURE.md`](docs/STRUCTURE.md) for the full list of technical identifiers that use `flowpay`.
 
 ---
 

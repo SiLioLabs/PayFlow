@@ -1,6 +1,6 @@
 # PayFlow Keeper — Runbook
 
-Operational procedures for responding to Prometheus alerts.
+Operational procedures for responding to Prometheus alerts. For a full situation-to-procedure map covering all runbooks, see [`docs/operations/INDEX.md`](operations/INDEX.md).
 
 ---
 

@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- `docs/REFERRAL.md` compatibility stub removed. All inbound links now point directly to the canonical `docs/REFERRALS.md`. Any external links to `docs/REFERRAL.md` should be updated to `docs/REFERRALS.md`.
+
 - **BREAKING** `contract_health_check` returns the optional `instance_bump_age_ledgers` field in place of `instance_ttl_ledgers`. Update consumers and submit a TTL maintenance call to initialize telemetry on idle upgraded deployments.
 - Schema v4 moves legacy subscriptions to ID zero through `migrate` and `finalize_migration`. Additional subscriptions have independent per-user IDs and token-specific settlement analytics.
 - Soroban SDK 30 requires Stellar CLI 30 or later to build deployable contract Wasm.
