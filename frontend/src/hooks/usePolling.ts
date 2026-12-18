@@ -1,11 +1,15 @@
-﻿/**
+/**
  * usePolling - Runs a callback repeatedly on a fixed interval.
  *
+ * Scheduling is delegated to PollingManager so timers pause on hidden tabs,
+ * respect backoff/RPC health, and are cleaned up on unmount.
+ *
  * Also fires the callback on tab refocus / visibility change (cooldown-throttled)
- * unless refreshOnVisibility is false. Timers are unaffected.
+ * unless refreshOnVisibility is false.
  */
 import { useEffect, useRef } from "react";
 import { useVisibilityRefresh } from "./useVisibilityRefresh";
+import { pollingManager } from "../services/PollingManager";
 
 interface UsePollingOptions {
   callback: () => void;
@@ -30,7 +34,12 @@ export function usePolling({
 
   useEffect(() => {
     if (!enabled) return;
-    const id = setInterval(() => callbackRef.current(), interval);
-    return () => clearInterval(id);
+    const unsubscribe = pollingManager.registerPoll(
+      () => callbackRef.current(),
+      interval
+    );
+    return () => {
+      unsubscribe();
+    };
   }, [interval, enabled]);
 }
