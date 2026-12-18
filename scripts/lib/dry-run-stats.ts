@@ -13,6 +13,8 @@ export interface CandidateRecord {
   result: string;
   /** Subscription amount in stroops. "0" when the result is not Charged. */
   amountStroops: string;
+  /** Present for an independent subscription addressed by its contract ID. */
+  subscriptionId?: string;
 }
 
 export interface PageTally {
@@ -66,4 +68,19 @@ export function addPageTally(cycle: CycleTally, page: PageTally): void {
     cycle.totalSkips[k] = (cycle.totalSkips[k] || 0) + v;
   }
   cycle.candidates.push(...page.candidates);
+}
+
+/** Fold one independently charged subscription into a mixed cycle tally. */
+export function addCandidateOutcome(
+  cycle: CycleTally,
+  candidate: CandidateRecord,
+): void {
+  cycle.candidates.push(candidate);
+  if (candidate.result === "Charged") {
+    cycle.totalCharged++;
+    cycle.totalVolume += BigInt(candidate.amountStroops);
+    return;
+  }
+  cycle.totalSkips[candidate.result] =
+    (cycle.totalSkips[candidate.result] || 0) + 1;
 }

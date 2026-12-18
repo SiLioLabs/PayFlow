@@ -1,12 +1,13 @@
 # FlowPay Keeper Runbook
 
 The keeper is the only required runtime piece for billing automation. The
-contract does not schedule itself: something has to call `batch_charge` on a
+contract does not schedule itself: something has to call `batch_charge` for
+legacy subscriptions and `charge_subscription` for by-ID subscriptions on a
 cadence, and this is what ships for that.
 
-This runbook documents [`scripts/keeper.ts`](../scripts/keeper.ts) as it
-actually is. Every flag, environment variable and default below was read from
-the source, and `scripts/test-keeper-doc.mjs` fails if this page drifts from it.
+This runbook documents the keeper entry point and its modules as they actually
+are. Every flag, environment variable and default below was read from the
+source, and `scripts/test-keeper-doc.mjs` fails if this page drifts from it.
 
 **Related docs:**
 [`CHARGE-RESULTS.md`](CHARGE-RESULTS.md) (what a `ChargeResult` is on the wire) |
@@ -27,6 +28,7 @@ the source, and `scripts/test-keeper-doc.mjs` fails if this page drifts from it.
 - [Running the keeper](#running-the-keeper)
 - [Graceful shutdown](#graceful-shutdown)
 - [Exit codes](#exit-codes)
+- [Module layout](#module-layout)
 - [How a cycle works](#how-a-cycle-works)
 - [Batch size resolution](#batch-size-resolution)
 - [ChargeResult reference](#chargeresult-reference)
@@ -68,8 +70,8 @@ where `tsx` is on the `PATH`.
 
 ## Flags
 
-These four are the complete set. There is no other argument parsing in the
-file.
+These four are the complete set. Argument parsing lives in
+[`main.ts`](../scripts/keeper/main.ts).
 
 | Flag             | Effect                                                                   |
 | ---------------- | ------------------------------------------------------------------------ |
@@ -87,11 +89,8 @@ Three behaviours that are easy to get wrong:
   budget was picked up.
 - **`--max-batches=N` implies `--once`.** You do not need both. `once` is
   computed as `argv.includes("--once") || MAX_BATCHES !== undefined`.
-- **`--help` does not exit.** It prints and then falls straight through to
-  `validateEnv()` and a full cycle. Run `npx tsx keeper.ts --help` on its own
-  and you will see the help text followed by a validation error, because
-  `CONTRACT_ID` and `KEEPER_PUBLIC_KEY` are unset. That is expected, not a bug
-  in your setup.
+- **`--help` exits successfully.** It prints the help text and exits with code
+  `0`; no configuration validation or charge cycle runs.
 
 ## Environment variables
 
@@ -101,7 +100,7 @@ Everything is read from `process.env` at module load.
 | ---------------------------- | ------------------- | ---------------------------------------- | ----- |
 | `CONTRACT_ID`                | **Yes**             | -                                        | Deployed FlowPay contract ID. |
 | `KEEPER_PUBLIC_KEY`          | **Yes**             | -                                        | Source account public key (`G...`). Must be funded on the network. |
-| `KEEPER_SECRET`              | **Yes in live mode**| -                                        | Secret key (`S...`). Not required when `DRY_RUN=true`. |
+| `KEEPER_SECRET`              | **Yes in live mode**| -                                        | Secret key (`S...`). Not required when `DRY_RUN=true`. `SECRET_KEY` is accepted as a compatibility alias. |
 | `DRY_RUN`                    | No                  | `false`                                  | Exactly `"true"` enables dry-run. Anything else, including `1` or `TRUE`, is false. |
 | `RPC_URL`                    | No                  | `https://soroban-testnet.stellar.org`    | Soroban RPC endpoint. |
 | `NETWORK_PASSPHRASE`         | No                  | `Networks.TESTNET`                       | Must match the network the contract is deployed on. |
@@ -110,6 +109,7 @@ Everything is read from `process.env` at module load.
 | `INTERVAL_SECONDS`           | No                  | `3600`                                   | Longest sleep between cycles in loop mode. Floor of 1. The loop wakes sooner when a subscription comes due (see [Scheduling and the due window](#scheduling-and-the-due-window)). |
 | `SCHEDULE_SCAN_MAX_PAGES`    | No                  | `20`                                     | Index pages (50 slots each) scanned per scheduling decision. Bounds the due-window reads. |
 | `REPORT_DIR`                 | No                  | `<script_dir>/data/benchmarks`           | Dry-run reports and the live-cycle pointer file. |
+| `INDEXER_DB_PATH`            | No                  | `<cwd>/data/events.db`                   | SQLite indexer database used to discover owners with `sub_id_created` events. Required for automatic by-ID subscription discovery; the keeper warns and skips that path if the file is absent. |
 | `KEEPER_USE_LEGACY_PAGING`   | No                  | `false`                                  | `true` switches to sequential offset paging instead of grace-urgency-ordered batches. |
 | `DLQ_FILE`                   | No                  | `<cwd>/dlq/failed-batches.jsonl`         | JSONL file of aborted batches. |
 | `METRICS_PORT`               | No                  | `9090`                                   | Port for the `/metrics` endpoint. |
@@ -220,29 +220,60 @@ by the shutdown path.
 
 Relevant code: `scripts/lib/shutdown.ts` (the `ShutdownCoordinator`), the
 module-level `shutdown` coordinator and `canScheduleNextBatch()` gate in
-`scripts/keeper.ts`, and `scripts/__tests__/keeper-shutdown.test.ts`.
+[`runtime.ts`](../scripts/keeper/runtime.ts), and
+[`keeper-shutdown.test.ts`](../scripts/__tests__/keeper-shutdown.test.ts).
 
 ## Exit codes
 
 | Code | Meaning |
 | ---- | ------- |
 | 0    | Cycle completed. In `--once` mode, either there were no errors or at least one subscriber was charged. Also: a signal-triggered shutdown that drained and flushed cleanly. |
-| 1    | Every page in the cycle errored **and** nothing was charged (`report.errors.length > 0 && report.totalCharged === 0`). |
+| 1    | The single cycle recorded errors before checking any subscribers (`report.errors.length > 0 && report.totalChecked === 0`). |
 | 1    | Missing required environment variables, or a fatal error in `main()`. |
 | 1    | Shutdown did not complete: the drain timed out (`SHUTDOWN_TIMEOUT_MS`), an in-flight batch failed during the drain, a cleanup step failed, or the cycle itself failed. |
 
-The middle case is the one to understand: a cycle where some pages errored but
-others charged something still exits 0. `errors.length > 0` on its own is
-logged and retried next cycle, not treated as a failure.
+Per-page failures do not change the exit code once subscriber discovery
+succeeded. In loop mode, errors are logged and the next cycle retries them.
+
+## Module layout
+
+The stable CLI entry point is [`scripts/keeper.ts`](../scripts/keeper.ts).
+Its implementation is split by responsibility:
+
+| Module | Responsibility |
+| ------ | -------------- |
+| [`runtime.ts`](../scripts/keeper/runtime.ts) | Environment-backed configuration, shared logger/RPC/shutdown state, validation, and common file/result helpers. |
+| [`discovery.ts`](../scripts/keeper/discovery.ts) | Contract reads for legacy subscriber pages and by-ID records; indexed creation-event lookup, ID enumeration, due-time scheduling, and pause state. |
+| [`submit.ts`](../scripts/keeper/submit.ts) | Dry-run simulation, live batch and individual by-ID transaction submission/confirmation, and result/metric handling. |
+| [`cycle.ts`](../scripts/keeper/cycle.ts) | Optimized and legacy batch orchestration, by-ID charge orchestration, cycle tallies, and live/dry-run report writing. |
+| [`main.ts`](../scripts/keeper/main.ts) | CLI startup, metrics lifecycle, single-cycle/loop execution, and graceful shutdown. |
+
+`keeper.ts` keeps its importable exports for existing callers and starts the
+CLI only when executed directly.
 
 ## How a cycle works
 
-1. Read the next charge batch, ordered by grace urgency and overdue age.
-2. For each batch, simulate, then (unless dry-run) submit `batch_charge` and
-   wait for confirmation.
-3. Tally the per-subscriber `ChargeResult` values.
-4. On a page-level failure, write a DLQ row and continue with the next page.
-5. Write the cycle report and update the metrics.
+1. Read legacy charge batches, ordered by grace urgency and overdue age.
+2. For each legacy batch, simulate, then (unless dry-run) submit `batch_charge`
+   and wait for confirmation.
+3. Read distinct owners from indexed `sub_id_created` events, enumerate each
+   owner's IDs with `get_subscription_ids`, and select active, unpaused IDs
+   that are due and still within the grace period.
+4. Order those IDs by next-charge time, simulate each `charge_subscription`
+   call, then (unless dry-run) submit it individually and wait for confirmation.
+5. Tally outcomes by subscription mode. On a legacy page-level failure, write a
+   DLQ row and continue with the next page; by-ID failures are reported and
+   naturally retried on a later cycle.
+6. Write the cycle report and update the metrics.
+
+Automatic by-ID discovery depends on the event indexer running against the same
+contract/network and its SQLite database being available to the keeper. The
+default path is relative to the keeper process working directory; configure
+`INDEXER_DB_PATH` when the indexer database is elsewhere. If the file is
+missing, legacy charging continues and the keeper emits a warning, but
+additional subscriptions will not be discovered. In loop mode, the next cycle
+also wakes for the earliest upcoming by-ID charge when it falls before the
+configured fixed interval.
 
 By default batches come from `buildOptimizedBatches()` in
 `batch-optimizer.ts`, which orders by grace urgency and skips subscribers that
@@ -352,6 +383,11 @@ Track at minimum:
 - grace-lapsed count
 - keeper account balance, in the charging token
 - last successful cycle timestamp (a silent keeper is the common failure)
+
+`payflow_keeper_subscription_charge_results_total{mode,result}` separates
+legacy outcomes (`mode="legacy"`) from individually charged by-ID outcomes
+(`mode="by_id"`). `payflow_keeper_charges_total{result}` remains the
+mode-independent aggregate.
 
 If `last_ledger` in the DLQ stops advancing, or no new report appears in
 `REPORT_DIR`, the keeper is wedged rather than idle.

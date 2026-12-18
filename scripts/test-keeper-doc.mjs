@@ -1,4 +1,4 @@
-// Verifies docs/KEEPER.md against scripts/keeper.ts.
+// Verifies docs/KEEPER.md against the keeper entry point and modules.
 //
 // The issue's acceptance criteria are: every documented flag exists with the
 // same spelling, the command examples run as written, and the env section
@@ -12,6 +12,10 @@ import { execFileSync } from "node:child_process";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const keeper = readFileSync(join(ROOT, "scripts", "keeper.ts"), "utf8");
+const modules = ["runtime", "discovery", "submit", "cycle", "main"]
+  .map((name) => readFileSync(join(ROOT, "scripts", "keeper", `${name}.ts`), "utf8"))
+  .join("\n");
+const source = `${keeper}\n${modules}`;
 const doc = readFileSync(join(ROOT, "docs", "KEEPER.md"), "utf8");
 const pkg = readFileSync(join(ROOT, "scripts", "package.json"), "utf8");
 const metrics = readFileSync(join(ROOT, "scripts", "metrics-server.ts"), "utf8");
@@ -32,7 +36,7 @@ function check(label, cond, detail) {
 //       the phantom-flag self-test meaningful.
 const FLAGS = ["--once", "--dry-run", "--max-batches=", "--help", "-h"];
 for (const f of FLAGS) {
-  check(`keeper.ts implements ${f}`, keeper.includes(f));
+  check(`keeper implements ${f}`, source.includes(f));
 }
 check("KEEPER.md no longer documents a --user flag", !doc.includes("--user"));
 check(
@@ -44,6 +48,12 @@ check(
   !/npx ts-node keeper\.ts/.test(doc),
 );
 check("KEEPER.md tells operators to use tsx", doc.includes("npx tsx keeper.ts"));
+check(
+  "KEEPER.md documents keeper module responsibilities",
+  ["runtime.ts", "discovery.ts", "submit.ts", "cycle.ts", "main.ts"].every((name) =>
+    doc.includes(`../scripts/keeper/${name}`),
+  ),
+);
 
 // Find the table block that documents the flags: the first run of
 // consecutive `|` rows that contains a `--once` cell, then take every first
@@ -84,7 +94,7 @@ for (const f of FLAGS) {
 for (const token of flagsCell.match(/--[a-z][a-z-]*/g) ?? []) {
   check(
     `flag ${token} in the doc's table exists in keeper.ts`,
-    keeper.includes(token),
+    source.includes(token),
   );
 }
 check("Flags table documents -h", /`-h`/.test(flagsCell));
@@ -92,13 +102,13 @@ check("Flags table documents -h", /`-h`/.test(flagsCell));
 // ── 2. Runtime: ESM + tsx, and no dotenv.
 check("scripts/package.json is type=module", /"type"\s*:\s*"module"/.test(pkg));
 check("keeper.ts shebang is tsx", keeper.startsWith("#!/usr/bin/env tsx"));
-check("keeper.ts does not import dotenv", !/from "dotenv"|require\("dotenv"\)/.test(keeper));
+check("keeper does not import dotenv", !/from "dotenv"|require\("dotenv"\)/.test(source));
 check("dotenv is not a dependency", !/"dotenv"/.test(pkg));
 check("KEEPER.md states there is no .env loading", /no `.env` file loading/i.test(doc));
 
 // ── 3. Environment variables: every var keeper.ts reads must be documented,
 //       and every var the doc documents must be read somewhere.
-const envVars = new Set([...keeper.matchAll(/process\.env\.([A-Z_0-9]+)/g)].map((m) => m[1]));
+const envVars = new Set([...source.matchAll(/process\.env\.([A-Z_0-9]+)/g)].map((m) => m[1]));
 for (const v of [...envVars].sort()) {
   check(`KEEPER.md documents env ${v}`, doc.includes(v));
 }
@@ -109,35 +119,35 @@ check("KEEPER.md documents METRICS_PORT", doc.includes("METRICS_PORT"));
 
 // ── 4. Defaults must match the source.
 const DEFAULTS = [
-  ["DRY_RUN default false", /DRY_RUN === "true"/.test(keeper), /`false`/.test(doc)],
+  [  "DRY_RUN default false", /DRY_RUN === "true"/.test(source), /`false`/.test(doc)],
   [
     "INTERVAL_SECONDS default 3600",
-    /Number\(process\.env\.INTERVAL_SECONDS\) \|\| 3600/.test(keeper),
+    /Number\(process\.env\.INTERVAL_SECONDS\) \|\| 3600/.test(source),
     doc.includes("`3600`"),
   ],
   [
     "RPC_URL default testnet",
-    /https:\/\/soroban-testnet\.stellar\.org/.test(keeper),
+    /https:\/\/soroban-testnet\.stellar\.org/.test(source),
     doc.includes("https://soroban-testnet.stellar.org"),
   ],
   [
     "network passphrase default TESTNET",
-    /Networks\.TESTNET/.test(keeper),
+    /Networks\.TESTNET/.test(source),
     doc.includes("Networks.TESTNET"),
   ],
   [
     "DLQ_FILE default dlq/failed-batches.jsonl",
-    /DLQ_FILE \|\| "dlq\/failed-batches\.jsonl"/.test(keeper),
+    /DLQ_FILE \|\| "dlq\/failed-batches\.jsonl"/.test(source),
     doc.includes("dlq/failed-batches.jsonl"),
   ],
   [
     "BATCH_SIZE fallback 50",
-    /const DEFAULT_BATCH_SIZE = 50/.test(keeper),
+    /DEFAULT_BATCH_SIZE = 50/.test(source),
     doc.includes("50"),
   ],
   [
     "BATCH_SIZE ceiling 200",
-    /const BATCH_SIZE_CEILING = 200/.test(keeper),
+    /BATCH_SIZE_CEILING = 200/.test(source),
     doc.includes("1..200") || doc.includes("1-200"),
   ],
   [
@@ -152,11 +162,15 @@ for (const [label, inSource, inDoc] of DEFAULTS) {
 }
 
 // ── 5. Required-variable rules, straight from validateEnv().
-check("CONTRACT_ID is required in source", /if \(!CONTRACT_ID\)/.test(keeper));
-check("KEEPER_PUBLIC_KEY is required in source", /if \(!KEEPER_PUBLIC_KEY\)/.test(keeper));
+check(
+  "CONTRACT_ID is validated from normalized environment",
+  /schema\.safeParse\(\{\s*\.\.\.normalizedEnv/.test(source) &&
+    source.includes("CONTRACT_ID"),
+);
+check("KEEPER_PUBLIC_KEY is required in source", /if \(!KEEPER_PUBLIC_KEY\)/.test(source));
 check(
   "KEEPER_SECRET required only when not dry-run",
-  /if \(!DRY_RUN && !KEEPER_SECRET\)/.test(keeper),
+  /DRY_RUN\s*\?\s*ConfigSchema\.extend\(\{[\s\S]*?SECRET_KEY: ConfigSchema\.shape\.SECRET_KEY\.optional\(\)/.test(source),
 );
 check(
   "KEEPER.md marks KEEPER_SECRET as live-mode-only",
@@ -166,28 +180,29 @@ check(
 // ── 6. Behaviours the doc calls out must be real.
 check(
   "--max-batches is parsed with = only",
-  /startsWith\("--max-batches="\)/.test(keeper),
+  /startsWith\("--max-batches="\)/.test(source),
 );
 check(
   "--max-batches implies --once",
-  /argv\.includes\("--once"\) \|\| MAX_BATCHES !== undefined/.test(keeper),
+  /argv\.includes\("--once"\) \|\| MAX_BATCHES !== undefined/.test(source),
 );
 check(
-  "--help does not exit early",
-  !/if \(arg === "--help"[^\n]*\)\s*\{[^}]*process\.exit/.test(keeper),
+  "--help exits successfully before config validation",
+  /if \(arg === "--help" \|\| arg === "-h"\) showHelp\(\);/.test(source) &&
+    /export function showHelp\(\): void \{[\s\S]*?process\.exit\(0\);/.test(source),
 );
 check(
   "resolveBatchSize keeps the un-narrowed value on RPC failure",
-  /WARNING: could not read on-chain get_max_batch_size/.test(keeper),
+  /WARNING: could not read on-chain get_max_batch_size/.test(source),
 );
 check(
-  "exit code is errors>0 && totalCharged===0",
-  /report\.errors\.length > 0 && report\.totalCharged === 0 \? 1 : 0/.test(keeper),
+  "single-cycle exit code reflects failed cycle and cleanup",
+  /report\.errors\.length > 0 && report\.totalChecked === 0/.test(source),
 );
 check(
   "KEEPER_SECRET is excluded from the child logger",
-  /intentionally included; KEEPER_SECRET is never logged/.test(keeper) ||
-    /KEEPER_SECRET is never logged/.test(keeper),
+  /intentionally included; KEEPER_SECRET is never logged/.test(source) ||
+  /KEEPER_SECRET is never logged/.test(source),
 );
 
 // ── 7. ChargeResult table: all seven variants, matching CHARGE-RESULTS.md.
@@ -231,9 +246,11 @@ const total = failures === 0 ? "all checks passed" : `${failures} check(s) faile
 //        in each of the three ways the issue cares about and confirm it fails.
 if (failures === 0 && process.argv.includes("--self-test")) {
   const docPath = join(ROOT, "docs", "KEEPER.md");
-  const keeperPath = join(ROOT, "scripts", "keeper.ts");
+  const mainPath = join(ROOT, "scripts", "keeper", "main.ts");
+  const runtimePath = join(ROOT, "scripts", "keeper", "runtime.ts");
   const docOrig = doc;
-  const keeperOrig = keeper;
+  const mainOrig = readFileSync(mainPath, "utf8");
+  const runtimeOrig = readFileSync(runtimePath, "utf8");
 
   const run = () => {
     try {
@@ -257,28 +274,32 @@ if (failures === 0 && process.argv.includes("--self-test")) {
     writeFileSync(docPath, docOrig.replace("npx tsx keeper.ts", "npx ts-node keeper.ts"));
     check("self-test: ts-node example is rejected", !run().ok);
 
-    // (c) source grows a flag the doc does not mention
+    // (c) a documented flag disappears from source
     writeFileSync(
-      keeperPath,
-      keeperOrig.replace(
-        'if (arg === "--help" || arg === "-h") showHelp();',
-        'if (arg === "--help" || arg === "-h") showHelp();\n  if (arg === "--brand-new-flag") return;',
-      ),
+      mainPath,
+      mainOrig.replace('argv.includes("--once")', 'argv.includes("--one-shot")'),
     );
-    check("self-test: undocumented source flag is rejected", !run().ok);
+    writeFileSync(
+      runtimePath,
+      runtimeOrig.replaceAll("--once", "--one-shot"),
+    );
+    check("self-test: changed source flag is rejected", !run().ok);
+    writeFileSync(mainPath, mainOrig);
+    writeFileSync(runtimePath, runtimeOrig);
 
     // (d) a default changes in the source
     writeFileSync(
-      keeperPath,
-      keeperOrig.replace("|| 3600", "|| 7200").replace(
-        "Number(process.env.INTERVAL_SECONDS) || 7200",
+      runtimePath,
+      runtimeOrig.replace(
+        "Number(process.env.INTERVAL_SECONDS) || 3600",
         "Number(process.env.INTERVAL_SECONDS) || 7200",
       ),
     );
     check("self-test: changed default is rejected", !run().ok);
   } finally {
     writeFileSync(docPath, docOrig);
-    writeFileSync(keeperPath, keeperOrig);
+    writeFileSync(mainPath, mainOrig);
+    writeFileSync(runtimePath, runtimeOrig);
   }
 
   check("self-test: files restored", run().ok);

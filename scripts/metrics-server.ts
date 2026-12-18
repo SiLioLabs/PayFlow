@@ -283,6 +283,12 @@ export const chargesTotalCounter = new SimpleCounter(
   ["result"]
 );
 
+export const subscriptionChargeResultsCounter = new SimpleCounter(
+  "payflow_keeper_subscription_charge_results_total",
+  "Subscription charge outcomes split by legacy or by-ID subscription mode.",
+  ["mode", "result"]
+);
+
 export const batchDurationHistogram = new SimpleHistogram(
   "payflow_keeper_batch_duration_seconds",
   "Histogram of keeper batch processing latency in seconds.",
@@ -330,6 +336,7 @@ export const heartbeatCounter = new SimpleCounter(
 
 const KEEPER_METRICS = [
   chargesTotalCounter,
+  subscriptionChargeResultsCounter,
   batchDurationHistogram,
   feeSpendGauge,
   adaptiveFeeHistogram,
@@ -357,6 +364,7 @@ export function recordBatchCharge(params: {
   skipped: number;
   durationMs: number;
   rpcError?: boolean;
+  operation?: string;
 }): void {
   if (params.status === "success") {
     chargesTotal.inc({ status: "success" }, params.charged);
@@ -372,7 +380,7 @@ export function recordBatchCharge(params: {
 
   if (params.rpcError) {
     rpcErrorsTotal.inc(1);
-    rpcErrorCounter.inc({ operation: "batch_charge" });
+    rpcErrorCounter.inc({ operation: params.operation ?? "batch_charge" });
   }
 }
 
@@ -381,6 +389,18 @@ export function recordChargeResults(results: Record<string, number>): void {
   for (const [result, count] of Object.entries(results)) {
     chargeResultsTotal.inc({ result }, count);
     chargesTotalCounter.inc({ result }, count);
+  }
+}
+
+export type SubscriptionChargeMode = "legacy" | "by_id";
+
+/** Record charge outcomes with an explicit legacy/by-ID subscription label. */
+export function recordSubscriptionChargeResults(
+  mode: SubscriptionChargeMode,
+  results: Record<string, number>,
+): void {
+  for (const [result, count] of Object.entries(results)) {
+    if (count > 0) subscriptionChargeResultsCounter.inc({ mode, result }, count);
   }
 }
 

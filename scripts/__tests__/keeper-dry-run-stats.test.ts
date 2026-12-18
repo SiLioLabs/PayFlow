@@ -2,6 +2,7 @@
  * Tests for scripts/lib/dry-run-stats.ts — keeper dry-run result counting.
  */
 import {
+  addCandidateOutcome,
   addPageTally,
   tallyChargeResults,
   type CycleTally,
@@ -54,5 +55,28 @@ describe("addPageTally", () => {
     expect(cycle.totalSkips).toEqual({ NotDue: 2, GracePeriodElapsed: 1, InsufficientAllowance: 1 });
     expect(cycle.candidates).toHaveLength(7);
     expect(cycle.candidates.map((c) => c.user)).toEqual(["GA", "GB", "GC", "GD", "GE", "GF", "GG"]);
+  });
+
+  it("combines legacy page results with an independent by-ID outcome", () => {
+    const cycle: CycleTally = {
+      totalCharged: 0,
+      totalVolume: 0n,
+      totalSkips: {},
+      candidates: [],
+    };
+    addPageTally(cycle, tallyChargeResults(["GA"], ["Charged"], [10n]));
+    addCandidateOutcome(cycle, {
+      user: "GA",
+      subscriptionId: "3",
+      result: "Charged",
+      amountStroops: "20",
+    });
+
+    expect(cycle.totalCharged).toBe(2);
+    expect(cycle.totalVolume).toBe(30n);
+    expect(cycle.candidates.map((candidate) => candidate.subscriptionId)).toEqual([
+      undefined,
+      "3",
+    ]);
   });
 });

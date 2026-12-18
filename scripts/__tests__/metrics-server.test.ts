@@ -19,6 +19,8 @@ import {
   feeSpendGauge,
   heartbeatCounter,
   dlqSizeGauge,
+  recordSubscriptionChargeResults,
+  subscriptionChargeResultsCounter,
   startMetricsServer,
   stopMetricsServer,
 } from "../metrics-server";
@@ -40,6 +42,14 @@ describe("Counter", () => {
     const output = (chargesTotalCounter as any).serialize() as string;
     expect(output).toContain('result="Charged"');
     expect(output).toContain('result="Failed"');
+  });
+
+  it("labels charge results by legacy versus by-ID subscription mode", () => {
+    recordSubscriptionChargeResults("legacy", { Charged: 1 });
+    recordSubscriptionChargeResults("by_id", { Charged: 2 });
+    const output = (subscriptionChargeResultsCounter as any).serialize() as string;
+    expect(output).toContain('mode="legacy",result="Charged"');
+    expect(output).toContain('mode="by_id",result="Charged"');
   });
 });
 
