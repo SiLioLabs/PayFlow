@@ -13,11 +13,11 @@
  *   npx tsx scripts/renewal-forecast.ts [--db <path> | --stdin] [--json] [--out <file>]
  *
  * Modes:
- *   --db   <path>   Read subscriptions from the indexer SQLite DB (`events`
- *                    table). `charged` events supply amount, user and
- *                    timestamp; `subscribed` / `cancelled` events supply
- *                    lifecycle state. Defaults to DB_FILE / DATA_DIR/events.db
- *                    when it exists.
+ *   --db   <path>   Read subscriptions from the materialised `subscriptions`
+ *                    table maintained by the indexer in the same transaction
+ *                    as event ingestion (see `scripts/indexer.ts` and the
+ *                    rebuild command for replaying events). Defaults to
+ *                    DB_FILE / DATA_DIR/events.db when it exists.
  *   --stdin         Read a JSON array of SubscriptionSnapshot from stdin.
  *                    Useful for piping from subscription-snapshot.ts or fixtures.
  *
@@ -54,18 +54,14 @@ export * from "./lib/forecast.js";
  */
 const DEFAULT_DRY_RUN_INTERVAL_SECONDS = 86400;
 
-interface EventRow {
-  event_type: string;
-  user: string;
-  amount: string | number | null;
-  timestamp: number;
-}
-
 /**
- * Read subscription snapshots from the indexer `events` table of a SQLite DB.
- * `charged` events carry amount, user and timestamp; `subscribed` / `cancelled`
- * events carry lifecycle state. node:sqlite is loaded lazily so --stdin mode
- * works without it.
+ * Read subscription snapshots from the materialised `subscriptions` table of
+ * an indexer SQLite DB. The table is maintained by the indexer in the same
+ * transaction as event ingestion (and can be rebuilt by replaying events).
+ * node:sqlite is loaded lazily so --stdin mode works without it.
+ *
+ * Returns an empty array when the table does not exist yet (e.g. a DB that
+ * has not been migrated or rebuilt).
  */
 export async function loadSnapshotsFromDb(dbPath: string): Promise<SubscriptionSnapshot[]> {
   if (!existsSync(dbPath)) {
@@ -74,95 +70,34 @@ export async function loadSnapshotsFromDb(dbPath: string): Promise<SubscriptionS
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
-    // Continue to support snapshots written by older tools/tests that keep a
-    // materialized subscriptions table. New indexer databases use event rows.
     const hasSubscriptionsTable = db
       .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'subscriptions'")
       .get();
-    if (hasSubscriptionsTable) {
-      const rows = db.prepare(
-        "SELECT user, amount, interval, last_charged, active, paused, charge_history FROM subscriptions",
-      ).all() as Array<Record<string, unknown>>;
-      return rows.map((row) => {
-        let chargeHistory: number[] = [];
-        try {
-          const parsed: unknown = JSON.parse(String(row.charge_history ?? "[]"));
-          if (Array.isArray(parsed)) chargeHistory = parsed.map(Number).filter(Number.isFinite);
-        } catch {
-          chargeHistory = [];
-        }
-        return {
-          user: String(row.user ?? ""),
-          amount: Number(row.amount ?? 0),
-          interval: Number(row.interval ?? 0),
-          last_charged: Number(row.last_charged ?? 0),
-          active: Boolean(row.active),
-          paused: Boolean(row.paused),
-          charge_history: chargeHistory,
-        };
-      });
+    if (!hasSubscriptionsTable) {
+      return [];
     }
 
-    const rows = db
-      .prepare(
-        "SELECT event_name AS event_type, address AS user, amount, timestamp FROM events " +
-          "WHERE event_name IN ('charged', 'subscribed', 'cancelled') " +
-          "ORDER BY timestamp ASC",
-      )
-      .all() as unknown as EventRow[];
+    const rows = db.prepare(
+      "SELECT user, amount, interval, last_charged, active, paused, charge_history FROM subscriptions",
+    ).all() as Array<Record<string, unknown>>;
 
-    const byUser = new Map<string, SubscriptionSnapshot>();
-
-    for (const row of rows) {
-      const user = row.user;
-      if (!user) continue;
-      const ts = Number(row.timestamp);
-
-      let snap = byUser.get(user);
-      if (!snap) {
-        snap = {
-          user,
-          amount: 0,
-          interval: 0,
-          last_charged: 0,
-          active: false,
-          paused: false,
-          charge_history: [],
-        };
-        byUser.set(user, snap);
+    return rows.map((row) => {
+      let chargeHistory: number[] = [];
+      try {
+        const parsed: unknown = JSON.parse(String(row.charge_history ?? "[]"));
+        if (Array.isArray(parsed)) chargeHistory = parsed.map(Number).filter(Number.isFinite);
+      } catch {
+        chargeHistory = [];
       }
-
-      switch (row.event_type) {
-        case "charged": {
-          const amount = Number(row.amount ?? 0);
-          snap.amount = amount;
-          snap.last_charged = ts;
-          snap.charge_history.push(ts);
-          break;
-        }
-        case "subscribed":
-          snap.active = true;
-          break;
-        case "cancelled":
-          snap.active = false;
-          break;
-      }
-    }
-
-    return Array.from(byUser.values()).map((snap) => {
-      // Derive the billing interval from the observed charge cadence when we
-      // have at least two charges; otherwise leave it unset (0) so the
-      // forecaster reports insufficient data rather than guessing.
-      const history = snap.charge_history;
-      if (history.length >= 2) {
-        const gaps: number[] = [];
-        for (let i = 1; i < history.length; i++) {
-          gaps.push(history[i] - history[i - 1]);
-        }
-        gaps.sort((a, b) => a - b);
-        snap.interval = gaps[Math.floor(gaps.length / 2)];
-      }
-      return snap;
+      return {
+        user: String(row.user ?? ""),
+        amount: Number(row.amount ?? 0),
+        interval: Number(row.interval ?? 0),
+        last_charged: Number(row.last_charged ?? 0),
+        active: Boolean(row.active),
+        paused: Boolean(row.paused),
+        charge_history: chargeHistory,
+      };
     });
   } finally {
     db.close();

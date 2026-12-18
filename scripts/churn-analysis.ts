@@ -68,6 +68,26 @@ interface SubscriptionLifespan {
   cancelTime: number | null;
 }
 
+/**
+ * Row shape of the materialised `subscriptions` table.
+ */
+interface MaterialisedSubscriptionRow {
+  user: string;
+  merchant: string;
+  subscribed_at: number;
+  cancelled_at: number | null;
+  status?: string | null;
+}
+
+/**
+ * Row shape of the materialised `merchants` table.
+ */
+interface MaterialisedMerchantRow {
+  merchant_id: string;
+  subscribers?: number | null;
+  cancellations?: number | null;
+}
+
 // ── CLI Parsing ──────────────────────────────────────────────────────────────
 
 class CommandLineArgs {
@@ -412,6 +432,106 @@ export function calculateChurnAnalysis(
   };
 }
 
+// ── Materialised State Loading ───────────────────────────────────────────────
+
+/**
+ * Convert materialised `subscriptions` rows into the unified event stream
+ * consumed by {@link calculateChurnAnalysis}. Each subscription lifespan is
+ * replayed as a `subscribed` event followed (when applicable) by a `cancelled`
+ * event, so the pure calculation logic and report output stay unchanged.
+ */
+export function materialisedSubscriptionsToEvents(
+  rows: MaterialisedSubscriptionRow[],
+): UnifiedEvent[] {
+  const events: UnifiedEvent[] = [];
+
+  for (const row of rows) {
+    if (!row.user || !row.merchant) continue;
+
+    events.push({
+      eventName: "subscribed",
+      user: row.user,
+      timestamp: row.subscribed_at,
+      merchant: row.merchant,
+    });
+
+    const isCancelled =
+      row.cancelled_at !== null && row.cancelled_at !== undefined
+        ? true
+        : row.status === "cancelled" || row.status === "cancelled_with_refund";
+
+    if (isCancelled && row.cancelled_at !== null && row.cancelled_at !== undefined) {
+      events.push({
+        eventName:
+          row.status === "cancelled_with_refund"
+            ? "cancelled_with_refund"
+            : "cancelled",
+        user: row.user,
+        timestamp: row.cancelled_at,
+        merchant: row.merchant,
+      });
+    }
+  }
+
+  events.sort((a, b) => a.timestamp - b.timestamp);
+  return events;
+}
+
+/**
+ * Load current subscription state from the materialised `subscriptions` table.
+ * Returns `null` when the table does not exist so callers can fall back to
+ * replaying the append-only `events` log.
+ */
+export function loadEventsFromMaterialisedState(
+  db: DatabaseSync,
+): UnifiedEvent[] | null {
+  const tableRow = db
+    .prepare(
+      "SELECT COUNT(*) as n FROM sqlite_master WHERE type='table' AND name='subscriptions'",
+    )
+    .get() as { n: number } | undefined;
+
+  if (!tableRow || tableRow.n === 0) {
+    return null;
+  }
+
+  const rows = db
+    .prepare(
+      `SELECT user, merchant, subscribed_at, cancelled_at, status
+       FROM subscriptions
+       ORDER BY subscribed_at ASC`,
+    )
+    .all() as unknown as MaterialisedSubscriptionRow[];
+
+  return materialisedSubscriptionsToEvents(rows);
+}
+
+/**
+ * Load merchant-level aggregates from the materialised `merchants` table.
+ * Returns `null` when the table does not exist.
+ */
+export function loadMerchantsFromMaterialisedState(
+  db: DatabaseSync,
+): MaterialisedMerchantRow[] | null {
+  const tableRow = db
+    .prepare(
+      "SELECT COUNT(*) as n FROM sqlite_master WHERE type='table' AND name='merchants'",
+    )
+    .get() as { n: number } | undefined;
+
+  if (!tableRow || tableRow.n === 0) {
+    return null;
+  }
+
+  return db
+    .prepare(
+      `SELECT merchant_id, subscribers, cancellations
+       FROM merchants
+       ORDER BY merchant_id ASC`,
+    )
+    .all() as unknown as MaterialisedMerchantRow[];
+}
+
 // ── Main CLI Execution ────────────────────────────────────────────────────────
 
 async function main() {
@@ -445,36 +565,44 @@ async function main() {
 
     if (row && row.n > 0) {
       hasSqlite = true;
-      const rows = db
-        .prepare(
-          `SELECT event_name, raw_data, timestamp FROM events
-           WHERE event_name IN ('subscribed', 'cancelled', 'cancelled_with_refund')
-           ORDER BY timestamp ASC`,
-        )
-        .all() as Array<{
-        event_name: string;
-        raw_data: string;
-        timestamp: number;
-      }>;
 
-      for (const r of rows) {
-        try {
-          const parsed = JSON.parse(r.raw_data);
-          const user = parsed.user || parsed.address || "";
-          const merchant = parsed.merchant || undefined;
-          const amount = parsed.amount?.toString() || undefined;
-          const interval = parsed.interval?.toString() || undefined;
+      // Prefer the materialised `subscriptions` table when available.
+      const materialised = loadEventsFromMaterialisedState(db);
 
-          events.push({
-            eventName: r.event_name,
-            user,
-            timestamp: r.timestamp,
-            merchant,
-            amount,
-            interval,
-          });
-        } catch {
-          // Skip malformed rows
+      if (materialised !== null) {
+        events = materialised;
+      } else {
+        const rows = db
+          .prepare(
+            `SELECT event_name, raw_data, timestamp FROM events
+             WHERE event_name IN ('subscribed', 'cancelled', 'cancelled_with_refund')
+             ORDER BY timestamp ASC`,
+          )
+          .all() as Array<{
+          event_name: string;
+          raw_data: string;
+          timestamp: number;
+        }>;
+
+        for (const r of rows) {
+          try {
+            const parsed = JSON.parse(r.raw_data);
+            const user = parsed.user || parsed.address || "";
+            const merchant = parsed.merchant || undefined;
+            const amount = parsed.amount?.toString() || undefined;
+            const interval = parsed.interval?.toString() || undefined;
+
+            events.push({
+              eventName: r.event_name,
+              user,
+              timestamp: r.timestamp,
+              merchant,
+              amount,
+              interval,
+            });
+          } catch {
+            // Skip malformed rows
+          }
         }
       }
     }

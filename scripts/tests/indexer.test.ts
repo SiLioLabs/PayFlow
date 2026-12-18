@@ -12,6 +12,7 @@ import {
   openDatabase,
   parseEvent,
   pollOnce,
+  rebuildMaterialisedState,
   stableEventKey,
   type EventSource,
 } from "../indexer.js";
@@ -254,6 +255,105 @@ describe.each(backends)("pollOnce (%s)", (_name, makeBackend) => {
     await store.upsertEvents([{ ...event, amount: "999" }]);
     await store.close();
     expect(await backend.ids()).toEqual([event.id]);
+  });
+});
+
+describe("materialised current-state tables", () => {
+  /** Build an RPC-shaped event with an explicit event name and actor address. */
+  function namedEvent(
+    ledger: number,
+    name: string,
+    address: string,
+    value: Record<string, unknown> = {},
+  ): FakeEvent {
+    const e = rpcEvent(ledger, 1, 0, 0, name);
+    e.topic = [name, address];
+    e.value = value;
+    return e;
+  }
+
+  function snapshot(dbFile: string, table: string): unknown[] {
+    const db = openDatabase(dbFile);
+    const rows = db.prepare(`SELECT * FROM ${table} ORDER BY 1`).all();
+    db.close();
+    return rows;
+  }
+
+  const sequence: FakeEvent[] = [
+    namedEvent(100, "subscribed", "GUSER1", { amount: 100, interval: 30 }),
+    namedEvent(101, "charged", "GUSER1", { amount: 100 }),
+    namedEvent(102, "paused", "GUSER1", {}),
+    namedEvent(103, "resumed", "GUSER1", {}),
+    namedEvent(104, "charged", "GUSER1", { amount: 100 }),
+    namedEvent(105, "cancelled", "GUSER1", {}),
+    namedEvent(106, "subscribed", "GUSER2", { amount: 250, interval: 7 }),
+  ];
+
+  it("keeps subscriptions and merchants consistent with the ingested events", () => {
+    const db = openDatabase(dbFile);
+    initSchema(db);
+    const result = indexEvents(db, new EventDedupCache(), sequence);
+    expect(result.written).toBe(sequence.length);
+
+    const subs = db.prepare("SELECT * FROM subscriptions ORDER BY address").all() as Record<string, unknown>[];
+    expect(subs).toHaveLength(2);
+    const sub1 = subs.find((s) => s.address === "GUSER1")!;
+    const sub2 = subs.find((s) => s.address === "GUSER2")!;
+    expect(sub1.status).toBe("cancelled");
+    expect(sub2.status).toBe("active");
+
+    const merchants = db.prepare("SELECT * FROM merchants ORDER BY address").all() as Record<string, unknown>[];
+    expect(merchants.map((m) => m.address)).toEqual(["GUSER1", "GUSER2"]);
+    db.close();
+  });
+
+  it("rebuildMaterialisedState reproduces the same state as a fresh replay", () => {
+    const db = openDatabase(dbFile);
+    initSchema(db);
+    indexEvents(db, new EventDedupCache(), sequence);
+    const subsBefore = db.prepare("SELECT * FROM subscriptions ORDER BY address").all();
+    const merchantsBefore = db.prepare("SELECT * FROM merchants ORDER BY address").all();
+    db.close();
+
+    // Rebuild from the stored events and compare against the incremental state.
+    const rebuildDb = openDatabase(dbFile);
+    rebuildMaterialisedState(rebuildDb);
+    const subsAfter = rebuildDb.prepare("SELECT * FROM subscriptions ORDER BY address").all();
+    const merchantsAfter = rebuildDb.prepare("SELECT * FROM merchants ORDER BY address").all();
+    rebuildDb.close();
+
+    expect(subsAfter).toEqual(subsBefore);
+    expect(merchantsAfter).toEqual(merchantsBefore);
+
+    // A fresh database replaying the same events yields identical tables.
+    const freshFile = join(dir, "fresh.db");
+    const freshDb = openDatabase(freshFile);
+    initSchema(freshDb);
+    indexEvents(freshDb, new EventDedupCache(), sequence);
+    const freshSubs = freshDb.prepare("SELECT * FROM subscriptions ORDER BY address").all();
+    const freshMerchants = freshDb.prepare("SELECT * FROM merchants ORDER BY address").all();
+    freshDb.close();
+
+    expect(subsAfter).toEqual(freshSubs);
+    expect(merchantsAfter).toEqual(freshMerchants);
+  });
+
+  it("rolls back the event insert when state application fails", () => {
+    const db = openDatabase(dbFile);
+    initSchema(db);
+    // Force state application to fail by making the subscriptions table read-only
+    // via a trigger that aborts on insert.
+    db.exec(`
+      CREATE TRIGGER fail_subscriptions BEFORE INSERT ON subscriptions
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated state failure');
+      END;
+    `);
+    const event = namedEvent(200, "subscribed", "GUSER9", { amount: 10, interval: 1 });
+    expect(() => indexEvents(db, new EventDedupCache(), [event])).toThrow();
+    const count = (db.prepare("SELECT COUNT(*) AS n FROM events").get() as { n: number }).n;
+    db.close();
+    expect(count).toBe(0);
   });
 });
 

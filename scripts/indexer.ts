@@ -333,8 +333,445 @@ const INSERT_SQL = `
     result_code = excluded.result_code
 `;
 
+// ── Materialised State ────────────────────────────────────────────────────────
+
+/** Current-state row for a subscription, derived from the event stream. */
+export interface SubscriptionState {
+  subscription_id: string;
+  subscriber: string;
+  merchant: string | null;
+  amount: string | null;
+  token: string | null;
+  status: "active" | "cancelled" | "paused" | "completed";
+  created_at: number;
+  updated_at: number;
+  last_charged_at: number | null;
+  next_charge_at: number | null;
+  charge_count: number;
+  total_charged: string;
+  trial_ends_at: number | null;
+  cancelled_at: number | null;
+  last_ledger: number;
+}
+
+/** Current-state row for a merchant, derived from the event stream. */
+export interface MerchantState {
+  merchant_id: string;
+  total_charged: string;
+  total_fees: string;
+  charge_count: number;
+  active_subscriptions: number;
+  created_at: number;
+  updated_at: number;
+  last_ledger: number;
+}
+
+/** State mutations produced by a single event. */
+export interface StateMutation {
+  subscription?: SubscriptionState;
+  merchant?: MerchantState;
+}
+
+/** Default billing period (seconds) used to project `next_charge_at`. */
+const DEFAULT_PERIOD_SECONDS = 30 * 24 * 60 * 60;
+
+function addAmounts(a: string | null, b: string | null): string {
+  try {
+    return (BigInt(a ?? "0") + BigInt(b ?? "0")).toString();
+  } catch {
+    return a ?? "0";
+  }
+}
+
+function subscriptionIdOf(e: IndexedEvent): string {
+  const raw = e.raw_data;
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const candidate =
+        parsed?.["subscription_id"] ?? parsed?.["subscriptionId"] ?? parsed?.["id"];
+      if (candidate !== undefined && candidate !== null) return String(candidate);
+    } catch {
+      // ignore malformed raw_data
+    }
+  }
+  return e.address || e.id;
+}
+
+function merchantIdOf(e: IndexedEvent): string | null {
+  if (e.merchant) return e.merchant;
+  if (e.raw_data) {
+    try {
+      const parsed = JSON.parse(e.raw_data) as Record<string, unknown>;
+      const candidate = parsed?.["merchant"] ?? parsed?.["merchant_id"];
+      if (candidate !== undefined && candidate !== null) return String(candidate);
+    } catch {
+      // ignore malformed raw_data
+    }
+  }
+  return null;
+}
+
+function periodOf(e: IndexedEvent): number {
+  if (e.raw_data) {
+    try {
+      const parsed = JSON.parse(e.raw_data) as Record<string, unknown>;
+      const candidate = parsed?.["period"] ?? parsed?.["interval"];
+      if (candidate !== undefined && candidate !== null) {
+        const n = Number(candidate);
+        if (Number.isFinite(n) && n > 0) return n;
+      }
+    } catch {
+      // ignore malformed raw_data
+    }
+  }
+  return DEFAULT_PERIOD_SECONDS;
+}
+
 /**
- * Upsert a batch of events inside a single transaction for throughput.
+ * Pure function: derive the materialised-state mutations for a single event.
+ *
+ * `existing` is the current subscription row (if any) and `existingMerchant`
+ * the current merchant row (if any). Returns the rows that should be upserted;
+ * an empty object means the event does not affect materialised state.
+ */
+export function applyEventToState(
+  e: IndexedEvent,
+  existing?: SubscriptionState | null,
+  existingMerchant?: MerchantState | null,
+): StateMutation {
+  const name = e.event_name;
+  const subId = subscriptionIdOf(e);
+  const merchantId = merchantIdOf(e);
+  const ts = e.timestamp;
+
+  const baseSub: SubscriptionState = existing
+    ? { ...existing }
+    : {
+        subscription_id: subId,
+        subscriber: e.address,
+        merchant: merchantId,
+        amount: e.amount,
+        token: e.token,
+        status: "active",
+        created_at: ts,
+        updated_at: ts,
+        last_charged_at: null,
+        next_charge_at: null,
+        charge_count: 0,
+        total_charged: "0",
+        trial_ends_at: null,
+        cancelled_at: null,
+        last_ledger: e.ledger,
+      };
+
+  const baseMerchant: MerchantState | null = merchantId
+    ? existingMerchant
+      ? { ...existingMerchant }
+      : {
+          merchant_id: merchantId,
+          total_charged: "0",
+          total_fees: "0",
+          charge_count: 0,
+          active_subscriptions: 0,
+          created_at: ts,
+          updated_at: ts,
+          last_ledger: e.ledger,
+        }
+    : null;
+
+  const mutation: StateMutation = {};
+
+  switch (name) {
+    case "subscribed": {
+      baseSub.subscriber = e.address || baseSub.subscriber;
+      baseSub.merchant = merchantId ?? baseSub.merchant;
+      baseSub.amount = e.amount ?? baseSub.amount;
+      baseSub.token = e.token ?? baseSub.token;
+      baseSub.status = "active";
+      baseSub.created_at = existing ? baseSub.created_at : ts;
+      baseSub.updated_at = ts;
+      baseSub.last_ledger = e.ledger;
+      if (baseSub.next_charge_at === null) {
+        baseSub.next_charge_at = ts + periodOf(e);
+      }
+      mutation.subscription = baseSub;
+      if (baseMerchant) {
+        baseMerchant.active_subscriptions += 1;
+        baseMerchant.updated_at = ts;
+        baseMerchant.last_ledger = e.ledger;
+        mutation.merchant = baseMerchant;
+      }
+      break;
+    }
+    case "cancelled":
+    case "cancelled_with_refund": {
+      const wasActive = baseSub.status === "active" || baseSub.status === "paused";
+      baseSub.status = "cancelled";
+      baseSub.cancelled_at = ts;
+      baseSub.updated_at = ts;
+      baseSub.next_charge_at = null;
+      baseSub.last_ledger = e.ledger;
+      mutation.subscription = baseSub;
+      if (baseMerchant && wasActive) {
+        baseMerchant.active_subscriptions = Math.max(0, baseMerchant.active_subscriptions - 1);
+        baseMerchant.updated_at = ts;
+        baseMerchant.last_ledger = e.ledger;
+        mutation.merchant = baseMerchant;
+      }
+      break;
+    }
+    case "paused": {
+      baseSub.status = "paused";
+      baseSub.updated_at = ts;
+      baseSub.next_charge_at = null;
+      baseSub.last_ledger = e.ledger;
+      mutation.subscription = baseSub;
+      break;
+    }
+    case "resumed": {
+      baseSub.status = "active";
+      baseSub.updated_at = ts;
+      baseSub.next_charge_at = ts + periodOf(e);
+      baseSub.last_ledger = e.ledger;
+      mutation.subscription = baseSub;
+      break;
+    }
+    case "charged": {
+      baseSub.status = baseSub.status === "cancelled" ? baseSub.status : "active";
+      baseSub.last_charged_at = ts;
+      baseSub.updated_at = ts;
+      baseSub.charge_count += 1;
+      baseSub.total_charged = addAmounts(baseSub.total_charged, e.amount);
+      baseSub.next_charge_at = ts + periodOf(e);
+      baseSub.last_ledger = e.ledger;
+      mutation.subscription = baseSub;
+      if (baseMerchant) {
+        baseMerchant.total_charged = addAmounts(baseMerchant.total_charged, e.amount);
+        baseMerchant.total_fees = addAmounts(baseMerchant.total_fees, e.fee_amount);
+        baseMerchant.charge_count += 1;
+        baseMerchant.updated_at = ts;
+        baseMerchant.last_ledger = e.ledger;
+        mutation.merchant = baseMerchant;
+      }
+      break;
+    }
+    case "trial_extended": {
+      baseSub.trial_ends_at = ts + periodOf(e);
+      baseSub.updated_at = ts;
+      baseSub.last_ledger = e.ledger;
+      mutation.subscription = baseSub;
+      break;
+    }
+    case "grace_period_started":
+    case "grace_period_extended": {
+      baseSub.updated_at = ts;
+      baseSub.last_ledger = e.ledger;
+      mutation.subscription = baseSub;
+      break;
+    }
+    default:
+      break;
+  }
+
+  return mutation;
+}
+
+const UPSERT_SUBSCRIPTION_SQL = `
+  INSERT INTO subscriptions(
+    subscription_id, subscriber, merchant, amount, token, status,
+    created_at, updated_at, last_charged_at, next_charge_at,
+    charge_count, total_charged, trial_ends_at, cancelled_at, last_ledger
+  ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(subscription_id) DO UPDATE SET
+    subscriber      = excluded.subscriber,
+    merchant        = excluded.merchant,
+    amount          = excluded.amount,
+    token           = excluded.token,
+    status          = excluded.status,
+    updated_at      = excluded.updated_at,
+    last_charged_at = excluded.last_charged_at,
+    next_charge_at  = excluded.next_charge_at,
+    charge_count    = excluded.charge_count,
+    total_charged   = excluded.total_charged,
+    trial_ends_at   = excluded.trial_ends_at,
+    cancelled_at    = excluded.cancelled_at,
+    last_ledger     = excluded.last_ledger
+`;
+
+const UPSERT_MERCHANT_SQL = `
+  INSERT INTO merchants(
+    merchant_id, total_charged, total_fees, charge_count,
+    active_subscriptions, created_at, updated_at, last_ledger
+  ) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(merchant_id) DO UPDATE SET
+    total_charged        = excluded.total_charged,
+    total_fees           = excluded.total_fees,
+    charge_count         = excluded.charge_count,
+    active_subscriptions = excluded.active_subscriptions,
+    updated_at           = excluded.updated_at,
+    last_ledger          = excluded.last_ledger
+`;
+
+function readSubscription(db: DatabaseSync, id: string): SubscriptionState | null {
+  const row = db
+    .prepare("SELECT * FROM subscriptions WHERE subscription_id = ?")
+    .get(id) as Record<string, unknown> | undefined;
+  if (!row) return null;
+  return {
+    subscription_id: String(row["subscription_id"]),
+    subscriber: String(row["subscriber"] ?? ""),
+    merchant: row["merchant"] === null || row["merchant"] === undefined ? null : String(row["merchant"]),
+    amount: row["amount"] === null || row["amount"] === undefined ? null : String(row["amount"]),
+    token: row["token"] === null || row["token"] === undefined ? null : String(row["token"]),
+    status: (row["status"] as SubscriptionState["status"]) ?? "active",
+    created_at: Number(row["created_at"] ?? 0),
+    updated_at: Number(row["updated_at"] ?? 0),
+    last_charged_at:
+      row["last_charged_at"] === null || row["last_charged_at"] === undefined
+        ? null
+        : Number(row["last_charged_at"]),
+    next_charge_at:
+      row["next_charge_at"] === null || row["next_charge_at"] === undefined
+        ? null
+        : Number(row["next_charge_at"]),
+    charge_count: Number(row["charge_count"] ?? 0),
+    total_charged: String(row["total_charged"] ?? "0"),
+    trial_ends_at:
+      row["trial_ends_at"] === null || row["trial_ends_at"] === undefined
+        ? null
+        : Number(row["trial_ends_at"]),
+    cancelled_at:
+      row["cancelled_at"] === null || row["cancelled_at"] === undefined
+        ? null
+        : Number(row["cancelled_at"]),
+    last_ledger: Number(row["last_ledger"] ?? 0),
+  };
+}
+
+function readMerchant(db: DatabaseSync, id: string): MerchantState | null {
+  const row = db
+    .prepare("SELECT * FROM merchants WHERE merchant_id = ?")
+    .get(id) as Record<string, unknown> | undefined;
+  if (!row) return null;
+  return {
+    merchant_id: String(row["merchant_id"]),
+    total_charged: String(row["total_charged"] ?? "0"),
+    total_fees: String(row["total_fees"] ?? "0"),
+    charge_count: Number(row["charge_count"] ?? 0),
+    active_subscriptions: Number(row["active_subscriptions"] ?? 0),
+    created_at: Number(row["created_at"] ?? 0),
+    updated_at: Number(row["updated_at"] ?? 0),
+    last_ledger: Number(row["last_ledger"] ?? 0),
+  };
+}
+
+function writeMutation(db: DatabaseSync, mutation: StateMutation): void {
+  if (mutation.subscription) {
+    const s = mutation.subscription;
+    db.prepare(UPSERT_SUBSCRIPTION_SQL).run(
+      s.subscription_id,
+      s.subscriber,
+      s.merchant,
+      s.amount,
+      s.token,
+      s.status,
+      s.created_at,
+      s.updated_at,
+      s.last_charged_at,
+      s.next_charge_at,
+      s.charge_count,
+      s.total_charged,
+      s.trial_ends_at,
+      s.cancelled_at,
+      s.last_ledger,
+    );
+  }
+  if (mutation.merchant) {
+    const m = mutation.merchant;
+    db.prepare(UPSERT_MERCHANT_SQL).run(
+      m.merchant_id,
+      m.total_charged,
+      m.total_fees,
+      m.charge_count,
+      m.active_subscriptions,
+      m.created_at,
+      m.updated_at,
+      m.last_ledger,
+    );
+  }
+}
+
+/**
+ * Apply a batch of events to the materialised `subscriptions` / `merchants`
+ * tables. Must be called inside an open transaction (see `upsertEvents`).
+ */
+export function applyEventsToState(db: DatabaseSync, events: IndexedEvent[]): void {
+  for (const e of events) {
+    const subId = subscriptionIdOf(e);
+    const merchantId = merchantIdOf(e);
+    const existing = readSubscription(db, subId);
+    const existingMerchant = merchantId ? readMerchant(db, merchantId) : null;
+    const mutation = applyEventToState(e, existing, existingMerchant);
+    writeMutation(db, mutation);
+  }
+}
+
+/**
+ * Rebuild the materialised `subscriptions` and `merchants` tables from scratch
+ * by replaying every row in `events` in ledger/timestamp order. Runs in a
+ * single transaction so readers never observe a half-rebuilt state.
+ */
+export function rebuildMaterialisedState(db: DatabaseSync): { events: number } {
+  const rows = db
+    .prepare(
+      `SELECT id, event_name, schema_version, address, amount, ledger, timestamp,
+              tx_hash, raw_data, merchant, fee_amount, token, result_code
+         FROM events
+        ORDER BY ledger ASC, timestamp ASC, id ASC`,
+    )
+    .all() as Record<string, unknown>[];
+
+  db.exec("BEGIN");
+  try {
+    db.exec("DELETE FROM subscriptions");
+    db.exec("DELETE FROM merchants");
+    for (const row of rows) {
+      const event: IndexedEvent = {
+        id: String(row["id"]),
+        event_name: String(row["event_name"]),
+        schema_version: (Number(row["schema_version"]) === 2 ? 2 : 1) as 1 | 2,
+        address: String(row["address"] ?? ""),
+        amount: row["amount"] === null || row["amount"] === undefined ? null : String(row["amount"]),
+        ledger: Number(row["ledger"] ?? 0),
+        timestamp: Number(row["timestamp"] ?? 0),
+        tx_hash: String(row["tx_hash"] ?? ""),
+        raw_data: String(row["raw_data"] ?? "null"),
+        merchant: row["merchant"] === null || row["merchant"] === undefined ? null : String(row["merchant"]),
+        fee_amount:
+          row["fee_amount"] === null || row["fee_amount"] === undefined
+            ? null
+            : String(row["fee_amount"]),
+        token: row["token"] === null || row["token"] === undefined ? null : String(row["token"]),
+        result_code:
+          row["result_code"] === null || row["result_code"] === undefined
+            ? null
+            : String(row["result_code"]),
+      };
+      applyEventsToState(db, [event]);
+    }
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+  return { events: rows.length };
+}
+
+/**
+ * Upsert a batch of events inside a single transaction for throughput, and
+ * update the materialised `subscriptions` / `merchants` tables in the same
+ * transaction so current state can never drift from the event log.
  * Returns the number of rows actually written (new inserts + updates).
  */
 export function upsertEvents(db: DatabaseSync, events: IndexedEvent[]): number {
@@ -359,6 +796,7 @@ export function upsertEvents(db: DatabaseSync, events: IndexedEvent[]): number {
         e.result_code,
       );
     }
+    applyEventsToState(db, events);
     db.exec("COMMIT");
   } catch (err) {
     db.exec("ROLLBACK");
