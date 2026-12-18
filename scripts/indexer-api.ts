@@ -34,6 +34,7 @@
  *   tsx indexer-api.ts --openapi  # print the OpenAPI document and exit
  */
 import http from "node:http";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,6 +59,12 @@ export interface ApiConfig {
   corsOrigins: string[];
   defaultLimit: number;
   maxLimit: number;
+  /** Configured API keys (plaintext, from API_KEYS). Empty disables authentication. */
+  apiKeys: string[];
+  /** Token-bucket capacity per client. 0 disables rate limiting. */
+  rateLimitCapacity: number;
+  /** Tokens refilled per second per client. 0 disables rate limiting. */
+  rateLimitRefillPerSecond: number;
 }
 
 function intEnv(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -65,6 +72,14 @@ function intEnv(env: NodeJS.ProcessEnv, name: string, fallback: number): number 
   if (raw === undefined || raw === "") return fallback;
   const n = Number(raw);
   if (!Number.isInteger(n) || n < 1) throw new Error(`${name} must be a positive integer (got "${raw}")`);
+  return n;
+}
+
+function nonNegativeNumberEnv(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) throw new Error(`${name} must be a non-negative number (got "${raw}")`);
   return n;
 }
 
@@ -79,11 +94,90 @@ export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       .filter(Boolean),
     defaultLimit: intEnv(env, "API_DEFAULT_LIMIT", 50),
     maxLimit: intEnv(env, "API_MAX_LIMIT", 500),
+    apiKeys: (env.API_KEYS ?? "")
+      .split(",")
+      .map((k) => k.trim())
+      .filter(Boolean),
+    rateLimitCapacity: nonNegativeNumberEnv(env, "API_RATE_LIMIT_CAPACITY", 0),
+    rateLimitRefillPerSecond: nonNegativeNumberEnv(env, "API_RATE_LIMIT_REFILL_PER_SECOND", 0),
   };
   if (config.defaultLimit > config.maxLimit) {
     throw new Error("API_DEFAULT_LIMIT must not exceed API_MAX_LIMIT");
   }
   return config;
+}
+
+// ── Authentication & rate limiting ───────────────────────────────────────────
+
+function sha256(value: string): Buffer {
+  return createHash("sha256").update(value, "utf8").digest();
+}
+
+/** Constant-time comparison of a presented key against the configured keys. */
+export function isAuthorizedKey(presented: string | undefined, configuredKeys: string[]): boolean {
+  if (configuredKeys.length === 0) return true;
+  if (!presented) return false;
+  const presentedHash = sha256(presented);
+  let matched = false;
+  for (const key of configuredKeys) {
+    const expectedHash = sha256(key);
+    if (timingSafeEqual(presentedHash, expectedHash)) matched = true;
+  }
+  return matched;
+}
+
+interface Bucket {
+  tokens: number;
+  lastRefillMs: number;
+}
+
+export interface RateLimiter {
+  /** Consume one token for `clientId`. Returns 0 if allowed, else seconds to wait. */
+  consume(clientId: string): number;
+}
+
+export function createRateLimiter(capacity: number, refillPerSecond: number): RateLimiter {
+  const buckets = new Map<string, Bucket>();
+  const enabled = capacity > 0 && refillPerSecond > 0;
+  return {
+    consume(clientId: string): number {
+      if (!enabled) return 0;
+      const now = Date.now();
+      let bucket = buckets.get(clientId);
+      if (!bucket) {
+        bucket = { tokens: capacity, lastRefillMs: now };
+        buckets.set(clientId, bucket);
+      } else {
+        const elapsedSec = (now - bucket.lastRefillMs) / 1000;
+        if (elapsedSec > 0) {
+          bucket.tokens = Math.min(capacity, bucket.tokens + elapsedSec * refillPerSecond);
+          bucket.lastRefillMs = now;
+        }
+      }
+      if (bucket.tokens >= 1) {
+        bucket.tokens -= 1;
+        return 0;
+      }
+      const deficit = 1 - bucket.tokens;
+      return Math.max(1, Math.ceil(deficit / refillPerSecond));
+    },
+  };
+}
+
+function extractApiKey(req: http.IncomingMessage): string | undefined {
+  const header = req.headers["x-api-key"];
+  if (typeof header === "string" && header.trim() !== "") return header.trim();
+  const auth = req.headers.authorization;
+  if (typeof auth === "string" && auth.toLowerCase().startsWith("bearer ")) {
+    const token = auth.slice(7).trim();
+    if (token !== "") return token;
+  }
+  return undefined;
+}
+
+function clientIdentifier(req: http.IncomingMessage, apiKey: string | undefined): string {
+  if (apiKey) return `key:${sha256(apiKey).toString("hex")}`;
+  return `ip:${req.socket.remoteAddress ?? "unknown"}`;
 }
 
 // ── Errors ───────────────────────────────────────────────────────────────────
@@ -341,6 +435,17 @@ const errorResponses = (codes: Array<[string, string]>): Record<string, unknown>
     ]),
   );
 
+const rateLimitResponse = {
+  description: "Rate limit exceeded.",
+  headers: {
+    "Retry-After": {
+      description: "Seconds until the next request may be attempted.",
+      schema: { type: "integer", minimum: 1 },
+    },
+  },
+  content: { "application/json": { schema: errorRef } },
+};
+
 /** Build the OpenAPI 3.0 document from the route table (so it cannot drift). */
 export function buildOpenApiSpec(
   config: Pick<ApiConfig, "defaultLimit" | "maxLimit"> = { defaultLimit: 50, maxLimit: 500 },
@@ -360,14 +465,17 @@ export function buildOpenApiSpec(
     paths[r.path] = {
       get: {
         summary: r.summary,
+        security: [{ ApiKeyAuth: [] }],
         parameters: r.parameters,
         responses: {
           "200": { description: "OK", content: { "application/json": { schema: { $ref: `#/components/schemas/${r.schema}` } } } },
           ...errorResponses([
             ["400", "Invalid path or query parameter."],
+            ["401", "Missing or invalid API key."],
             ["500", "Internal error."],
             ["503", "Database unavailable."],
           ]),
+          "429": rateLimitResponse,
         },
       },
     };
@@ -393,6 +501,15 @@ export function buildOpenApiSpec(
     },
     paths: Object.fromEntries(Object.entries(paths).sort(([a], [b]) => a.localeCompare(b))),
     components: {
+      securitySchemes: {
+        ApiKeyAuth: {
+          type: "apiKey",
+          in: "header",
+          name: "X-API-Key",
+          description:
+            "Optional API key. Required only when API_KEYS is configured on the server. A Bearer token in the Authorization header is also accepted.",
+        },
+      },
       schemas: {
         Error: {
           type: "object",
@@ -488,6 +605,7 @@ export interface IndexerApi {
 export function createApiServer(config: ApiConfig): IndexerApi {
   const routes = buildRoutes(config);
   const openapi = JSON.stringify(buildOpenApiSpec(config));
+  const limiter = createRateLimiter(config.rateLimitCapacity, config.rateLimitRefillPerSecond);
   let db: DatabaseSync | null = null;
 
   /** Lazily open (and re-open after failure) the read-only connection. */
@@ -545,6 +663,21 @@ export function createApiServer(config: ApiConfig): IndexerApi {
       if (url.pathname === "/health") {
         getDb().prepare("SELECT 1").get();
         return send(res, 200, { status: "ok" }, headers);
+      }
+
+      const apiKey = extractApiKey(req);
+      if (!isAuthorizedKey(apiKey, config.apiKeys)) {
+        throw new ApiError(401, "unauthorized", "Missing or invalid API key");
+      }
+
+      const retryAfter = limiter.consume(clientIdentifier(req, apiKey));
+      if (retryAfter > 0) {
+        return send(
+          res,
+          429,
+          { error: { code: "rate_limited", message: "Rate limit exceeded" } },
+          { ...headers, "Retry-After": String(retryAfter) },
+        );
       }
 
       let matched: ReturnType<typeof matchRoute>;
@@ -605,6 +738,9 @@ async function main(): Promise<void> {
     db: config.dbFile,
     cors_origins: config.corsOrigins,
     max_limit: config.maxLimit,
+    auth_enabled: config.apiKeys.length > 0,
+    rate_limit_capacity: config.rateLimitCapacity,
+    rate_limit_refill_per_second: config.rateLimitRefillPerSecond,
   });
   const stop = (): void => {
     void api.close().then(() => process.exit(0));
