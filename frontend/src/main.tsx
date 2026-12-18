@@ -4,6 +4,10 @@ import App from "./App";
 import ErrorBoundary, { type ErrorReporter } from "./components/ErrorBoundary";
 import { RpcHealthProvider } from "./context/RpcHealthContext";
 import { ShortcutRegistryProvider } from "./context/ShortcutRegistry";
+// Global stylesheet entry. `index.css` is now a thin aggregator that imports
+// the split stylesheets in cascade order:
+//   tokens.css -> base.css -> utilities.css -> components.css
+// Keep this single import so the cascade order stays centralized in one place.
 import "./index.css";
 
 // ── Optional error reporter ───────────────────────────────────────────────────
