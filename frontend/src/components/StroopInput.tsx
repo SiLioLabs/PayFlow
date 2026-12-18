@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { MAX_STROOPS } from "../constants";
-import { stroopsToXlm, formatInteger } from "../utils/format";
+import { stroopsToXlm, formatInteger, formatAmount, parseAmount } from "../utils/format";
 import { useDebounce } from "../hooks/useDebounce";
 import { useAmountDisplay } from "../hooks/useAmountDisplay";
 import { validateStroopAmount } from "../utils/validation";
@@ -45,7 +45,7 @@ export default function StroopInput({
   isInvalid,
   ariaDescribedBy,
 }: Props) {
-  const { unit } = useAmountDisplay();
+  const { unit, decimals } = useAmountDisplay();
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [lastValue, setLastValue] = useState(value);
@@ -57,7 +57,7 @@ export default function StroopInput({
     if (initialValue !== undefined && initialValue !== null) {
       setConvertedStroops(initialValue);
       if (unit === "XLM") {
-        setValue(stroopsToXlm(initialValue));
+        setValue(formatAmount(initialValue, decimals));
       } else {
         setValue(initialValue.toString());
       }
@@ -68,12 +68,13 @@ export default function StroopInput({
   useEffect(() => {
     if (convertedStroops !== null) {
       if (unit === "XLM") {
-        setValue(stroopsToXlm(convertedStroops));
+        setValue(formatAmount(convertedStroops, decimals));
       } else {
         setValue(convertedStroops.toString());
       }
     }
   }, [unit]); // eslint-disable-line react-hooks/exhaustive-deps
+>>>> End of search
 
   useEffect(() => {
     if (value !== lastValue) {
@@ -110,9 +111,13 @@ export default function StroopInput({
     if (unit === "XLM") {
       return `${formatInteger(stroops)} STROOP`;
     } else {
-      return `${stroopsToXlm(stroops)} XLM`;
+      return `${formatAmount(stroops, decimals)} XLM`;
     }
   };
+
+  // Smallest representable unit in the currently selected display unit.
+  const stepValue = unit === "XLM" ? formatAmount(1n, decimals) : "1";
+  const placeholderValue = unit === "XLM" ? formatAmount(5n * 10n ** BigInt(decimals), decimals) : "50000000";
 
   return (
     <label className="form-group" htmlFor={id}>
@@ -124,9 +129,9 @@ export default function StroopInput({
         data-testid={testId}
         className={`input ${stateClass}`.trim()}
         type="number"
-        min={unit === "XLM" ? "0.0000001" : "1"}
-        step={unit === "XLM" ? "0.0000001" : "1"}
-        placeholder={unit === "XLM" ? "5" : "50000000"}
+        min={unit === "XLM" ? stepValue : "1"}
+        step={stepValue}
+        placeholder={placeholderValue}
         value={value}
         onChange={handleChange}
         onBlur={handleBlur}

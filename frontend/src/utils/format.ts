@@ -15,7 +15,116 @@
  * silently loses precision.
  */
 
-import { STROOPS_PER_XLM_BIGINT } from "../constants";
+import { STROOPS_PER_XLM_BIGINT, TOKEN_DECIMALS } from "../constants";
+
+// ---------------------------------------------------------------------------
+// Token-decimals-aware amount parsing / formatting (BigInt-safe)
+// ---------------------------------------------------------------------------
+
+/** Options for {@link formatAmount}. */
+export interface FormatAmountOptions {
+  /** BCP 47 locale tag used for thousands grouping. Defaults to "en-US". */
+  locale?: string;
+  /** Drop trailing fractional zeros (and a dangling decimal point). */
+  trimTrailingZeros?: boolean;
+  /** Apply locale-aware thousands grouping to the integer part. Defaults to true. */
+  group?: boolean;
+}
+
+function assertDecimals(decimals: number, fnName: string): void {
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) {
+    throw new RangeError(`${fnName}: invalid decimals ${decimals}`);
+  }
+}
+
+/**
+ * Parse a human-readable decimal amount string into the smallest token unit
+ * (bigint), e.g. parseAmount("1.5", 7) → 15_000_000n.
+ *
+ * The input is trimmed and must be a non-negative decimal string with at most
+ * `decimals` fractional digits. No floating-point arithmetic is used: the
+ * integer and fractional parts are concatenated as strings and converted once
+ * with BigInt, so values up to the full i128 range round-trip exactly.
+ *
+ * Throws RangeError on invalid input (empty, non-numeric, multiple dots,
+ * negative signs, or too many fractional digits).
+ */
+export function parseAmount(text: string, decimals: number): bigint {
+  assertDecimals(decimals, "parseAmount");
+  const trimmed = text.trim();
+  if (trimmed.length === 0) {
+    throw new RangeError(`parseAmount: empty amount string`);
+  }
+  const pattern = decimals === 0 ? /^\d+$/ : new RegExp(`^\\d+(\\.\\d{1,${decimals}})?$`);
+  if (!pattern.test(trimmed)) {
+    throw new RangeError(`parseAmount: invalid amount string "${text}"`);
+  }
+  const [intStr, fracStr = ""] = trimmed.split(".");
+  const fracPadded = fracStr.padEnd(decimals, "0");
+  return BigInt(intStr + fracPadded);
+}
+
+/**
+ * Format a bigint amount in the smallest token unit as a decimal string with
+ * exactly `decimals` fractional digits, e.g. formatAmount(15_000_000n, 7) →
+ * "1.5000000".
+ *
+ * All arithmetic is done on the decimal digit string, so values up to the full
+ * i128 range (2^127 - 1) format without precision loss. Locale grouping is
+ * applied to the integer part via a manual grouping pass using the locale's
+ * group separator (obtained from Intl.NumberFormat.formatToParts on a small
+ * sentinel value).
+ */
+export function formatAmount(
+  value: bigint,
+  decimals: number,
+  options: FormatAmountOptions = {},
+): string {
+  assertDecimals(decimals, "formatAmount");
+  const { locale = "en-US", trimTrailingZeros = false, group = true } = options;
+
+  const negative = value < 0n;
+  const abs = negative ? -value : value;
+  const digits = abs.toString();
+
+  let intStr: string;
+  let fracStr: string;
+  if (decimals === 0) {
+    intStr = digits;
+    fracStr = "";
+  } else {
+    const padded = digits.padStart(decimals + 1, "0");
+    intStr = padded.slice(0, padded.length - decimals);
+    fracStr = padded.slice(padded.length - decimals);
+  }
+
+  if (trimTrailingZeros && fracStr.length > 0) {
+    fracStr = fracStr.replace(/0+$/, "");
+  }
+
+  const formattedInt = group ? groupDigits(intStr, locale) : intStr;
+  const body = fracStr.length > 0 ? `${formattedInt}.${fracStr}` : formattedInt;
+  return negative ? `-${body}` : body;
+}
+
+/** Group a non-negative integer digit string using the locale's group separator. */
+function groupDigits(digits: string, locale: string): string {
+  let sep = ",";
+  try {
+    const parts = new Intl.NumberFormat(locale).formatToParts(1234);
+    const groupPart = parts.find((p) => p.type === "group");
+    if (groupPart) sep = groupPart.value;
+  } catch {
+    // fall back to comma
+  }
+  const groups: string[] = [];
+  let i = digits.length;
+  while (i > 0) {
+    groups.unshift(digits.slice(Math.max(0, i - 3), i));
+    i -= 3;
+  }
+  return groups.join(sep);
+}
 
 /**
  * Truncates a Stellar address or transaction hash for display, keeping the
@@ -34,15 +143,7 @@ export function formatAddress(addr: string, prefixLen = 6, suffixLen = 4): strin
  * No floating-point arithmetic is used.
  */
 export function stroopsToXlm(stroops: bigint): string {
-  const negative = stroops < 0n;
-  const abs = negative ? -stroops : stroops;
-
-  const intPart = abs / STROOPS_PER_XLM_BIGINT;
-  const fracPart = abs % STROOPS_PER_XLM_BIGINT;
-
-  // Zero-pad fractional part to 7 digits
-  const fracStr = fracPart.toString().padStart(7, "0");
-  return `${negative ? "-" : ""}${intPart}.${fracStr}`;
+  return formatAmount(stroops, TOKEN_DECIMALS, { group: false });
 }
 
 /**
@@ -52,14 +153,11 @@ export function stroopsToXlm(stroops: bigint): string {
  * places. Callers are responsible for input validation.
  */
 export function xlmToStroops(xlm: string): bigint {
-  const trimmed = xlm.trim();
-  if (!/^\d+(\.\d{1,7})?$/.test(trimmed)) {
+  try {
+    return parseAmount(xlm, TOKEN_DECIMALS);
+  } catch {
     throw new RangeError(`xlmToStroops: invalid XLM string "${xlm}"`);
   }
-  const [intStr, fracStr = ""] = trimmed.split(".");
-  // Pad or truncate fractional part to exactly 7 digits
-  const fracPadded = fracStr.padEnd(7, "0").slice(0, 7);
-  return BigInt(intStr) * STROOPS_PER_XLM_BIGINT + BigInt(fracPadded);
 }
 
 // ---------------------------------------------------------------------------
@@ -153,35 +251,7 @@ export function formatTimeWithSeconds(date: Date, locale?: string): string {
  */
 export function formatInteger(value: bigint | number, locale?: string): string {
   const n = typeof value === "bigint" ? value : BigInt(Math.trunc(value));
-  const negative = n < 0n;
-  const abs = negative ? -n : n;
-  const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
-
-  let formatted: string;
-  if (abs <= MAX_SAFE) {
-    formatted = Number(abs).toLocaleString(locale ?? "en-US");
-  } else {
-    // Manual grouping for values beyond safe integer range.
-    const digits = abs.toString();
-    const groups: string[] = [];
-    let i = digits.length;
-    while (i > 0) {
-      groups.unshift(digits.slice(Math.max(0, i - 3), i));
-      i -= 3;
-    }
-    // Use locale-appropriate separator: Intl.NumberFormat exposes the group
-    // separator via formatToParts on a known value.
-    let sep = ",";
-    try {
-      const parts = new Intl.NumberFormat(locale ?? "en-US").formatToParts(1234);
-      const groupPart = parts.find((p) => p.type === "group");
-      if (groupPart) sep = groupPart.value;
-    } catch {
-      // fall back to comma
-    }
-    formatted = groups.join(sep);
-  }
-  return negative ? `-${formatted}` : formatted;
+  return formatAmount(n, 0, { locale, group: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -206,16 +276,11 @@ export function displayAmount(stroops: string | number | bigint, unit: AmountUni
   const n = toBigIntStroops(stroops);
 
   if (unit === "XLM") {
-    const xlmStr = stroopsToXlm(n); // e.g. "1234567.0000001"
-    const dotIdx = xlmStr.indexOf(".");
-    const intPart = xlmStr.slice(0, dotIdx);
-    const fracPart = xlmStr.slice(dotIdx + 1);
-    const formattedInt = formatInteger(BigInt(intPart));
-    return `${formattedInt}.${fracPart} XLM`;
+    return `${formatAmount(n, TOKEN_DECIMALS, { group: true })} XLM`;
   }
 
   // STROOP: raw integer with comma separators
-  return `${formatInteger(n)} STROOP`;
+  return `${formatAmount(n, 0, { group: true })} STROOP`;
 }
 
 /**
@@ -225,7 +290,7 @@ export function displayAmount(stroops: string | number | bigint, unit: AmountUni
  */
 export function formatXlm(stroops: string | bigint): string {
   const n = typeof stroops === "bigint" ? stroops : BigInt(stroops);
-  return `${stroopsToXlm(n)} XLM`;
+  return `${formatAmount(n, TOKEN_DECIMALS, { group: false })} XLM`;
 }
 
 /**
