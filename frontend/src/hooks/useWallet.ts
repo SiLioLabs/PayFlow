@@ -15,7 +15,14 @@ import { useWalletStatus } from "./useWalletStatus";
 const STORAGE_KEY_PK = "pf_wallet_pk";
 const STORAGE_KEY_ID = "pf_wallet_id";
 
-export const AVAILABLE_WALLETS = [
+/**
+ * Registry of wallet adapters exposed by the app.
+ * Every adapter registered here must pass the shared contract suite
+ * (see `frontend/src/services/wallets/__tests__/walletContract.test.ts`).
+ * To add a new adapter: implement `WalletAdapter`, add it to this list,
+ * and register it in the contract suite.
+ */
+export const AVAILABLE_WALLETS: WalletAdapter[] = [
   new FreighterAdapter(),
   new XBullAdapter(),
   new LobstrAdapter(),
@@ -25,6 +32,12 @@ export const AVAILABLE_WALLETS = [
   new WalletConnectAdapter(),
 ];
 
+/** Look up a registered adapter by its stable id. */
+export function getAdapterById(id: string | null | undefined): WalletAdapter | null {
+  if (!id) return null;
+  return AVAILABLE_WALLETS.find((a) => a.id === id) || null;
+}
+
 export function useWallet() {
   const [publicKey, setPublicKey] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -32,8 +45,7 @@ export function useWallet() {
   const walletStatus = useWalletStatus();
   const { setConnected, reset, setConnecting, setError } = walletStatus;
 
-  const activeAdapter: WalletAdapter | null =
-    AVAILABLE_WALLETS.find((a) => a.id === activeAdapterId) || null;
+  const activeAdapter: WalletAdapter | null = getAdapterById(activeAdapterId);
 
   useEffect(() => {
     let mounted = true;
@@ -47,7 +59,7 @@ export function useWallet() {
         return;
       }
 
-      const adapter = AVAILABLE_WALLETS.find((a) => a.id === cachedId);
+      const adapter = getAdapterById(cachedId);
       if (!adapter) {
         localStorage.removeItem(STORAGE_KEY_PK);
         localStorage.removeItem(STORAGE_KEY_ID);
@@ -138,12 +150,16 @@ export function useWallet() {
         }
 
         const key = await adapter.connect();
+        if (!key) {
+          throw new Error(`${adapter.name} did not return a public key.`);
+        }
         localStorage.setItem(STORAGE_KEY_PK, key);
         localStorage.setItem(STORAGE_KEY_ID, adapter.id);
         setPublicKey(key);
         setActiveAdapterId(adapter.id);
         setConnected();
       } catch (e: unknown) {
+        // Propagate both missing-extension and user-rejection errors to the UI.
         const errorMsg = e instanceof Error ? e.message : "Failed to connect wallet";
         setError(errorMsg);
       }
@@ -159,6 +175,9 @@ export function useWallet() {
         throw new Error("Mainnet transaction cancelled");
       }
       const signed = await activeAdapter.signTransaction(xdr, NETWORK_PASSPHRASE);
+      if (!signed) {
+        throw new Error("Wallet did not return a signed transaction");
+      }
       const tx = new Transaction(signed, NETWORK_PASSPHRASE);
       const result = await server.sendTransaction(tx);
       return result.hash;
