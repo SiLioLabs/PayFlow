@@ -18,6 +18,7 @@ This guide covers developer setup, coding conventions, testing guidelines, styli
   - [What to Test](#what-to-test)
   - [Example Test Snippet](#example-test-snippet)
   - [Running Tests](#running-tests)
+  - [End-to-End Tests (Playwright)](#end-to-end-tests-playwright)
 - [Styling & CSS Design Tokens](#styling--css-design-tokens)
 - [Accessibility Requirements (a11y)](#accessibility-requirements-a11y)
 - [Pull Request Checklist](#pull-request-checklist)
@@ -191,6 +192,21 @@ cd frontend && npm test
 
 # Run a specific test file
 cd frontend && npm test -- src/__tests__/SubscribeForm.test.tsx
+```
+
+### End-to-End Tests (Playwright)
+
+The end-to-end suite lives in `frontend/e2e/` and uses Playwright with mocked wallet and RPC layers (`frontend/e2e/rpc-mock.ts`), so no network access or real wallet extension is required.
+
+```bash
+# 1. Install Playwright browsers (one-time setup)
+cd frontend && npx playwright install
+
+# 2. Run the full e2e suite
+cd frontend && npx playwright test
+
+# 3. Run a single spec file
+cd frontend && npx playwright test e2e/flows.spec.ts
 ```
 
 ---
