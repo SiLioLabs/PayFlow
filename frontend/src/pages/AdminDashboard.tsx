@@ -8,6 +8,7 @@ import BatchWhitelistPanel from "../components/admin/BatchWhitelistPanel";
 import AdminTransferPanel from "../components/admin/AdminTransferPanel";
 
 import FeeAdminPanel from "../components/admin/FeeAdminPanel";
+import OperatorAdminPanel from "../components/admin/OperatorAdminPanel";
 import { useAdmin } from "../hooks/useAdmin";
 import Spinner from "../components/Spinner";
 
@@ -71,6 +72,20 @@ export default function AdminDashboard({ publicKey, onSign, gatePassed = true }:
           </div>
         )}
         <FeeAdminPanel adminKey={publicKey} onSign={onSign} isAdmin={effectiveAdmin} />
+      </div>
+
+      <div
+        className="card admin-dashboard__section mb-4"
+        style={{ opacity: effectiveAdmin ? 1 : 0.6 }}
+        aria-disabled={!effectiveAdmin}
+      >
+        {!effectiveAdmin && !loading && (
+          <div className="network-warning mb-4" role="alert">
+            <span>🔒</span>
+            <span>Admin access required to manage the operator role and keeper tip.</span>
+          </div>
+        )}
+        <OperatorAdminPanel adminKey={publicKey} onSign={onSign} isAdmin={effectiveAdmin} />
       </div>
 
       <div
