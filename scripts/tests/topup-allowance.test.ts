@@ -27,13 +27,13 @@ import {
   U128_MAX,
   U64_MAX,
   JS_MAX_SAFE,
-} from "./lib/scval-helpers.js";
+} from "../lib/scval-helpers.js";
 import {
   parseAmount,
   validateStatus,
   ABORT_STATUSES,
   isSuccessStatus,
-} from "./topup-allowance.js";
+} from "../topup-allowance.js";
 
 // ── 1. encodeU128 — output type and boundary values ─────────────────────────
 

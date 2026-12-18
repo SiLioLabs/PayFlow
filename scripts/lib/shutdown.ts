@@ -17,10 +17,22 @@
  * second deadline timer, so the sequence is safe when SIGTERM and SIGINT are
  * both delivered (or the same signal twice).
  *
- * The module contains no keeper-specific logic and never calls
- * `process.exit`, so it can be unit tested with vitest fake timers and a
- * fake signal target (any EventEmitter-shaped object).
+ * The module contains no keeper-specific logic. The only `process.exit` in
+ * the keeper path lives in `requestShutdown()` below (injectable through
+ * `setExitHandler()`), so the coordinator can be unit tested with vitest fake
+ * timers and a fake signal target (any EventEmitter-shaped object).
+ *
+ * ## Exit codes
+ *
+ *   0  EXIT_OK       Clean exit: `--help`, `--once` success, drained shutdown.
+ *   1  EXIT_FAILURE  Invalid config, failed cycle, incomplete drain/cleanup,
+ *                    shutdown timeout, or an uncaught fatal error.
  */
+
+/** Exit code for a clean exit. */
+export const EXIT_OK = 0;
+/** Exit code for any failure (config, cycle, drain, cleanup, fatal). */
+export const EXIT_FAILURE = 1;
 
 /** The subset of the shared logger (logger.ts) this module needs. */
 export interface ShutdownLogger {
@@ -375,4 +387,70 @@ export function installShutdownSignals(
     }
     handlers.clear();
   };
+}
+// ── Single exit path ─────────────────────────────────────────────────────────
+
+const exitHooks: CleanupStep[] = [];
+let exitHandler: (code: number) => void = (code) => process.exit(code);
+let exiting: Promise<void> | null = null;
+
+/**
+ * Register a cleanup hook (lock release, metrics flush, DB close, ...) that
+ * `requestShutdown()` runs before exiting. Returns an unregister function.
+ */
+export function registerCleanupHook(
+  name: string,
+  run: () => void | Promise<void>,
+): () => void {
+  const step: CleanupStep = { name, run };
+  exitHooks.push(step);
+  return () => {
+    const i = exitHooks.indexOf(step);
+    if (i >= 0) exitHooks.splice(i, 1);
+  };
+}
+
+/** Replace the process-exit function (tests only). Returns a restore function. */
+export function setExitHandler(handler: (code: number) => void): () => void {
+  const previous = exitHandler;
+  exitHandler = handler;
+  return () => {
+    exitHandler = previous;
+  };
+}
+
+/** Drop all registered hooks and the exit-in-progress latch (tests only). */
+export function resetExitState(): void {
+  exitHooks.length = 0;
+  exiting = null;
+}
+
+/**
+ * The one place the process exits. Runs every registered cleanup hook in
+ * registration order (a throwing hook never skips later ones), then exits
+ * with `code`. Idempotent: concurrent/repeat calls share the first run and
+ * its exit code.
+ */
+export function requestShutdown(
+  code: number,
+  reason: string,
+  logger: ShutdownLogger = noopLogger,
+): Promise<void> {
+  if (!exiting) {
+    exiting = (async () => {
+      logger.info("Exiting", { code, reason });
+      for (const step of [...exitHooks]) {
+        try {
+          await step.run();
+        } catch (error) {
+          logger.error("Exit cleanup hook failed", {
+            step: step.name,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      exitHandler(code);
+    })();
+  }
+  return exiting;
 }

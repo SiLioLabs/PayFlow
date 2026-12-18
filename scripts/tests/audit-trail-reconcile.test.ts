@@ -5,7 +5,7 @@
  * Fixture-driven tests for the audit-trail reconciliation feature.
  *
  * Uses an in-memory SQLite database (no file I/O needed) and the fixture at
- * scripts/fixtures/audit-trail-reconcile.json.  No network connection or
+ * scripts/tests/fixtures/audit-trail-reconcile.json.  No network connection or
  * CONTRACT_ID env var required.
  *
  * Run:
@@ -149,7 +149,7 @@ interface Fixture {
   };
 }
 
-const fixturePath = resolve(__dirname, "..", "fixtures", "audit-trail-reconcile.json");
+const fixturePath = resolve(__dirname, "fixtures", "audit-trail-reconcile.json");
 const fixture = JSON.parse(readFileSync(fixturePath, "utf8")) as Fixture;
 
 // ── Tests ─────────────────────────────────────────────────────────────────────

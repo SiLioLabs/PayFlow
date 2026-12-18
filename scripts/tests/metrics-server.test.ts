@@ -1,5 +1,5 @@
 /**
- * scripts/__tests__/metrics-server.test.ts
+ * scripts/tests/metrics-server.test.ts
  *
  * Tests for the Prometheus metrics server (issue #1479).
  *

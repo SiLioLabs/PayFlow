@@ -114,8 +114,13 @@ import {
 import {
   ShutdownCoordinator,
   installShutdownSignals,
+  registerCleanupHook,
+  requestShutdown,
+  EXIT_FAILURE,
+  EXIT_OK,
   type CleanupResult,
 } from "./lib/shutdown.js";
+import { createCoordinator } from "./lib/keeper-coordinator.js";
 
 // ── Configuration ────────────────────────────────────────────────────────────
 
@@ -219,7 +224,7 @@ export const shutdown = new ShutdownCoordinator({
     flushDlq();
     // Best-effort metrics stop, then exit regardless so the shutdown stays
     // bounded even if the metrics server refuses to close.
-    void stopMetricsServer().finally(() => process.exit(1));
+    void requestShutdown(EXIT_FAILURE, "shutdown timeout", logger);
   },
 });
 
@@ -237,7 +242,7 @@ export function canScheduleNextBatch(
 
 // ── Validation ───────────────────────────────────────────────────────────────
 
-function validateEnv(): void {
+function validateEnv(): boolean {
   const normalizedEnv = normalizeEnv(process.env);
   const schema = DRY_RUN
     ? ConfigSchema.extend({
@@ -285,20 +290,17 @@ function validateEnv(): void {
   }
 
   if (errors.length > 0) {
-    console.error("Error: Invalid keeper configuration:");
-    for (const err of errors) console.error(`  - ${err}`);
-    console.error(
-      "\nUsage: CONTRACT_ID=... KEEPER_PUBLIC_KEY=... tsx keeper.ts [--once]",
+    logger.error("Invalid keeper configuration", { errors });
+    logger.error(
+      "Usage: CONTRACT_ID=... KEEPER_PUBLIC_KEY=... tsx keeper.ts [--once] (or DRY_RUN=true ... --once)",
     );
-    console.error(
-      "   or: CONTRACT_ID=... DRY_RUN=true KEEPER_PUBLIC_KEY=... tsx keeper.ts --once\n",
-    );
-    process.exit(1);
+    return false;
   }
+  return true;
 }
 
-function showHelp(): void {
-  console.log(`
+async function showHelp(): Promise<void> {
+  process.stdout.write(`
 PayFlow Keeper Bot
 
 Usage:
@@ -338,8 +340,8 @@ Caveats:
   pause state, or timing between simulation and submission can all cause
   discrepancies. The get_batch_charge_estimate function used in dry-run mode
   does not check token allowances or contract pause state.
-  `);
-  process.exit(0);
+  \n`);
+  await requestShutdown(EXIT_OK, "help", logger);
 }
 
 // ── SDK Helpers ──────────────────────────────────────────────────────────────
@@ -1474,12 +1476,18 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2);
 
   for (const arg of argv) {
-    if (arg === "--help" || arg === "-h") showHelp();
+    if (arg === "--help" || arg === "-h") {
+      await showHelp();
+      return;
+    }
   }
 
   const once = argv.includes("--once") || MAX_BATCHES !== undefined;
 
-  validateEnv();
+  if (!validateEnv()) {
+    await requestShutdown(EXIT_FAILURE, "invalid configuration", logger);
+    return;
+  }
 
   if (DRY_RUN) {
     logger.info("Keeper started in DRY-RUN mode — no transactions will be submitted", { mode: "dry-run" });
@@ -1519,6 +1527,14 @@ async function main(): Promise<void> {
       { name: "metrics-flush", run: () => stopMetricsServer() },
     ]);
 
+  // Every exit path runs these hooks (lock release first, then the flush
+  // steps — runCleanup is idempotent) before the process actually exits.
+  const coordinator = createCoordinator();
+  registerCleanupHook("lock-release", () => coordinator.releaseLock());
+  registerCleanupHook("shutdown-cleanup", async () => {
+    await cleanup();
+  });
+
   if (once) {
     let report: CycleReport;
     try {
@@ -1530,7 +1546,8 @@ async function main(): Promise<void> {
       });
       await cleanup();
       uninstallSignals();
-      process.exit(1);
+      await requestShutdown(EXIT_FAILURE, "charge cycle failed", logger);
+      return;
     }
     incrementCycles();
     // Exit 1 only when the cycle could not run at all (no subscribers were
@@ -1541,7 +1558,12 @@ async function main(): Promise<void> {
     const cycleFailure = report.errors.length > 0 && report.totalChecked === 0;
     const cleanupResult = await cleanup();
     uninstallSignals();
-    process.exit(cycleFailure || !cleanupResult.completed ? 1 : 0);
+    await requestShutdown(
+      cycleFailure || !cleanupResult.completed ? EXIT_FAILURE : EXIT_OK,
+      cycleFailure ? "cycle checked no subscribers" : "once complete",
+      logger,
+    );
+    return;
   }
 
   // Loop mode — a signal stops scheduling new work; the in-flight cycle
@@ -1639,19 +1661,20 @@ async function main(): Promise<void> {
       pending: drain.pending,
       cleanup_completed: cleanupResult.completed,
     });
-    process.exit(1);
+    await requestShutdown(EXIT_FAILURE, "incomplete shutdown", logger);
+    return;
   }
 
   logger.info("Keeper stopped", { signal: shutdown.signal });
-  process.exit(0);
+  await requestShutdown(EXIT_OK, "stopped", logger);
 }
 
 const isMain = process.argv[1] === fileURLToPath(import.meta.url);
 if (isMain) {
-  main().catch((error) => {
-    console.error(
-      `Fatal error: ${error instanceof Error ? error.message : error}`,
-    );
-    process.exit(1);
+  main().catch(async (error) => {
+    logger.error("Fatal error", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    await requestShutdown(EXIT_FAILURE, "fatal error", logger);
   });
 }

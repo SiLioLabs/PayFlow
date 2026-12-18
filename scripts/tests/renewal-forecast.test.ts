@@ -108,7 +108,7 @@ describe("renewal-forecast.ts end-to-end against a fixture DB", () => {
     try {
       const dbFile = join(dir, "fixture.db");
       const fixture = JSON.parse(
-        readFileSync(join(scriptsDir, "fixtures", "renewal-forecast.json"), "utf8"),
+        readFileSync(join(scriptsDir, "tests", "fixtures", "renewal-forecast.json"), "utf8"),
       ) as SubscriptionSnapshot[];
 
       const db = new DatabaseSync(dbFile);

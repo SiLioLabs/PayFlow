@@ -142,9 +142,9 @@ interface DlqEntry {
 function writeDlqEntry(entry: DlqEntry): void {
   try {
     appendFileSync(DLQ_PATH, JSON.stringify(entry) + "\n", "utf-8");
-    console.error(`[webhook] Payload written to DLQ: ${DLQ_PATH}`);
+    logger.error("Payload written to DLQ", { path: DLQ_PATH });
   } catch (err) {
-    console.error(`[webhook] CRITICAL: failed to write to DLQ: ${err}`);
+    logger.error("CRITICAL: failed to write to DLQ", { error: String(err) });
   }
 }
 
@@ -201,11 +201,11 @@ export async function deliverWebhook(url: string, payload: unknown): Promise<voi
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
     try {
       await attemptDelivery(url, body);
-      console.log(`[webhook] Delivered on attempt ${attempt}`);
+      logger.info("Delivered", { attempt });
       return;
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
-      console.error(`[webhook] Attempt ${attempt}/${MAX_RETRIES} failed: ${lastError}`);
+      logger.error("Delivery attempt failed", { attempt, max_retries: MAX_RETRIES, error: String(lastError) });
 
       if (attempt < MAX_RETRIES) {
         // Exponential back-off: 1 s, 2 s, 4 s …
@@ -445,11 +445,11 @@ async function writeConfigDlq(payload: unknown, config: WebhookConfig, error: st
 // Exact entry-point check: `endsWith("webhook.ts")` also matched test-webhook.ts.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!WEBHOOK_URL) {
-    console.error("Error: WEBHOOK_URL environment variable is required");
+    logger.error("WEBHOOK_URL environment variable is required");
     process.exit(1);
   }
   if (!WEBHOOK_SECRET) {
-    console.error("Error: WEBHOOK_SECRET environment variable is required");
+    logger.error("WEBHOOK_SECRET environment variable is required");
     process.exit(1);
   }
 
@@ -460,7 +460,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   };
 
   deliverWebhook(WEBHOOK_URL, samplePayload).catch((err) => {
-    console.error(err instanceof Error ? err.message : String(err));
+    logger.error("Webhook delivery failed", { error: err instanceof Error ? err.message : String(err) });
     process.exit(1);
   });
 }

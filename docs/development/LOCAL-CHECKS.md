@@ -17,4 +17,4 @@ See [`SECURITY-AUDITS.md`](SECURITY-AUDITS.md) for how the `cargo audit` allowli
 
 ## Keeper Docker smoke test
 
-The keeper image can be exercised locally without a workflow: build `scripts/Dockerfile`, start the mock Soroban RPC from `scripts/__tests__/support/mock-rpc.ts`, run a keeper `--dry-run --once` cycle, and send `SIGTERM` to confirm a clean shutdown.
+The keeper image can be exercised locally without a workflow: build `scripts/Dockerfile`, start the mock Soroban RPC from `scripts/tests/support/mock-rpc.ts`, run a keeper `--dry-run --once` cycle, and send `SIGTERM` to confirm a clean shutdown.

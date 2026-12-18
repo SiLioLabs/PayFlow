@@ -225,7 +225,7 @@ Docker runtime only (set in [`scripts/Dockerfile`](../scripts/Dockerfile), not r
 
 ## Validation Test
 
-A parity test exists at [`scripts/config.test.ts`](../scripts/config.test.ts) that validates:
+A parity test exists at [`scripts/tests/config-env.test.ts`](../scripts/tests/config-env.test.ts) that validates:
 | `CHARGE_INTERVAL_MS` | Appeared in older `.env.example` files; use `INTERVAL_SECONDS` |
 
 ## Script-to-variable matrix
@@ -289,7 +289,7 @@ Shared modules pull in variables of their own; a script that imports one also re
 
 ## Validation test
 
-A parity test at [`scripts/config.test.ts`](../scripts/config.test.ts) validates that:
+A parity test at [`scripts/tests/config-env.test.ts`](../scripts/tests/config-env.test.ts) validates that:
 
 - Canonical names take precedence over deprecated aliases
 - Deprecation warnings are emitted when aliases are used

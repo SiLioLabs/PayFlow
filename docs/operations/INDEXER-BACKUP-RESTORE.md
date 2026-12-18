@@ -104,7 +104,7 @@ On any refusal or failure the existing database is left untouched and temporary 
 
 ## Automated test
 
-`scripts/__tests__/restore-indexer-db.test.ts` creates a database with representative data, backs it up, restores
+`scripts/tests/restore-indexer-db.test.ts` creates a database with representative data, backs it up, restores
 it to a separate path and asserts schema + content hashes and byte hash equal; it also covers truncated, bit-flipped,
 empty, non-SQLite and wrong-schema backups, `--force`/dry-run behaviour, active-lock refusal, stale WAL handling and
 recovery over a corrupted live database.

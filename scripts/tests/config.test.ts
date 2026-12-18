@@ -1,5 +1,5 @@
 /**
- * scripts/__tests__/config.test.ts
+ * scripts/tests/config.test.ts
  *
  * Tests for issue #1476: Secure keeper signing key loading.
  *

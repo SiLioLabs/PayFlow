@@ -19,7 +19,7 @@
  * even in live mode.
  *
  * Usage:
- *   MOCK_RPC_PORT=8899 npx tsx __tests__/support/mock-rpc.ts
+ *   MOCK_RPC_PORT=8899 npx tsx tests/support/mock-rpc.ts
  *
  * The server exits 0 on SIGTERM/SIGINT so a test runner can stop it with
  * `kill $(cat mock-rpc.pid)` and assert a clean shutdown.

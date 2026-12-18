@@ -77,7 +77,7 @@ Then start the indexer with `DATABASE_URL`. It resumes from the copied `last_led
 
 ## Running the tests against PostgreSQL
 
-The indexer suite (`scripts/__tests__/indexer.test.ts`) always runs on SQLite. It
+The indexer suite (`scripts/tests/indexer.test.ts`) always runs on SQLite. It
 also runs on PostgreSQL when `TEST_DATABASE_URL` is set. Each test uses its own
 throwaway schema, which is dropped afterwards.
 
