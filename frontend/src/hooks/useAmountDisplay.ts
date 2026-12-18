@@ -20,18 +20,27 @@
  * <span>{displayAmount(amount, "STROOP")}</span>
  * ```
  */
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { useLocalStorage } from "./useLocalStorage";
 import { displayAmount as formatAmount, type AmountUnit } from "../utils/format";
+import { readTokenDecimals } from "../utils/constants";
 
 /** localStorage key used to persist the user's preferred amount unit. */
 const UNIT_STORAGE_KEY = "flowpay_amount_unit";
+
+/**
+ * Token decimals are read once at module level so every consumer of the hook
+ * shares the same value without re-reading storage on each render.
+ */
+const TOKEN_DECIMALS: number = readTokenDecimals();
 
 interface UseAmountDisplayResult {
   /** The currently selected display unit. */
   unit: AmountUnit;
   /** Setter to change the display unit (persisted to localStorage). */
   setUnit: (unit: AmountUnit) => void;
+  /** Decimals of the active token (6, 7 or 18). */
+  decimals: number;
   /**
    * Format a stroop amount using the provided unit — useful when you need a
    * specific unit regardless of the global preference.
@@ -67,18 +76,31 @@ export function useAmountDisplay(): UseAmountDisplayResult {
     setUnit(unit === "XLM" ? "STROOP" : "XLM");
   }, [unit, setUnit]);
 
+  const displayAmount = useCallback(
+    (stroops: string | number | bigint, targetUnit: AmountUnit): string => {
+      return formatAmount(stroops, targetUnit, TOKEN_DECIMALS);
+    },
+    []
+  );
+
   const displayCurrentAmount = useCallback(
     (stroops: string | number | bigint): string => {
-      return formatAmount(stroops, unit);
+      return formatAmount(stroops, unit, TOKEN_DECIMALS);
     },
     [unit]
   );
 
-  return {
-    unit,
-    setUnit,
-    displayAmount: formatAmount,
-    displayCurrentAmount,
-    toggleUnit,
-  };
+  const result = useMemo<UseAmountDisplayResult>(
+    () => ({
+      unit,
+      setUnit,
+      decimals: TOKEN_DECIMALS,
+      displayAmount,
+      displayCurrentAmount,
+      toggleUnit,
+    }),
+    [unit, setUnit, displayAmount, displayCurrentAmount, toggleUnit]
+  );
+
+  return result;
 }
