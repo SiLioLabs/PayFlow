@@ -74,6 +74,8 @@ async function start(overrides: Partial<ApiConfig> = {}): Promise<void> {
     corsOrigins: [],
     defaultLimit: 2,
     maxLimit: 5,
+    apiKeys: [],
+    rateLimit: null,
     ...overrides,
   };
   api = createApiServer(config);
@@ -317,6 +319,8 @@ describe("configuration", () => {
       corsOrigins: [],
       defaultLimit: 50,
       maxLimit: 500,
+      apiKeys: [],
+      rateLimit: null,
     });
     expect(loadApiConfig({ API_CORS_ORIGINS: " https://a.example , https://b.example " }).corsOrigins).toEqual([
       "https://a.example",
@@ -327,6 +331,76 @@ describe("configuration", () => {
     expect(() => loadApiConfig({ API_PORT: "abc" })).toThrow(/API_PORT/);
     expect(() => loadApiConfig({ API_MAX_LIMIT: "0" })).toThrow(/API_MAX_LIMIT/);
     expect(() => loadApiConfig({ API_DEFAULT_LIMIT: "10", API_MAX_LIMIT: "5" })).toThrow(/must not exceed/);
+  });
+  it("parses API_KEYS and rate-limit env vars", () => {
+    const cfg = loadApiConfig({
+      DB_FILE: "/x/events.db",
+      API_KEYS: " key-one , key-two ",
+      API_RATE_LIMIT_CAPACITY: "10",
+      API_RATE_LIMIT_REFILL_PER_SEC: "2",
+    });
+    expect(cfg.apiKeys).toHaveLength(2);
+    expect(cfg.rateLimit).toMatchObject({ capacity: 10, refillPerSec: 2 });
+  });
+  it("leaves authentication and rate limiting off by default", () => {
+    const cfg = loadApiConfig({ DB_FILE: "/x/events.db" });
+    expect(cfg.apiKeys).toEqual([]);
+    expect(cfg.rateLimit).toBeNull();
+  });
+  it("rejects invalid rate-limit values", () => {
+    expect(() => loadApiConfig({ API_RATE_LIMIT_CAPACITY: "0" })).toThrow(/API_RATE_LIMIT_CAPACITY/);
+    expect(() => loadApiConfig({ API_RATE_LIMIT_REFILL_PER_SEC: "abc" })).toThrow(/API_RATE_LIMIT_REFILL_PER_SEC/);
+  });
+});
+
+describe("authentication", () => {
+  it("allows requests without a key when API_KEYS is unset", async () => {
+    seed();
+    await start();
+    const { status } = await get(`/v1/users/${ALICE}/events`);
+    expect(status).toBe(200);
+  });
+
+  it("rejects missing and invalid keys when API_KEYS is configured", async () => {
+    seed();
+    await start({ apiKeys: ["secret-key"] });
+    const missing = await get(`/v1/users/${ALICE}/events`);
+    expect(missing.status).toBe(401);
+    expect(missing.body.error.code).toBe("unauthorized");
+    const invalid = await get(`/v1/users/${ALICE}/events`, { headers: { "X-API-Key": "wrong" } });
+    expect(invalid.status).toBe(401);
+    expect(invalid.body.error.code).toBe("unauthorized");
+  });
+
+  it("accepts a valid key", async () => {
+    seed();
+    await start({ apiKeys: ["secret-key"] });
+    const { status, body } = await get(`/v1/users/${ALICE}/events`, { headers: { "X-API-Key": "secret-key" } });
+    expect(status).toBe(200);
+    expect(body.pagination.total).toBe(3);
+  });
+});
+
+describe("rate limiting", () => {
+  it("is disabled by default", async () => {
+    seed();
+    await start();
+    for (let i = 0; i < 10; i++) {
+      expect((await get(`/v1/users/${ALICE}/events`)).status).toBe(200);
+    }
+  });
+
+  it("returns 429 with Retry-After once the bucket is exhausted", async () => {
+    seed();
+    await start({ rateLimit: { capacity: 2, refillPerSec: 0.001 } });
+    expect((await get(`/v1/users/${ALICE}/events`)).status).toBe(200);
+    expect((await get(`/v1/users/${ALICE}/events`)).status).toBe(200);
+    const limited = await get(`/v1/users/${ALICE}/events`);
+    expect(limited.status).toBe(429);
+    expect(limited.body.error.code).toBe("rate_limited");
+    const retryAfter = limited.res.headers.get("retry-after");
+    expect(retryAfter).not.toBeNull();
+    expect(Number(retryAfter)).toBeGreaterThan(0);
   });
 });
 
@@ -343,6 +417,7 @@ describe("OpenAPI specification", () => {
       expect(Object.keys(op)).toEqual(["get"]);
       expect(op.get.responses["200"]).toBeDefined();
     }
+    expect(served.components.securitySchemes).toBeDefined();
   });
 
   it("references only schemas that exist", () => {
