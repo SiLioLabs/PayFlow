@@ -259,7 +259,9 @@ export default function SubscribeForm({
       announce?.(t("subscribe.announced.confirmed"));
       onSuccess();
     } catch (err: unknown) {
-      const msg = `Error: ${friendlyError(err instanceof Error ? err.message : String(err))}`;
+      const msg = t("subscribe.error.prefix", {
+        message: friendlyError(err instanceof Error ? err.message : String(err)),
+      });
       setStatus(msg);
       addToast(msg, "error");
       announce?.(msg);
@@ -290,7 +292,7 @@ export default function SubscribeForm({
       )}
       {linkParams.referrer && !linkParams.selfReferral && (
         <p className="form-status" data-testid="referrer-from-link">
-          Referred by <strong>{formatAddress(linkParams.referrer)}</strong>
+          {t("subscribe.referredBy")} <strong>{formatAddress(linkParams.referrer)}</strong>
         </p>
       )}
 
@@ -375,7 +377,7 @@ export default function SubscribeForm({
 
       <div className="form-group">
         <label className="form-label" htmlFor="trial-days-input">
-          Trial period (days, optional)
+          {t("subscribe.trial.label")}
         </label>
         <input
           id="trial-days-input"
@@ -398,7 +400,7 @@ export default function SubscribeForm({
             className="error-message text-error"
             role="alert"
           >
-            Enter a whole number of days between 0 and 3650.
+            {t("subscribe.trial.error")}
           </span>
         )}
       </div>
@@ -488,7 +490,13 @@ export default function SubscribeForm({
       </button>
 
       {status && (
-        <p className={`form-status${status.startsWith("Error") ? " text-error" : ""}`}>{status}</p>
+        <p
+          className={`form-status${
+            status.startsWith(t("subscribe.error.prefix", { message: "" }).trim()) ? " text-error" : ""
+          }`}
+        >
+          {status}
+        </p>
       )}
 
       {showAddressBook && (
@@ -503,55 +511,58 @@ export default function SubscribeForm({
 
       {showConfirm && amountStroops !== null && (
         <ConfirmModal
-          message="Review your subscription before signing"
+          message={t("subscribe.confirm.message")}
           onConfirm={handleConfirm}
           onCancel={() => setShowConfirm(false)}
           confirmDisabled={pending}
           confirmTestId="subscribe-confirm"
           cancelTestId="subscribe-cancel"
-          confirmLabel={pending ? "Subscribing…" : "Subscribe"}
+          confirmLabel={pending ? t("subscribe.confirm.pending") : t("subscribe.confirm.confirm")}
         >
           <div className="subscribe-summary" data-testid="subscribe-summary">
             <div className="flex-between">
-              <span className="text-sm text-muted">Gross charge</span>
+              <span className="text-sm text-muted">{t("subscribe.summary.gross")}</span>
               <span className="text-mono" data-testid="summary-gross">
                 {formatXlm(amountStroops)}
               </span>
             </div>
             <div className="flex-between">
-              <span className="text-sm text-muted">Protocol fee ({feeBps} bps)</span>
+              <span className="text-sm text-muted">
+                {t("subscribe.summary.protocolFee", { bps: feeBps })}
+              </span>
               <span className="text-mono" data-testid="summary-fee">
                 {formatXlm(feeStroops)}
               </span>
             </div>
             <div className="flex-between">
-              <span className="text-sm text-muted">Merchant receives</span>
+              <span className="text-sm text-muted">{t("subscribe.summary.merchantReceives")}</span>
               <span className="text-mono" data-testid="summary-net">
                 {formatXlm(amountStroops - feeStroops)}
               </span>
             </div>
             <div className="flex-between">
-              <span className="text-sm text-muted">Billing interval</span>
+              <span className="text-sm text-muted">{t("subscribe.summary.billingInterval")}</span>
               <span data-testid="summary-interval">
                 {BILLING_INTERVALS.find((i) => i.value === interval)?.label ?? `${interval}s`}
               </span>
             </div>
             <div className="flex-between">
-              <span className="text-sm text-muted">Trial</span>
+              <span className="text-sm text-muted">{t("subscribe.summary.trial")}</span>
               <span data-testid="summary-trial">
-                {trialValid && trialDaysValue > 0 ? `${trialDays} day(s)` : "None"}
+                {trialValid && trialDaysValue > 0
+                  ? t("subscribe.summary.trialDays", { days: trialDays })
+                  : t("subscribe.summary.trialNone")}
               </span>
             </div>
             <div className="flex-between">
-              <span className="text-sm text-muted">First charge</span>
+              <span className="text-sm text-muted">{t("subscribe.summary.firstCharge")}</span>
               <span data-testid="summary-first-charge">
                 {new Date(firstChargeAt * 1000).toLocaleString()}
               </span>
             </div>
             {allowanceStroops !== null && allowanceStroops < amountStroops && (
               <p className="text-error" data-testid="summary-allowance-warning" role="alert">
-                Your allowance ({formatXlm(allowanceStroops)}) is below the gross charge. Increase
-                it before the first charge.
+                {t("subscribe.summary.allowanceWarning", { allowance: formatXlm(allowanceStroops) })}
               </p>
             )}
           </div>

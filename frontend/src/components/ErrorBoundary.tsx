@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { useI18n } from "../i18n";
 
 // ── Error reporter type ───────────────────────────────────────────────────────
 
@@ -136,13 +137,7 @@ export default class ErrorBoundary extends Component<Props, State> {
               <line x1="12" y1="9" x2="12" y2="13" />
               <line x1="12" y1="17" x2="12.01" y2="17" />
             </svg>
-            <h2 className="text-xl font-semibold mb-2">Something went wrong</h2>
-            <p className="text-muted text-sm mb-6">
-              An unexpected error occurred. Try reloading the page.
-            </p>
-            <button className="btn-primary" onClick={() => window.location.reload()}>
-              Reload
-            </button>
+            <ErrorBoundaryFallback />
           </div>
         </div>
       );
@@ -150,4 +145,18 @@ export default class ErrorBoundary extends Component<Props, State> {
 
     return this.props.children;
   }
+}
+
+function ErrorBoundaryFallback() {
+  const { t } = useI18n();
+
+  return (
+    <>
+      <h2 className="text-xl font-semibold mb-2">{t("errors.boundary.title")}</h2>
+      <p className="text-muted text-sm mb-6">{t("errors.boundary.description")}</p>
+      <button className="btn-primary" onClick={() => window.location.reload()}>
+        {t("errors.boundary.reload")}
+      </button>
+    </>
+  );
 }

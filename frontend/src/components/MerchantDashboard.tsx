@@ -23,6 +23,7 @@ import RevenueExport from "./RevenueExport";
 import { MerchantSubscriberSkeleton } from "./Skeleton";
 import ErrorRecovery from "./ErrorRecovery";
 import LastUpdated from "./LastUpdated";
+import { useI18n } from "../i18n";
 
 const SUBSCRIBER_ROW_HEIGHT = 72;
 const SUBSCRIBER_LIST_HEIGHT = 400;
@@ -50,6 +51,7 @@ export default function MerchantDashboard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const { t } = useI18n();
   const tx = useTransaction();
   const { isMobile } = useResponsive();
   const { displayCurrentAmount } = useAmountDisplay();
@@ -130,8 +132,8 @@ export default function MerchantDashboard({
       <div className="dashboard">
         <div className="flex-between mb-4">
           <div>
-            <h2 className="text-xl font-bold">Merchant Dashboard</h2>
-            <p className="text-sm text-muted">Manage your subscribers and track your revenue.</p>
+            <h2 className="text-xl font-bold">{t("merchant.dashboardTitle")}</h2>
+            <p className="text-sm text-muted">{t("merchant.dashboardSubtitle")}</p>
           </div>
         </div>
         <div className="card merchant-subscriber-card">
@@ -149,8 +151,8 @@ export default function MerchantDashboard({
     <div className={`dashboard${isMobile ? " dashboard--mobile" : ""}`}>
       <div className="flex-between mb-4">
         <div>
-          <h2 className="text-xl font-bold">Merchant Dashboard</h2>
-          <p className="text-sm text-muted">Manage your subscribers and track your revenue.</p>
+          <h2 className="text-xl font-bold">{t("merchant.dashboardTitle")}</h2>
+          <p className="text-sm text-muted">{t("merchant.dashboardSubtitle")}</p>
         </div>
         <LastUpdated
           timestamp={getCacheUpdatedAt(`getMerchantSubscribers:${merchantKey}`)}
@@ -162,16 +164,16 @@ export default function MerchantDashboard({
         className={`merchant-stats-grid grid gap-4 mb-6${isMobile ? " grid-cols-1" : " grid-cols-2"}`}
       >
         <div className="card">
-          <span className="text-sm text-muted block mb-1">Total Revenue Earned</span>
+          <span className="text-sm text-muted block mb-1">{t("merchant.totalRevenue")}</span>
           <span className="text-2xl font-bold" data-testid="merchant-total-revenue">
             {displayCurrentAmount(revenue)}
           </span>
           <p className="text-xs text-muted mt-2">
-            Non-custodial: Revenue is transferred directly to your wallet upon each charge.
+            {t("merchant.nonCustodialNote")}
           </p>
         </div>
         <div className="card">
-          <span className="text-sm text-muted block mb-2">Last 7 Days Revenue</span>
+          <span className="text-sm text-muted block mb-2">{t("merchant.last7DaysRevenue")}</span>
           <RevenueSparkline history={revenueHistory} />
         </div>
       </div>
@@ -185,17 +187,21 @@ export default function MerchantDashboard({
       {subscribers.length === 0 ? (
         <div className="card">
           <p className="no-sub-text">
-            No active subscribers found for {formatAddress(merchantKey)}.
+            {t("merchant.noSubscribers", { address: formatAddress(merchantKey) })}
           </p>
         </div>
       ) : (
         <div className="card merchant-subscriber-card">
           <div className="merchant-subscriber-meta mb-4">
-            <h3 className="text-lg font-bold">Active Subscribers</h3>
+            <h3 className="text-lg font-bold">{t("merchant.activeSubscribers")}</h3>
             <div className="flex items-center gap-2">
-              <span className="text-sm text-muted">{subscribers.length} total</span>
+              <span className="text-sm text-muted">
+                {t("merchant.totalCount", { count: subscribers.length })}
+              </span>
               {dueSubscribers.length > 0 && (
-                <span className="badge badge-warning">{dueSubscribers.length} due</span>
+                <span className="badge badge-warning">
+                  {t("merchant.dueCount", { count: dueSubscribers.length })}
+                </span>
               )}
             </div>
           </div>
@@ -207,18 +213,16 @@ export default function MerchantDashboard({
                 onClick={handleBatchCharge}
                 disabled={tx.status === "pending" || isPaused}
                 aria-label={
-                  isPaused ? "Charge subscribers (unavailable during maintenance)" : undefined
+                  isPaused ? t("merchant.chargeUnavailableAria") : undefined
                 }
               >
                 {tx.status === "pending"
-                  ? "Processing Batch Charge..."
-                  : `Charge ${dueSubscribers.length} due subscriber${
-                      dueSubscribers.length !== 1 ? "s" : ""
-                    }`}
+                  ? t("merchant.processingBatchCharge")
+                  : t("merchant.chargeDueSubscribers", { count: dueSubscribers.length })}
               </button>
               {tx.status === "success" && (
                 <p className="text-sm text-center mt-2" style={{ color: "var(--color-success)" }}>
-                  Batch charge submitted successfully!
+                  {t("merchant.batchChargeSuccess")}
                 </p>
               )}
             </div>
@@ -250,7 +254,9 @@ export default function MerchantDashboard({
                       </span>
                       <CopyButton
                         text={entry.subscriber}
-                        ariaLabel={`Copy subscriber address ${entry.subscriber}`}
+                        ariaLabel={t("merchant.copySubscriberAria", {
+                          address: entry.subscriber,
+                        })}
                       />
                     </div>
                     <div className="merchant-subscriber-value">
@@ -259,7 +265,9 @@ export default function MerchantDashboard({
                       </span>
                       <div className="merchant-subscriber-meta-right">
                         <span className="subscription-row__label">
-                          Next charge {formatNextCharge(entry.nextChargeAt)}
+                          {t("merchant.nextCharge", {
+                            date: formatNextCharge(entry.nextChargeAt),
+                          })}
                         </span>
                         {outcomes[entry.subscriber] && (
                           <span
@@ -282,7 +290,7 @@ export default function MerchantDashboard({
       <EventFeed
         address={merchantKey}
         eventName="charged"
-        title="Live Charge Events"
+        title={t("merchant.liveChargeEvents")}
         maxEvents={25}
       />
 
@@ -291,9 +299,9 @@ export default function MerchantDashboard({
         <div className="card">
           <div className="flex-between mb-4">
             <div>
-              <h3 className="text-lg font-semibold">Export Subscriber Data</h3>
+              <h3 className="text-lg font-semibold">{t("merchant.exportSubscriberData")}</h3>
               <p className="text-sm text-muted">
-                Download subscriber list for accounting or external reporting.
+                {t("merchant.exportSubscriberDataDescription")}
               </p>
             </div>
           </div>
@@ -306,7 +314,7 @@ export default function MerchantDashboard({
               next_charge_at: s.nextChargeAt,
             }))}
             filename={`subscribers-${merchantKey.slice(0, 8)}`}
-            label="Export Subscribers"
+            label={t("merchant.exportSubscribers")}
           />
         </div>
       )}
