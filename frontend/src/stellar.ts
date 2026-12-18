@@ -1944,6 +1944,11 @@ export async function buildExtendSubscriptionTtlTx(
   return buildTx(callerPublicKey, "extend_subscription_ttl", [addressVal(subscriberAddress)]);
 }
 
+// Subscription label (#1622) and trial extension (#1621) builders live in the
+// modular services layer; re-exported here so components keep importing from
+// this barrel during the deprecation period.
+export { buildSetMetadataTx, buildClearMetadataTx, buildExtendTrialTx } from "./services/builders";
+
 /**
  * Estimates the fee (in stroops) for an `extend_subscription_ttl` call by
  * running a simulation and reading back the min-resource-fee.

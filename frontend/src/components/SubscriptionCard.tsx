@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import CopyButton from "./CopyButton";
 import NextChargeCountdown from "./NextChargeCountdown";
 import SubscriptionActions from "./SubscriptionActions";
@@ -10,17 +10,35 @@ import {
   SubscriptionStatusBadge,
   TrialBadge,
 } from "./SubscriptionStatusBadge";
-import { BILLING_INTERVALS } from "../constants";
+import { BILLING_INTERVALS, CONTRACT_LIMITS } from "../constants";
 import { useResponsive } from "../hooks/useResponsive";
 import { useAmountDisplay } from "../hooks/useAmountDisplay";
 import { useSubscriptionCardState } from "../hooks/useSubscriptionCardState";
 import { useToast } from "../hooks/useToast";
+import { buildClearMetadataTx, buildSetMetadataTx } from "../stellar";
 import type { ChargeSimResult, SubscriptionHealth } from "../stellar";
 import type { Subscription } from "../types";
+import { friendlyError } from "../utils/errors";
 import { formatDateTime } from "../utils/format";
 
 export { computeAllowanceHealth, TrialBadge } from "./SubscriptionStatusBadge";
 export type { AllowanceHealth } from "./SubscriptionStatusBadge";
+
+/**
+ * UTF-8 byte length of a string — the unit `set_metadata` enforces on-chain
+ * (`label.len() > 64` → `MetadataLabelTooLong`), so the editor counts bytes,
+ * not JS characters, to keep multi-byte labels honest.
+ */
+export function labelByteLength(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
+
+/**
+ * How long a locally-written label shields the UI from a stale
+ * `getSubscription` read. That read is de-duped for 5s (services/rpcCache), so
+ * a refresh fired right after a save can still return the pre-write value.
+ */
+const LABEL_STALE_WINDOW_MS = 10_000;
 
 interface SubscriptionCardProps {
   subscription: Subscription;
@@ -76,6 +94,83 @@ export default function SubscriptionCard({
   const { addToast } = useToast();
   const [showAllowanceModal, setShowAllowanceModal] = useState(false);
   const [showTransferModal, setShowTransferModal] = useState(false);
+
+  // ── Label editor (#1622) ───────────────────────────────────────────────────
+  const [labelValue, setLabelValue] = useState<string | null>(subscription.label ?? null);
+  const [labelEditing, setLabelEditing] = useState(false);
+  const [labelDraft, setLabelDraft] = useState("");
+  const [labelPending, setLabelPending] = useState<"save" | "clear" | null>(null);
+  const [labelError, setLabelError] = useState<string | null>(null);
+  const [labelStatus, setLabelStatus] = useState<string | null>(null);
+  const labelWriteAtRef = useRef(0);
+
+  useEffect(() => {
+    if (Date.now() - labelWriteAtRef.current < LABEL_STALE_WINDOW_MS) return;
+    setLabelValue(subscription.label ?? null);
+  }, [subscription.label]);
+
+  const labelBytes = labelByteLength(labelDraft);
+  const labelTooLong = labelBytes > CONTRACT_LIMITS.MAX_METADATA_LABEL_BYTES;
+  const labelEmpty = labelDraft.length === 0;
+  const canSaveLabel = !labelEmpty && !labelTooLong && labelPending === null;
+
+  function openLabelEditor() {
+    setLabelDraft(labelValue ?? "");
+    setLabelError(null);
+    setLabelStatus(null);
+    setLabelEditing(true);
+  }
+
+  function closeLabelEditor() {
+    setLabelEditing(false);
+    setLabelError(null);
+  }
+
+  async function handleSaveLabel() {
+    if (!canSaveLabel) return;
+    setLabelPending("save");
+    setLabelError(null);
+    setLabelStatus(null);
+    try {
+      const xdr = await buildSetMetadataTx(userKey, labelDraft);
+      await onSign(xdr);
+      labelWriteAtRef.current = Date.now();
+      setLabelValue(labelDraft);
+      setLabelEditing(false);
+      setLabelStatus("Label saved.");
+      addToast("Subscription label saved.", "success");
+      onRefresh();
+    } catch (err) {
+      setLabelError(
+        friendlyError(err instanceof Error ? err.message : String(err))
+      );
+    } finally {
+      setLabelPending(null);
+    }
+  }
+
+  async function handleClearLabel() {
+    if (labelPending) return;
+    setLabelPending("clear");
+    setLabelError(null);
+    setLabelStatus(null);
+    try {
+      const xdr = await buildClearMetadataTx(userKey);
+      await onSign(xdr);
+      labelWriteAtRef.current = Date.now();
+      setLabelValue(null);
+      setLabelEditing(false);
+      setLabelStatus("Label cleared.");
+      addToast("Subscription label cleared.", "success");
+      onRefresh();
+    } catch (err) {
+      setLabelError(
+        friendlyError(err instanceof Error ? err.message : String(err))
+      );
+    } finally {
+      setLabelPending(null);
+    }
+  }
   const cardState = useSubscriptionCardState({
     subscription,
     userKey,
@@ -95,7 +190,87 @@ export default function SubscriptionCard({
       <div className="subscription-card__header">
         <div>
           <h2 className="subscription-card__title">Your Subscription</h2>
-          {subscription.label && <p className="subscription-card__label">{subscription.label}</p>}
+          {labelEditing ? (
+            <div className="subscription-card__label-editor" data-testid="label-editor">
+              <div className="subscription-card__label-edit-row">
+                <input
+                  type="text"
+                  className="subscription-card__label-input"
+                  data-testid="label-input"
+                  aria-label="Subscription label"
+                  value={labelDraft}
+                  onChange={(e) => setLabelDraft(e.target.value)}
+                  disabled={labelPending !== null}
+                />
+                <span
+                  className={`subscription-card__label-count${labelTooLong ? " text-error" : ""}`}
+                  data-testid="label-byte-count"
+                >
+                  {labelBytes}/{CONTRACT_LIMITS.MAX_METADATA_LABEL_BYTES} bytes
+                </span>
+              </div>
+              <div className="subscription-card__label-actions">
+                <button
+                  type="button"
+                  className="btn-primary"
+                  data-testid="label-save"
+                  disabled={!canSaveLabel}
+                  onClick={handleSaveLabel}
+                >
+                  {labelPending === "save" ? "Saving…" : "Save label"}
+                </button>
+                {labelValue !== null && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    data-testid="label-clear"
+                    disabled={labelPending !== null}
+                    onClick={handleClearLabel}
+                  >
+                    {labelPending === "clear" ? "Clearing…" : "Clear label"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  data-testid="label-cancel"
+                  disabled={labelPending !== null}
+                  onClick={closeLabelEditor}
+                >
+                  Cancel
+                </button>
+              </div>
+              {labelTooLong && (
+                <p className="text-error" role="alert" data-testid="label-too-long">
+                  Label must be {CONTRACT_LIMITS.MAX_METADATA_LABEL_BYTES} bytes or fewer.
+                </p>
+              )}
+              {labelError && (
+                <p className="text-error" role="alert" data-testid="label-error">
+                  {labelError}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="subscription-card__label-row">
+              <p className="subscription-card__label" data-testid="subscription-label">
+                {labelValue ?? "No label set"}
+              </p>
+              <button
+                type="button"
+                className="btn-secondary subscription-card__label-edit"
+                data-testid="label-edit"
+                onClick={openLabelEditor}
+              >
+                {labelValue === null ? "Add label" : "Edit label"}
+              </button>
+            </div>
+          )}
+          {!labelEditing && labelStatus && (
+            <p className="text-sm" role="status" data-testid="label-status">
+              {labelStatus}
+            </p>
+          )}
         </div>
         <SubscriptionStatusBadge
           active={active}
