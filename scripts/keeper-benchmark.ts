@@ -156,7 +156,7 @@ function computePercentiles(values: number[]): PercentileStats {
 }
 
 function loadSubscriberFixture(fixturePath?: string): FixtureSubscriber[] {
-  const defaultPath = join(process.cwd(), "scripts", "testdata", "subs.json");
+  const defaultPath = join(process.cwd(), "scripts", "tests", "fixtures", "subs.json");
   const targetPath = fixturePath || defaultPath;
   if (existsSync(targetPath)) {
     const raw = readFileSync(targetPath, "utf-8");
@@ -352,7 +352,7 @@ async function main() {
 
   const fixture = loadSubscriberFixture(fixturePath);
   const resolvedFixturePath =
-    fixturePath || join("scripts", "testdata", "subs.json");
+    fixturePath || join("scripts", "tests", "fixtures", "subs.json");
 
   logger.info(`====================================================`);
   logger.info(`FlowPay Keeper Performance Benchmark`);

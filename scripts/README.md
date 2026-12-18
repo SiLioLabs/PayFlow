@@ -4,6 +4,28 @@ Operational scripts for the FlowPay recurring-billing contract. All scripts are
 written in TypeScript and executed with [tsx](https://github.com/privatenumber/tsx)
 (no compile step needed for local use).
 
+## Directory Layout
+
+| Path | Purpose |
+|------|---------|
+| `keeper.ts`, `indexer.ts`, `indexer-api.ts`, `webhook.ts`, `metrics-server.ts` | Long-running **daemons / entry points** |
+| `alert-*.ts`, `check-*.ts`, `backup-/restore-indexer-db.ts`, `deploy-pipeline.ts`, `migrate-contract.ts`, `onboard-merchant.ts`, `rotate-fee-collector.ts`, `soroban-admin.ts`, `topup-allowance.ts`, `testnet-setup.ts`, `horizon-backfill.ts`, `replay-*.ts` | One-off **ops tools** |
+| `*-report.ts`, `churn-analysis.ts`, `merchant-analytics.ts`, `renewal-forecast.ts`, `top-merchants.ts`, `audit-trail.ts`, `snapshot-diff.ts`, `daily-revenue-summary.ts` | **Reports** (read-only) |
+| `lib/`, `db/`, `utils/`, `logger.ts`, `config.ts`, `rpc-client.ts`, `allowance-utils.ts`, `batch-optimizer.ts`, `event-dedup.ts` | **Libraries** shared by the above |
+| `alerts.yml`, `prometheus.yml`, `grafana*`, `docker-compose.yml`, `Dockerfile*` | **Config / deployment** |
+| `tests/` (`tests/fixtures/`, `tests/support/`) | All tests and fixtures (see [docs/TESTING.md](../docs/TESTING.md#scripts-test-layout)) |
+| `data/` | Runtime output only (DBs, backups, benchmarks) |
+
+The physical move into `bin/`, `ops/`, `reports/`, `lib/`, `config/` is intentionally not done yet: every npm script, Dockerfile, doc link and import uses the current flat paths, so the grouping above is the contract new files should follow until the move lands with compatibility wrappers.
+
+### Keeper exit codes
+
+`0` clean exit (`--help`, `--once` success, drained shutdown); `1` failure (invalid config, failed cycle, incomplete drain/cleanup, shutdown timeout, fatal error). All keeper exits go through `requestShutdown()` in `lib/shutdown.ts`, which runs cleanup hooks (lock release, DLQ/metrics flush) first.
+
+### Logging
+
+Use `logger.ts` (not `console.*`) in non-test scripts; `npm run lint` runs `check-no-console.mjs`.
+
 ## Scope of this guide
 
 This README's **operations guide** covers four areas only:
@@ -1004,7 +1026,7 @@ Every script in this directory falls into one of three categories:
 | Dry-run statistics | `lib/dry-run-stats.ts` | Aggregation of `ChargeResult` pages for keeper dry-run reports |
 | Forecasting utilities | `lib/forecast.ts` | Renewal forecasting math |
 | Database schema | `db/migrations/`, `db/migrate.ts` | Single source of truth for the indexer SQLite schema (numbered migrations + runner); `db/schema.ts` holds read-only helpers |
-| Node SQLite mock | `__tests__/support/node-sqlite.ts` | Test mock for `node:sqlite` |
+| Node SQLite mock | `tests/support/node-sqlite.ts` | Test mock for `node:sqlite` |
 
 ---
 

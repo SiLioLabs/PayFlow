@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, beforeEach, afterEach, expect } from "vitest";
 
-import { openDatabase, initSchema, parseEvent, upsertEvents, getMeta, setMeta } from "./schema.js";
+import { openDatabase, initSchema, parseEvent, upsertEvents, getMeta, setMeta } from "../db/schema.js";
 import {
   fetchChargeEvents,
   fetchSubscriptionEvents,

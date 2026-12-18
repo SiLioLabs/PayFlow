@@ -220,7 +220,7 @@ by the shutdown path.
 
 Relevant code: `scripts/lib/shutdown.ts` (the `ShutdownCoordinator`), the
 module-level `shutdown` coordinator and `canScheduleNextBatch()` gate in
-`scripts/keeper.ts`, and `scripts/__tests__/keeper-shutdown.test.ts`.
+`scripts/keeper.ts`, and `scripts/tests/keeper-shutdown.test.ts`.
 
 ## Exit codes
 

@@ -564,8 +564,9 @@ async function main(): Promise<void> {
     poll_interval_ms: POLL_INTERVAL_MS,
   });
   if (!CONTRACT_ID) {
-    console.error("Error: CONTRACT_ID environment variable is required.");
-    console.error("Usage: CONTRACT_ID=<id> tsx indexer.ts");
+    logger.error("CONTRACT_ID environment variable is required", {
+      usage: "CONTRACT_ID=<id> tsx indexer.ts",
+    });
     process.exit(1);
   }
 
@@ -648,9 +649,9 @@ async function main(): Promise<void> {
 const isMain = process.argv[1] === fileURLToPath(import.meta.url);
 if (isMain) {
   main().catch((err: unknown) => {
-    console.error(
-      `Fatal error: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    logger.error("Fatal error", {
+      error: err instanceof Error ? err.message : String(err),
+    });
     process.exit(1);
   });
 }

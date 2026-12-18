@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { it } from "vitest";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const FIXTURES_PATH = resolve(__dirname, "..", "data/churn-analysis-fixtures.json");
+const FIXTURES_PATH = resolve(__dirname, "fixtures/churn-analysis-fixtures.json");
 
 // Load golden fixtures
 const fixtures = JSON.parse(readFileSync(FIXTURES_PATH, "utf8")).fixtures;

@@ -19,7 +19,7 @@ import {
   runMigrations,
   getMeta,
   setMeta,
-} from "./schema.js";
+} from "../db/schema.js";
 
 const LATEST_COLUMNS = [
   "id", "event_name", "address", "amount", "ledger", "timestamp", "tx_hash", "raw_data",

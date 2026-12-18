@@ -588,9 +588,9 @@ lives in one place and can be diffed against the contract:
 | `scripts/keeper.ts` `decodeEnumVec` | branched on `scvSymbol`            | decodes the `scvU32` discriminant through the shared table |
 | `scripts/replay-dlq.ts` `parseChargeResults` | branched on `scvVec` / `scvMap` | decodes the `scvU32` discriminant through the shared table |
 
-`scripts/__tests__/keeper-decode.test.ts` pins the shared table against
+`scripts/tests/keeper-decode.test.ts` pins the shared table against
 `contract/src/batch.rs` and decodes the real payloads in
-`scripts/fixtures/charge-results.json`, so a new contract variant that is not
+`scripts/tests/fixtures/charge-results.json`, so a new contract variant that is not
 carried over into the table fails the test suite instead of silently
 mis-reporting every subscriber.
 

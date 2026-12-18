@@ -10,7 +10,7 @@
  * The variant table below is the declaration order of the enum. The
  * discriminants are append-only: a new variant must be appended, and
  * renumbering an existing one breaks every decoder that was ever written.
- * `scripts/__tests__/keeper-decode.test.ts` diffs this table against
+ * `scripts/tests/keeper-decode.test.ts` diffs this table against
  * contract/src/batch.rs so the two cannot drift.
  *
  * See docs/CHARGE-RESULTS.md for the full wire-format reference.

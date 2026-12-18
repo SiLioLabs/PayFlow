@@ -22,7 +22,7 @@ import {
   mainnetGateError,
   redactSecret,
   publicKeyMismatchError,
-} from "./config.js";
+} from "../config.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -116,7 +116,7 @@ describe("docs parity: SCRIPTS-ENVIRONMENT.md vs ConfigSchema", () => {
 
   /** Extract variable names from the docs/SCRIPTS-ENVIRONMENT.md canonical table. */
   function getDocKeys(): string[] {
-    const docPath = join(__dirname, "..", "docs", "SCRIPTS-ENVIRONMENT.md");
+    const docPath = join(__dirname, "..", "..", "docs", "SCRIPTS-ENVIRONMENT.md");
     const content = readFileSync(docPath, "utf8");
     // Match the canonical variables table rows (lines starting with | `VAR_NAME` |)
     const rows = content.match(/\|\s*`([A-Z_]+)`\s*\|/g) || [];

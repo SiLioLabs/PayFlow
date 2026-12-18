@@ -469,3 +469,14 @@ None of the local checks above touch a real network. That means the following ar
 - **A new contract unit or benchmark test**: add it to `contract/src/test.rs` (or `bench.rs`) — it's picked up automatically by `cargo test`.
 - **A new frontend unit test**: add it under `frontend/src/__tests__/` — picked up automatically by Vitest's default discovery when you run `cd frontend && npm run test`.
 - **A new integration/E2E/keeper check**: these require live testnet access and a funded account. Automating any of them means provisioning a CI secret for a funded testnet keypair and accepting real network flakiness in CI — treat this as a deliberate infrastructure decision, not a drop-in workflow step, and discuss it in an issue before implementing it.
+
+## Scripts Test Layout
+
+Tests for `scripts/` follow one convention:
+
+- **Tests root:** `scripts/tests/` — every `*.test.ts` lives here (flat). No test files at the `scripts/` package root or next to the module under test.
+- **Fixtures root:** `scripts/tests/fixtures/` — all JSON/sample data used only by tests.
+- **Support code:** `scripts/tests/support/` — mocks and helpers (e.g. `mock-rpc.ts`, `node-sqlite.ts`).
+- **Runtime data:** `scripts/data/` is for runtime output (SQLite DBs, backups, benchmarks), never test fixtures.
+
+`scripts/vitest.config.mts` only includes `tests/**/*.test.ts`, so a test placed elsewhere will not run.

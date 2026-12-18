@@ -13,8 +13,8 @@ node_modules
 !.env.example
 
 # Tests and test-only entrypoints — never needed at runtime.
-__tests__
-**/__tests__
+tests
+**/tests
 *.test.ts
 **/*.test.ts
 test-*.ts

@@ -10,7 +10,7 @@
  * This test pins three things at once:
  *
  *   1. the decoder reads real `ChargeResult` payloads (from
- *      `scripts/fixtures/charge-results.json`),
+ *      `scripts/tests/fixtures/charge-results.json`),
  *   2. the fixture's discriminants still match the contract source
  *      (`contract/src/batch.rs`), and
  *   3. the decoder's own variant table still matches the contract source.
@@ -37,7 +37,7 @@ interface Fixture {
 }
 
 const fixture: Fixture = JSON.parse(
-  readFileSync(`${scriptsDir}fixtures/charge-results.json`, "utf8"),
+  readFileSync(`${scriptsDir}tests/fixtures/charge-results.json`, "utf8"),
 );
 
 /** The `ChargeResult` variants in declaration order, read from the contract. */

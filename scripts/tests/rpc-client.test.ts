@@ -1,5 +1,5 @@
 /**
- * scripts/__tests__/rpc-client.test.ts
+ * scripts/tests/rpc-client.test.ts
  *
  * Tests for issue #1477: Adaptive fees and fee-bump support.
  *

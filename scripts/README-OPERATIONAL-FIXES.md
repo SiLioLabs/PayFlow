@@ -22,7 +22,7 @@ The contract emits `batch_charge_skips` events (in `contract/src/events.rs`) whi
 
 3. **Schema documentation** (`scripts/db/schema.ts`): Read-only schema helpers and re-exports of indexer helpers for test access. The schema itself lives in `scripts/db/migrations/`
 
-4. **Fixture test** (`scripts/__tests__/alert-failed-charges.test.ts`):
+4. **Fixture test** (`scripts/tests/alert-failed-charges.test.ts`):
    - Simulates a batch_charge_skips event with allowance_insufficient > 0
    - Verifies alert reads the correct event
    - Confirms dead reference to 'charge_failed' is gone
@@ -106,7 +106,7 @@ Three inconsistencies in environment variable naming:
 
 ### Tests
 - `scripts/config.test.ts` — NEW: Tests for env var normalization
-- `scripts/__tests__/alert-failed-charges.test.ts` — NEW: E2E fixture test for charge failure alerting
+- `scripts/tests/alert-failed-charges.test.ts` — NEW: E2E fixture test for charge failure alerting
 
 ### Tooling
 - `scripts/package.json` — Added typecheck:esm script
