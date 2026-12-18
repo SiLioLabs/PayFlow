@@ -1,3 +1,7 @@
+---
+verified_against: 0.1.0
+---
+
 # Security
 <!-- updated -->
 > **Revision date:** 2026-09-26  

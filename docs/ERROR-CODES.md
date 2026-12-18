@@ -1,3 +1,7 @@
+---
+verified_against: 0.1.0
+---
+
 # Error Codes Reference & Recovery Playbook
 
 This document is the complete reference for all error codes returned by the FlowPay smart contract (`contract/src/errors.rs`). Each error includes when it occurs, the immediate cause, numbered recovery steps, and prevention advice.

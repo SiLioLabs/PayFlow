@@ -13,6 +13,7 @@ Five guard scripts run automatically on every PR that modifies `*.md` files or a
 | **check-quicklinks** | `scripts/check-quicklinks.mjs` | Verifies core documentation files exist and common references are valid |
 | **test-limits-claims** | `scripts/test-limits-claims.mjs` | Checks that documented limits match contract constants |
 | **test-caps-table** | `scripts/test-caps-table.mjs` | Validates markdown table structure and formatting |
+| **check-doc-freshness** | `scripts/check-doc-freshness.mjs` | Warns about docs whose `verified_against` marker is older than the contract version, or missing |
 
 ## Running Locally
 
@@ -22,7 +23,7 @@ Five guard scripts run automatically on every PR that modifies `*.md` files or a
 npm run docs:check-all
 ```
 
-This runs all five guards in sequence. If any fails, the entire command exits with code 1.
+This runs the link checker and then the freshness check. If the link checker fails, the command exits with code 1. Freshness findings are warnings only.
 
 ### Run Individual Guards
 
@@ -41,6 +42,9 @@ npm run docs:test-limits
 
 # Check table formatting
 npm run docs:test-tables
+
+# Check "verified against" markers (warnings only)
+npm run docs:check-freshness
 ```
 
 ## Running the guards
@@ -145,6 +149,38 @@ Run `npm run docs:check-all` locally whenever you change documentation or the co
 ```
 
 **Fix:** Add or remove cells to match the header count, or fix the header itself.
+
+---
+
+### check-doc-freshness
+
+Pages under `docs/` can record which contract version they were last checked against, in YAML front matter at the very top of the file:
+
+```markdown
+---
+verified_against: 0.1.0
+---
+
+# Page title
+```
+
+The value is the version `get_version` returns, which is the `[package] version` in `contract/Cargo.toml`.
+
+**What it checks:**
+- Pages whose `verified_against` is older than the current contract version (stale)
+- Pages whose marker is not a `MAJOR.MINOR.PATCH` version
+- Pages with no marker
+
+**When to update the marker:** after you have re-read a page against the current contract, API and scripts, and fixed anything that drifted. Do not bump it without checking the page; the marker is a claim that someone did.
+
+**Example warning:**
+
+```
+⚠️  STALE (1): marker older than 0.2.0
+  docs/API.md (verified against 0.1.0)
+```
+
+**Fix:** Review the page against the current contract and set `verified_against` to the current version. This check never fails the build.
 
 ---
 
