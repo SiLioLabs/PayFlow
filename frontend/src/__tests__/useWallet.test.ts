@@ -8,9 +8,7 @@ vi.mock("../stellar", () => ({
     sendTransaction: vi.fn(),
   },
 }));
-
-import { useWallet } from "../hooks/useWallet";
-
+import { useWallet, AVAILABLE_WALLETS } from "../hooks/useWallet";
 const STORAGE_KEY = "pf_wallet_pk";
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -101,6 +99,32 @@ describe("useWallet", () => {
     expect(localStorage.getItem(STORAGE_KEY)).toBe(newKey);
   });
 
+  it("synchronizes the active account when the wallet account changes", async () => {
+    const key = "GACCOUNT_ONE";
+    const getPublicKey = vi.fn().mockResolvedValue(key);
+    (window as any).freighter = {
+      ...buildFreighterMock({ isConnected: true, publicKey: key }),
+      getPublicKey,
+    };
+
+    const { result } = renderHook(() => useWallet());
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        await result.current.connect(AVAILABLE_WALLETS[0]);
+      });
+      getPublicKey.mockResolvedValue("GACCOUNT_TWO");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(result.current.publicKey).toBe("GACCOUNT_TWO");
+      expect(localStorage.getItem(STORAGE_KEY)).toBe("GACCOUNT_TWO");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("clears cache and keeps publicKey null when Freighter is not connected", async () => {
     localStorage.setItem(STORAGE_KEY, "GSOME_KEY");
     (window as any).freighter = buildFreighterMock({
@@ -155,7 +179,7 @@ describe("useWallet", () => {
     await waitFor(() => expect(result.current.ready).toBe(true));
 
     await act(async () => {
-      await result.current.connect();
+      await result.current.connect(AVAILABLE_WALLETS[0]);
     });
 
     expect(result.current.publicKey).toBe(key);
@@ -167,7 +191,7 @@ describe("useWallet", () => {
     await waitFor(() => expect(result.current.ready).toBe(true));
 
     await act(async () => {
-      await result.current.connect();
+      await result.current.connect(AVAILABLE_WALLETS[0]);
     });
 
     expect(result.current.error).toMatch(/freighter wallet not found/i);
@@ -184,7 +208,7 @@ describe("useWallet", () => {
     await waitFor(() => expect(result.current.ready).toBe(true));
 
     await act(async () => {
-      await result.current.connect();
+      await result.current.connect(AVAILABLE_WALLETS[0]);
     });
 
     expect(result.current.error).toMatch(/unlock freighter/i);
@@ -195,6 +219,7 @@ describe("useWallet", () => {
   it("disconnect() clears publicKey and removes localStorage entry", async () => {
     const key = "GDISCONNECT";
     localStorage.setItem(STORAGE_KEY, key);
+    localStorage.setItem("pf_wallet_id", "freighter");
     (window as any).freighter = buildFreighterMock({
       isConnected: true,
       publicKey: key,
@@ -204,11 +229,12 @@ describe("useWallet", () => {
     await waitFor(() => expect(result.current.ready).toBe(true));
     expect(result.current.publicKey).toBe(key);
 
-    act(() => {
-      result.current.disconnect();
+    await act(async () => {
+      await result.current.disconnect();
     });
 
     expect(result.current.publicKey).toBeNull();
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem("pf_wallet_id")).toBeNull();
   });
 });

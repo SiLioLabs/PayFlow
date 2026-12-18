@@ -1,16 +1,36 @@
-import React from "react";
+import React, { useState } from "react";
 import CopyButton from "./CopyButton";
 import NextChargeCountdown from "./NextChargeCountdown";
-import { Subscription } from "../types";
-import { BILLING_INTERVALS, STROOPS_PER_XLM } from "../constants";
+import SubscriptionActions from "./SubscriptionActions";
+import SubscriptionCardModals from "./SubscriptionCardModals";
+import SubscriptionCardStatus from "./SubscriptionCardStatus";
+import SubscriptionHealthWidget from "./SubscriptionHealthWidget";
+import {
+  AllowanceHealthBadge,
+  SubscriptionStatusBadge,
+  TrialBadge,
+} from "./SubscriptionStatusBadge";
+import { BILLING_INTERVALS } from "../constants";
+import { useResponsive } from "../hooks/useResponsive";
+import { useAmountDisplay } from "../hooks/useAmountDisplay";
+import { useSubscriptionCardState } from "../hooks/useSubscriptionCardState";
+import { useToast } from "../hooks/useToast";
+import type { ChargeSimResult, SubscriptionHealth } from "../stellar";
+import type { Subscription } from "../types";
+import { formatDateTime } from "../utils/format";
+
+export { computeAllowanceHealth, TrialBadge } from "./SubscriptionStatusBadge";
+export type { AllowanceHealth } from "./SubscriptionStatusBadge";
 
 interface SubscriptionCardProps {
   subscription: Subscription;
-  onCancel: () => void;
-  onCancelAndRefund?: () => void;
-  onSkipCharge?: () => void;
-  onPause: (xdr: string) => Promise<string>;
+  userKey: string;
+  onSign: (xdr: string) => Promise<string>;
   onRefresh: () => void;
+  onCancelled?: () => void;
+  showSimulateCharge?: boolean;
+  onHealthChange?: (health: SubscriptionHealth | null) => void;
+  onSimulateResult?: (result: ChargeSimResult | null) => void;
 }
 
 function formatInterval(secs: number): string {
@@ -23,97 +43,86 @@ function formatInterval(secs: number): string {
   return `${secs}s`;
 }
 
-function formatTrialStatus(
-  trial_duration: number,
-  last_charged: number
-): { isInTrial: boolean; trialEndDate: string; trialDaysRemaining: number } {
-  if (trial_duration === 0) {
-    return { isInTrial: false, trialEndDate: "", trialDaysRemaining: 0 };
-  }
-
-  const trialEndTimestamp = last_charged + trial_duration;
-  const now = Math.floor(Date.now() / 1000);
-  const isInTrial = now < trialEndTimestamp;
-  const trialEndDate = new Date(trialEndTimestamp * 1000).toLocaleDateString();
-  const trialDaysRemaining = Math.max(
-    0,
-    Math.ceil((trialEndTimestamp - now) / (24 * 60 * 60))
+function StackedRow({
+  label,
+  value,
+  isMobile,
+}: {
+  label: string;
+  value: string;
+  isMobile: boolean;
+}) {
+  return (
+    <div className={`subscription-row${isMobile ? " subscription-row--stacked" : ""}`}>
+      <span className="subscription-row__label">{label}</span>
+      <span className="subscription-row__value">{value}</span>
+    </div>
   );
-
-  return { isInTrial, trialEndDate, trialDaysRemaining };
 }
 
 export default function SubscriptionCard({
   subscription,
   userKey,
-  onCancel,
-  onCancelAndRefund,
-  onSkipCharge,
-  onPause,
+  onSign,
   onRefresh,
-}: SubscriptionCardProps & { userKey: string }) {
-  const { merchant, amount, interval, last_charged, active, paused, trial_duration } = subscription;
-  const nextChargeTimestamp = last_charged + interval;
-  const xlm = (Number(amount) / STROOPS_PER_XLM).toFixed(2);
-  const { isInTrial } = formatTrialStatus(trial_duration || 0, last_charged);
+  onCancelled,
+  showSimulateCharge = false,
+  onHealthChange,
+  onSimulateResult,
+}: SubscriptionCardProps) {
+  const { merchant, amount, interval, last_charged, active, paused } = subscription;
+  const { isMobile } = useResponsive();
+  const { displayCurrentAmount } = useAmountDisplay();
+  const { addToast } = useToast();
+  const [showAllowanceModal, setShowAllowanceModal] = useState(false);
+  const [showTransferModal, setShowTransferModal] = useState(false);
+  const cardState = useSubscriptionCardState({
+    subscription,
+    userKey,
+    onSign,
+    onRefresh,
+    onCancelled,
+    onHealthChange,
+  });
 
-  const [showPauseConfirm, setShowPauseConfirm] = React.useState(false);
-  const [pauseLoading, setPauseLoading] = React.useState(false);
-  const [resumeLoading, setResumeLoading] = React.useState(false);
-  const [pauseStatus, setPauseStatus] = React.useState("");
-
-  const handlePause = async () => {
-    setPauseLoading(true);
-    setPauseStatus("");
-    try {
-      // We pass userKey to the parent which handles the TX.
-      // But we can just use the provided onPause callback which takes XDR.
-      // Wait, onPause expects XDR. We should build it here.
-      const { buildPauseTx } = await import("../stellar");
-      const xdr = await buildPauseTx(userKey);
-      await onPause(xdr);
-      setPauseStatus("Paused successfully.");
-      setShowPauseConfirm(false);
-      onRefresh();
-    } catch (e: any) {
-      setPauseStatus(`Error: ${e.message}`);
-    } finally {
-      setPauseLoading(false);
-    }
-  };
-
-  const handleResume = async () => {
-    setResumeLoading(true);
-    setPauseStatus("");
-    try {
-      const { buildResumeTx } = await import("../stellar");
-      const xdr = await buildResumeTx(userKey);
-      await onPause(xdr); // use same onSign equivalent callback
-      setPauseStatus("Resumed successfully.");
-      onRefresh();
-    } catch (e: any) {
-      setPauseStatus(`Error: ${e.message}`);
-    } finally {
-      setResumeLoading(false);
-    }
-  };
+  const pauseFailed = cardState.hasPauseError;
+  const status = pauseFailed
+    ? cardState.pauseStatus
+    : cardState.cancelStatus || cardState.pauseStatus;
 
   return (
-    <div className="card">
+    <div className={`card${isMobile ? " card--mobile" : ""}`}>
       <div className="subscription-card__header">
         <div>
           <h2 className="subscription-card__title">Your Subscription</h2>
-          {subscription.label && (
-            <p className="subscription-card__label">{subscription.label}</p>
-          )}
+          {subscription.label && <p className="subscription-card__label">{subscription.label}</p>}
         </div>
-        <span className={`badge ${active ? "badge-active" : "badge-inactive"}`}>
-          {active ? (isInTrial ? "Trial Active" : "Active") : "Cancelled"}
-        </span>
+        <SubscriptionStatusBadge
+          active={active}
+          paused={paused}
+          isInTrial={cardState.isInTrial}
+        />
       </div>
 
-      <div className="subscription-rows">
-        <div className="subscription-row">
+      {active && cardState.trialEndTimestamp !== null && (
+        <div className="trial-badge-row" data-testid="trial-badge-row">
+          <TrialBadge trialEndTimestamp={cardState.trialEndTimestamp} />
+        </div>
+      )}
+
+      {active && (
+        <div className="allowance-health-row">
+          <span className="text-sm text-muted">Allowance:</span>
+          <AllowanceHealthBadge
+            health={cardState.allowanceHealth}
+            loading={cardState.allowanceLoading}
+            onClick={() => setShowAllowanceModal(true)}
+          />
+        </div>
+      )}
+
+      <div className={`subscription-rows${isMobile ? " subscription-rows--mobile" : ""}`}>
+        <div className={`subscription-row${isMobile ? " subscription-row--stacked" : ""}`}>
           <span className="subscription-row__label">Merchant</span>
           <div className="merchant-row">
             <span className="merchant-row__address">
@@ -122,13 +131,38 @@ export default function SubscriptionCard({
             <CopyButton text={merchant} ariaLabel="Copy merchant address" />
           </div>
         </div>
-        <Row label="Amount" value={`${xlm} XLM`} />
-        <Row label="Interval" value={formatInterval(interval)} />
-        <div className="subscription-row">
-          <span className="subscription-row__label">Next charge</span>
+        <StackedRow
+          label="Amount"
+          value={displayCurrentAmount(amount)}
+          isMobile={isMobile}
+        />
+        <StackedRow label="Interval" value={formatInterval(interval)} isMobile={isMobile} />
+        <div className={`subscription-row${isMobile ? " subscription-row--stacked" : ""}`}>
+          <span className="subscription-row__label">
+            {paused || cardState.scheduledResumeAt
+              ? "Status"
+              : cardState.isInTrial
+                ? "First charge"
+                : "Next charge"}
+          </span>
           <span className="subscription-row__value">
-            {active && !paused ? (
-              <NextChargeCountdown nextChargeTimestamp={nextChargeTimestamp} />
+            {active ? (
+              paused || cardState.scheduledResumeAt ? (
+                cardState.scheduledResumeAt ? (
+                  <span data-testid="scheduled-resume">
+                    Auto-resumes{" "}
+                    <span data-testid="auto-resume-date">
+                      {formatDateTime(new Date(cardState.scheduledResumeAt * 1000))}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="badge badge-warning" aria-label="Subscription is paused">
+                    Paused
+                  </span>
+                )
+              ) : (
+                <NextChargeCountdown nextChargeTimestamp={last_charged + interval} />
+              )
             ) : (
               "—"
             )}
@@ -136,75 +170,68 @@ export default function SubscriptionCard({
         </div>
       </div>
 
-      <div className="subscription-card__actions">
-        {active && !paused && (
-          <>
-            <button onClick={() => setShowPauseConfirm(true)} className="btn-secondary pause-btn">
-              Pause
-            </button>
-            {onSkipCharge && (
-              <button onClick={onSkipCharge} className="btn-secondary skip-btn" aria-label="Skip next charge">
-                Skip
-              </button>
-            )}
-            <button onClick={onCancel} className="btn-danger cancel-btn" aria-label="Cancel subscription">
-              Cancel
-            </button>
-            {onCancelAndRefund && (
-              <button onClick={onCancelAndRefund} className="btn-secondary refund-btn" aria-label="Cancel subscription and refund">
-                Cancel & Refund
-              </button>
-            )}
-          </>
-        )}
-        {active && paused && (
-          <>
-            <button onClick={handleResume} disabled={resumeLoading} className="btn-primary resume-btn">
-              {resumeLoading ? "Resuming…" : "Resume"}
-            </button>
-            <button onClick={onCancel} className="btn-danger cancel-btn" aria-label="Cancel subscription">
-              Cancel
-            </button>
-          </>
-        )}
-      </div>
-
-      {showPauseConfirm && (
-        <div className="modal-overlay" onClick={() => setShowPauseConfirm(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3>Pause subscription?</h3>
-            <p>You won't be charged while paused. You can resume anytime.</p>
-            <div className="modal-actions">
-              <button onClick={() => setShowPauseConfirm(false)} className="btn-secondary">
-                Cancel
-              </button>
-              <button onClick={handlePause} disabled={pauseLoading} className="btn-primary">
-                {pauseLoading ? "Pausing…" : "Pause"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {pauseStatus && (
+      {active && cardState.healthUnhealthy && (
         <p
-          className="form-status"
-          style={{
-            color: pauseStatus.startsWith("Error") ? "var(--color-danger)" : "var(--color-success)",
-          }}
+          className="text-sm"
+          data-testid="health-action-warning"
+          role="status"
+          style={{ color: "var(--color-danger-text)", marginBottom: "var(--space-3)" }}
         >
-          {pauseStatus}
+          {cardState.healthBlocksActions
+            ? "Subscription is unhealthy. Pause and cancel remain available; pay and charge may fail."
+            : "Subscription needs attention before the next charge."}
         </p>
       )}
-    </div>
-  );
-}
 
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="subscription-row">
-      <span className="subscription-row__label">{label}</span>
-      <span className="subscription-row__value">{value}</span>
+      <SubscriptionActions
+        active={active}
+        paused={paused}
+        healthUnhealthy={cardState.healthUnhealthy}
+        pausePending={cardState.pauseTx.state === "pending"}
+        pauseUntilPending={cardState.pauseUntilTx.state === "pending"}
+        resumePending={cardState.resumeTx.state === "pending"}
+        cancelLoading={cardState.cancelLoading}
+        onPause={cardState.handlePause}
+        onResume={cardState.handleResume}
+        onCancel={cardState.handleCancel}
+        onTransfer={() => setShowTransferModal(true)}
+      />
+
+      <SubscriptionCardModals
+        userKey={userKey}
+        amount={BigInt(amount)}
+        onSign={onSign}
+        showAllowanceModal={showAllowanceModal}
+        showTransferModal={showTransferModal}
+        onCloseAllowance={() => setShowAllowanceModal(false)}
+        onAllowanceSuccess={() => {
+          setShowAllowanceModal(false);
+          cardState.refreshAllowance();
+        }}
+        onCloseTransfer={() => setShowTransferModal(false)}
+        onTransferSuccess={() => {
+          setShowTransferModal(false);
+          addToast("Subscription transferred successfully.", "success");
+          onRefresh();
+        }}
+      />
+
+      {active && (
+        <SubscriptionHealthWidget
+          userKey={userKey}
+          showSimulateCharge={showSimulateCharge}
+          onHealthChange={cardState.handleHealthChange}
+          onSimulateResult={onSimulateResult}
+        />
+      )}
+
+      <SubscriptionCardStatus
+        status={status}
+        isError={pauseFailed || cardState.cancelError !== null}
+        error={pauseFailed ? cardState.pauseError : cardState.cancelError}
+        health={cardState.subHealth}
+        onIncreaseAllowance={() => setShowAllowanceModal(true)}
+      />
     </div>
   );
 }
