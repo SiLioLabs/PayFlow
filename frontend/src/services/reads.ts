@@ -1256,6 +1256,87 @@ export function getSubscriptionToken(user: string): Promise<string | null> {
   });
 }
 
+export interface ContractVersionInfo {
+  version: string;
+  major: number;
+  minor: number;
+  patch: number;
+  schemaVersion: number | null;
+}
+
+export function parseContractVersion(version: string): {
+  major: number;
+  minor: number;
+  patch: number;
+} | null {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+  };
+}
+
+/**
+ * Reads the connected contract's version (and schema version when available).
+ * Cached per contract id so the version is fetched once per contract id.
+ * Returns null gracefully if the views are missing or the call fails.
+ */
+export function getContractVersion(caller: string): Promise<ContractVersionInfo | null> {
+  return dedupedCall(
+    `contractVersion:${CONTRACT_ID}`,
+    async () => {
+      if (!CONTRACT_ID) return null;
+
+      let version: string | null = null;
+      try {
+        const retval = await simulateContractRead(caller, "get_version", []);
+        if (retval && retval.switch().name !== "scvVoid") {
+          version = parseScString(retval);
+        }
+      } catch {
+        version = null;
+      }
+
+      if (!version) return null;
+
+      const parsed = parseContractVersion(version);
+      if (!parsed) return null;
+
+      let schemaVersion: number | null = null;
+      try {
+        const schemaRetval = await simulateContractRead(caller, "get_schema_version", []);
+        if (schemaRetval && schemaRetval.switch().name !== "scvVoid") {
+          const type = schemaRetval.switch().name;
+          if (type === "scvU32") {
+            schemaVersion = Number(schemaRetval.u32());
+          } else if (type === "scvU64") {
+            schemaVersion = Number(schemaRetval.u64());
+          } else if (type === "scvI32") {
+            schemaVersion = Number(schemaRetval.i32());
+          } else {
+            const asString = parseScString(schemaRetval);
+            const asNumber = Number(asString);
+            schemaVersion = Number.isFinite(asNumber) ? asNumber : null;
+          }
+        }
+      } catch {
+        schemaVersion = null;
+      }
+
+      return {
+        version,
+        major: parsed.major,
+        minor: parsed.minor,
+        patch: parsed.patch,
+        schemaVersion,
+      };
+    },
+    { ttlMs: 60 * 60 * 1000 }
+  );
+}
+
 export function getReferral(user: string): Promise<string | null> {
   return dedupedCall(`getReferral:${user}`, async () => {
     try {

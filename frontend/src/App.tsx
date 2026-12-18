@@ -17,6 +17,7 @@ import WalletBar from "./components/WalletBar";
 import TabBar from "./components/TabBar";
 import OfflineBanner from "./components/OfflineBanner";
 import ContractPauseBanner from "./components/ContractPauseBanner";
+import ContractVersionBanner from "./components/ContractVersionBanner";
 import NetworkBadge from "./components/NetworkBadge";
 import type { WalletAdapter } from "./services/wallets/WalletAdapter";
 import ConnectWallet from "./components/ConnectWallet";
@@ -76,7 +77,21 @@ function AppInner() {
     requiresMainnetConfirm,
     confirmMainnet,
   } = useNetworkStatus(activeAdapter);
-  const { valid: isContractIdValid, error: contractIdError } = useContractId();
+  const {
+    valid: isContractIdValid,
+    error: contractIdError,
+    contractId,
+    contractVersion,
+    versionCompatibility,
+    supportedVersion,
+  } = useContractId();
+  const [versionBannerDismissed, setVersionBannerDismissed] = useState(false);
+  const versionBannerKey = `${contractId ?? ""}:${contractVersion?.version ?? ""}:${contractVersion?.schemaVersion ?? ""}`;
+
+  // Reset dismissal whenever the connected contract id or its reported version changes.
+  useEffect(() => {
+    setVersionBannerDismissed(false);
+  }, [versionBannerKey]);
   const { isAdmin } = useAdmin(publicKey);
   const { isPaused, status: contractStatus } = useContractPaused();
   const {
@@ -113,6 +128,11 @@ function AppInner() {
   if (!isContractIdValid) {
     gatePassed = false;
     gateError = contractIdError;
+  } else if (versionCompatibility === "incompatible-major") {
+    gatePassed = false;
+    gateError = `Connected contract version ${
+      contractVersion?.version ?? "unknown"
+    } is incompatible with this UI build (supported: ${supportedVersion}).`;
   } else if (publicKey && !networkMatch) {
     gatePassed = false;
     gateError = `Wallet is on "${walletNetwork}" — app expects a different network. Please switch your wallet network to match "${import.meta.env.VITE_NETWORK_PASSPHRASE || "testnet"}".`;
@@ -139,6 +159,15 @@ function AppInner() {
       {/* Contract pause banner — rendered first so it takes precedence over
           everything else, including toasts (see index.css stacking rules). */}
       <ContractPauseBanner paused={isPaused} contractStatus={contractStatus} />
+
+      {/* Contract version compatibility banner — blocking for incompatible major versions */}
+      <ContractVersionBanner
+        compatibility={versionCompatibility}
+        actualVersion={contractVersion?.version ?? null}
+        supportedVersion={supportedVersion}
+        dismissed={versionBannerDismissed}
+        onDismiss={() => setVersionBannerDismissed(true)}
+      />
 
       {/* ARIA live region for screen reader announcements */}
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
