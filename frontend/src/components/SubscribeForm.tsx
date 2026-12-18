@@ -1,39 +1,17 @@
-import React, { useEffect, useState } from "react";
-import {
-  buildSubscribeTx,
-  calculateProtocolFee,
-  DEFAULT_TOKEN,
-  getAllowance,
-  getProtocolFee,
-} from "../stellar";
-import {
-  useFormValidation,
-  validateAddress,
-  validateInterval,
-  validateStroopAmount,
-  type FormFields,
-} from "../hooks/useFormValidation";
-import { isValidStellarAddress } from "../utils/addressValidation";
-import { formatAddress, formatXlm } from "../utils/format";
-import { parseSubscribeLinkParams, type SubscribeLinkParams } from "../utils/subscribeLink";
-import {
-  BILLING_INTERVALS,
-  CONTRACT_LIMITS,
-  SECONDS_PER_DAY,
-  STROOPS_PER_XLM,
-} from "../constants";
+import React, { useState } from "react";
+import { DEFAULT_TOKEN } from "../stellar";
+import { formatAddress } from "../utils/format";
+import { BILLING_INTERVALS, STROOPS_PER_XLM } from "../constants";
 import IntervalSelector from "./IntervalSelector";
 import BalanceDisplay from "./BalanceDisplay";
 import AllowanceDisplay from "./AllowanceDisplay";
 import AddressBook from "./AddressBook";
 import ReferralPanel from "./ReferralPanel";
 import ToastContainer from "./Toast";
-import { useToast } from "../hooks/useToast";
-import { friendlyError } from "../utils/errors";
-import { useDirtyPreroute } from "../hooks/useDirtyPreroute";
 import StroopInput from "./StroopInput";
 import { useTranslation } from "../i18n";
-import ConfirmModal from "./ConfirmModal";
+import { useSubscribeForm } from "../hooks/useSubscribeForm";
+import SubscribeConfirmSummary from "./SubscribeConfirmSummary";
 
 interface Props {
   userKey: string;
@@ -45,44 +23,6 @@ interface Props {
   isOffline?: boolean;
 }
 
-type TouchedFields = {
-  merchant: boolean;
-  amount: boolean;
-  interval: boolean;
-  referrer: boolean;
-  tokenAddress: boolean;
-};
-
-function validateReferrer(referrer: string, userKey: string, invalidAddressMsg: string, selfReferralMsg: string): { valid: boolean; error?: string } {
-  if (!referrer.trim()) {
-    // Referrer is optional
-    return { valid: true };
-  }
-
-  const trimmed = referrer.trim();
-
-  // Check if it's a valid Stellar address
-  if (!isValidStellarAddress(trimmed)) {
-    return { valid: false, error: invalidAddressMsg };
-  }
-
-  // Check for self-referral client-side
-  if (trimmed === userKey) {
-    return { valid: false, error: selfReferralMsg };
-  }
-
-  return { valid: true };
-}
-
-function fieldsAreValid(fields: FormFields, referrerValid: boolean): boolean {
-  return (
-    validateAddress(fields.merchant).valid &&
-    validateStroopAmount(fields.amount, CONTRACT_LIMITS.MAX_SUBSCRIPTION_AMOUNT).valid &&
-    validateInterval(fields.interval, CONTRACT_LIMITS.MIN_INTERVAL_SECONDS).valid &&
-    referrerValid
-  );
-}
-
 export default function SubscribeForm({
   userKey,
   onSign,
@@ -92,188 +32,50 @@ export default function SubscribeForm({
   isOffline = false,
 }: Props) {
   const { t } = useTranslation();
-  const [linkParams] = useState<SubscribeLinkParams>(() =>
-    parseSubscribeLinkParams(window.location.search, userKey)
-  );
-  const [merchant, setMerchant] = useState(linkParams.merchant ?? "");
-  const [amountStroops, setAmountStroops] = useState<bigint | null>(null);
-  const [interval, setInterval] = useState(BILLING_INTERVALS[2].value);
-  const [referrer, setReferrer] = useState(linkParams.referrer ?? "");
-  const [tokenAddress, setTokenAddress] = useState(DEFAULT_TOKEN);
-  const [linkNotice] = useState<string | null>(
-    linkParams.notices.length ? linkParams.notices.join(" ") : null
-  );
-  const [touched, setTouched] = useState<TouchedFields>({
-    merchant: false,
-    amount: false,
-    interval: false,
-    referrer: linkParams.selfReferral,
-    tokenAddress: false,
-  });
   const [showAddressBook, setShowAddressBook] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
-  const [feeBps, setFeeBps] = useState(0);
-  const [allowanceStroops, setAllowanceStroops] = useState<bigint | null>(null);
-  const [firstChargeAt, setFirstChargeAt] = useState(0);
-  const [trialDays, setTrialDays] = useState("0");
-  const [pending, setPending] = useState(false);
-  const [status, setStatus] = useState<string | null>(null);
-
-  const { errors, validate, validateAsync, isValidating, cancelValidation } = useFormValidation();
-  const { toasts, addToast, removeToast, pauseToast, resumeToast } = useToast();
-
-  const amountString =
-    amountStroops !== null ? (Number(amountStroops) / STROOPS_PER_XLM).toString() : "";
-  const fields: FormFields = { merchant, amount: amountString, interval, tokenAddress };
-  const referrerValidation = validateReferrer(
-    referrer,
-    userKey,
-    t("subscribe.validation.invalidAddress"),
-    t("subscribe.validation.selfReferral"),
-  );
-  const trialDaysValue = Number(trialDays);
-  const trialValid =
-    trialDays.trim() !== "" &&
-    Number.isInteger(trialDaysValue) &&
-    trialDaysValue >= 0 &&
-    trialDaysValue <= 3650;
-  const trialSeconds = trialValid ? BigInt(trialDaysValue) * BigInt(SECONDS_PER_DAY) : 0n;
-  const feeStroops = amountStroops === null ? 0n : calculateProtocolFee(amountStroops, feeBps);
-  const canSubmit =
-    fieldsAreValid(fields, referrerValidation.valid) &&
-    trialValid &&
-    !pending &&
-    !isValidating &&
-    !isPaused &&
-    !isOffline;
-
-  const isDirty =
-    merchant.trim() !== "" ||
-    amountStroops !== null ||
-    referrer.trim() !== "" ||
-    interval !== BILLING_INTERVALS[2].value ||
-    tokenAddress !== DEFAULT_TOKEN ||
-    trialDays !== "0";
-
-  useDirtyPreroute(isDirty && !pending);
-
-  // Re-validate when touched fields change so errors clear as the user corrects them.
-  useEffect(() => {
-    if (touched.merchant || touched.amount || touched.interval || touched.tokenAddress) {
-      validate(fields);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally keyed on field values + touched
-  }, [
+  const form = useSubscribeForm({ userKey, onSign, onSuccess, announce, isPaused, isOffline });
+  const {
+    linkParams,
+    linkNotice,
     merchant,
+    setMerchant,
     amountStroops,
+    setAmountStroops,
     interval,
-    touched.merchant,
-    touched.amount,
-    touched.interval,
+    setInterval,
+    referrer,
+    setReferrer,
     tokenAddress,
-    touched.tokenAddress,
-    validate,
-  ]);
-
-  // Any edit makes an in-flight server check stale: abort it so a submit that awaited it
-  // bails out instead of sending the values captured before the edit.
-  useEffect(() => {
-    cancelValidation();
-  }, [merchant, amountStroops, interval, tokenAddress, referrer, cancelValidation]);
-
-  useEffect(() => {
-    if (!showConfirm) return;
-    let cancelled = false;
-    setFirstChargeAt(Math.floor(Date.now() / 1000) + Number(trialSeconds) + interval);
-    Promise.all([getProtocolFee(userKey), getAllowance(userKey, tokenAddress)])
-      .then(([fee, allowance]) => {
-        if (cancelled) return;
-        setFeeBps(fee?.bps ?? 0);
-        setAllowanceStroops(allowance);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setFeeBps(0);
-        setAllowanceStroops(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [showConfirm, userKey, tokenAddress, interval, trialSeconds]);
-
-  function handleBlur(field: keyof TouchedFields) {
-    setTouched((prev) => ({ ...prev, [field]: true }));
-    validate(fields);
-  }
-
-  function handleMerchantChange(e: React.ChangeEvent<HTMLInputElement>) {
-    setMerchant(e.target.value);
-  }
-
-  function handleReferrerChange(e: React.ChangeEvent<HTMLInputElement>) {
-    setReferrer(e.target.value);
-  }
-
-  function handleReferrerBlur() {
-    setTouched((prev) => ({ ...prev, referrer: true }));
-  }
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    // Implicit (Enter-key) submission can bypass the disabled button; never race a running check.
-    if (pending || isValidating) return;
-    setTouched({
-      merchant: true,
-      amount: true,
-      interval: true,
-      referrer: true,
-      tokenAddress: true,
-    });
-    setStatus(null);
-
-    if (!validate(fields) || amountStroops === null || !trialValid) return;
-    if (!(await validateAsync(fields))) return;
-
-    setShowConfirm(true);
-  }
-
-  async function handleConfirm() {
-    if (amountStroops === null || pending) return;
-    setPending(true);
-    announce?.(t("subscribe.announced.submitted"));
-    try {
-      const xdr = await buildSubscribeTx(
-        userKey,
-        merchant,
-        amountStroops,
-        BigInt(interval),
-        tokenAddress,
-        referrer.trim() || null,
-        "",
-        trialSeconds
-      );
-      const hash = await onSign(xdr);
-      setShowConfirm(false);
-      setStatus(`${t("subscribe.success")} tx: ${hash.slice(0, 12)}…`);
-      addToast(t("subscribe.success"), "success", hash);
-      announce?.(t("subscribe.announced.confirmed"));
-      onSuccess();
-    } catch (err: unknown) {
-      const msg = `Error: ${friendlyError(err instanceof Error ? err.message : String(err))}`;
-      setStatus(msg);
-      addToast(msg, "error");
-      announce?.(msg);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  const merchantError = touched.merchant && errors.merchant ? errors.merchant : undefined;
-  const amountError = touched.amount && errors.amount ? errors.amount : undefined;
-  const intervalError = touched.interval && errors.interval ? errors.interval : undefined;
-  const referrerError = touched.referrer ? referrerValidation.error : undefined;
-  const tokenAddressError =
-    touched.tokenAddress && errors.tokenAddress ? errors.tokenAddress : undefined;
+    setTokenAddress,
+    trialDays,
+    setTrialDays,
+    trialValid,
+    trialDaysValue,
+    showConfirm,
+    setShowConfirm,
+    feeBps,
+    allowanceStroops,
+    firstChargeAt,
+    feeStroops,
+    pending,
+    status,
+    canSubmit,
+    isValidating,
+    toasts,
+    removeToast,
+    pauseToast,
+    resumeToast,
+    amountString,
+    merchantError,
+    amountError,
+    intervalError,
+    referrerError,
+    tokenAddressError,
+    handleBlur,
+    handleReferrerBlur,
+    handleSubmit,
+    handleConfirm,
+  } = form;
 
   return (
     <form className="subscribe-form" onSubmit={handleSubmit} noValidate>
@@ -309,7 +111,7 @@ export default function SubscribeForm({
           className="input"
           placeholder={t("subscribe.merchant.placeholder")}
           value={merchant}
-          onChange={handleMerchantChange}
+          onChange={(e) => setMerchant(e.target.value)}
           onBlur={() => handleBlur("merchant")}
           aria-invalid={merchantError ? true : undefined}
           aria-describedby={merchantError ? "merchant-error" : undefined}
@@ -445,7 +247,7 @@ export default function SubscribeForm({
           className="input"
           placeholder={t("subscribe.referrer.placeholder")}
           value={referrer}
-          onChange={handleReferrerChange}
+          onChange={(e) => setReferrer(e.target.value)}
           onBlur={handleReferrerBlur}
           aria-invalid={referrerError ? true : undefined}
           aria-describedby={referrerError ? "referrer-error" : undefined}
@@ -502,60 +304,20 @@ export default function SubscribeForm({
       )}
 
       {showConfirm && amountStroops !== null && (
-        <ConfirmModal
-          message="Review your subscription before signing"
+        <SubscribeConfirmSummary
+          amountStroops={amountStroops}
+          feeBps={feeBps}
+          feeStroops={feeStroops}
+          interval={interval}
+          trialDays={trialDays}
+          trialValid={trialValid}
+          trialDaysValue={trialDaysValue}
+          firstChargeAt={firstChargeAt}
+          allowanceStroops={allowanceStroops}
+          pending={pending}
           onConfirm={handleConfirm}
           onCancel={() => setShowConfirm(false)}
-          confirmDisabled={pending}
-          confirmTestId="subscribe-confirm"
-          cancelTestId="subscribe-cancel"
-          confirmLabel={pending ? "Subscribing…" : "Subscribe"}
-        >
-          <div className="subscribe-summary" data-testid="subscribe-summary">
-            <div className="flex-between">
-              <span className="text-sm text-muted">Gross charge</span>
-              <span className="text-mono" data-testid="summary-gross">
-                {formatXlm(amountStroops)}
-              </span>
-            </div>
-            <div className="flex-between">
-              <span className="text-sm text-muted">Protocol fee ({feeBps} bps)</span>
-              <span className="text-mono" data-testid="summary-fee">
-                {formatXlm(feeStroops)}
-              </span>
-            </div>
-            <div className="flex-between">
-              <span className="text-sm text-muted">Merchant receives</span>
-              <span className="text-mono" data-testid="summary-net">
-                {formatXlm(amountStroops - feeStroops)}
-              </span>
-            </div>
-            <div className="flex-between">
-              <span className="text-sm text-muted">Billing interval</span>
-              <span data-testid="summary-interval">
-                {BILLING_INTERVALS.find((i) => i.value === interval)?.label ?? `${interval}s`}
-              </span>
-            </div>
-            <div className="flex-between">
-              <span className="text-sm text-muted">Trial</span>
-              <span data-testid="summary-trial">
-                {trialValid && trialDaysValue > 0 ? `${trialDays} day(s)` : "None"}
-              </span>
-            </div>
-            <div className="flex-between">
-              <span className="text-sm text-muted">First charge</span>
-              <span data-testid="summary-first-charge">
-                {new Date(firstChargeAt * 1000).toLocaleString()}
-              </span>
-            </div>
-            {allowanceStroops !== null && allowanceStroops < amountStroops && (
-              <p className="text-error" data-testid="summary-allowance-warning" role="alert">
-                Your allowance ({formatXlm(allowanceStroops)}) is below the gross charge. Increase
-                it before the first charge.
-              </p>
-            )}
-          </div>
-        </ConfirmModal>
+        />
       )}
 
       <ToastContainer
