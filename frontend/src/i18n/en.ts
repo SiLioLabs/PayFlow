@@ -128,4 +128,11 @@ export const en: Record<string, string> = {
   "error.freezeReasonTooLong": "Merchant freeze reason must be 128 bytes or fewer.",
   "error.archived": "Your subscription data has been archived by the Stellar network. Use Restore to recover it.",
   "error.requireAuth": "Wallet authorization required. Connect as the contract admin.",
+  "error.nonceAlreadyUsed": "This payment was already processed. No need to pay again.",
+
+  // ── Pay-per-use form ───────────────────────────────────────────────────────
+  "payPerUse.submit": "Pay",
+  "payPerUse.submit.pending": "Confirming…",
+  "payPerUse.success": "Payment sent!",
+  "payPerUse.nonceAlreadyUsed": "This payment was already processed. No need to pay again.",
 };

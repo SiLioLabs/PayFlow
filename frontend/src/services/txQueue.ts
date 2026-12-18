@@ -27,6 +27,8 @@ export interface TxEntry {
   retry: (() => Promise<void>) | null;
   /** Simulation fee/error preview captured before the wallet prompt. */
   preview?: TxSimulationPreview | null;
+  /** Optional per-payment nonce used for idempotent retries. */
+  nonce?: string | null;
 }
 
 export type TxQueueListener = (entries: TxEntry[], open: boolean) => void;
@@ -42,6 +44,7 @@ export interface PersistedTxEntry {
   timestamp: string;
   status: TxEntryStatus;
   error: string | null;
+  nonce?: string | null;
 }
 
 function loadPersisted(): { entries: TxEntry[]; panelOpen: boolean; nextId: number } {
@@ -57,6 +60,7 @@ function loadPersisted(): { entries: TxEntry[]; panelOpen: boolean; nextId: numb
     const restored: TxEntry[] = parsed.map((e) => ({
       ...e,
       retry: null,
+      nonce: e.nonce ?? null,
     }));
     const maxId = restored.reduce((m, e) => Math.max(m, e.id), 0);
     // Respect an explicit persisted panel state; only auto-open when the key
@@ -76,13 +80,14 @@ function persist() {
   if (typeof window === "undefined" || !window.localStorage) return;
   try {
     const toPersist: PersistedTxEntry[] = entries.map(
-      ({ id, operation, hash, timestamp, status, error }) => ({
+      ({ id, operation, hash, timestamp, status, error, nonce }) => ({
         id,
         operation,
         hash,
         timestamp,
         status,
         error,
+        nonce: nonce ?? null,
       })
     );
     window.localStorage.setItem(TX_QUEUE_STORAGE_KEY, JSON.stringify(toPersist));
@@ -145,7 +150,8 @@ export function getPendingEntries(): TxEntry[] {
 export function enqueue(
   operation: string,
   retry: (() => Promise<void>) | null = null,
-  preview: TxSimulationPreview | null = null
+  preview: TxSimulationPreview | null = null,
+  nonce: string | null = null
 ): number {
   const id = nextId++;
   const entry: TxEntry = {
@@ -157,6 +163,7 @@ export function enqueue(
     error: null,
     retry,
     preview,
+    nonce,
   };
 
   // Prepend so newest is first; trim to MAX_ENTRIES.
@@ -193,6 +200,16 @@ export function setRetry(id: number, retry: () => Promise<void>): void {
 /** Return a snapshot of the current queue. */
 export function getEntries(): TxEntry[] {
   return [...entries];
+}
+
+/** Return a single entry by id, or null if not found. */
+export function getEntry(id: number): TxEntry | null {
+  return entries.find((e) => e.id === id) ?? null;
+}
+
+/** Return the persisted nonce for an entry, or null if none/not found. */
+export function getNonce(id: number): string | null {
+  return getEntry(id)?.nonce ?? null;
 }
 
 /** Return whether the panel is currently open. */

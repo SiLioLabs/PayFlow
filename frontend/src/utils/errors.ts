@@ -152,6 +152,7 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   "#21": "You have no withdrawable revenue yet.",
   "#24": "Destination already has an active subscription.",
   "#30": "Payments are temporarily paused by the contract administrator.",
+  "#58": "This nonce has already been used.",
 
   // ── Legacy string variants ────────────────────────────────────────────────
   // Pre-typed-error panic strings from older deployments, kept for wire
@@ -172,6 +173,8 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   "merchantnotwhitelisted": "This merchant is not whitelisted. Ask the protocol admin to add them first.",
   "merchant not whitelisted": "This merchant is not whitelisted. Ask the protocol admin to add them first.",
   "zerobalanceavailable": "You have no withdrawable revenue yet.",
+  "noncealreadyused": "This nonce has already been used.",
+  "nonce already used": "This nonce has already been used.",
   require_auth: "Wallet authorization required. Connect as the contract admin.",
   entryexpired:
     "Your subscription data has been archived by the Stellar network. Use Restore to recover it.",

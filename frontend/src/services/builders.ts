@@ -95,6 +95,23 @@ export async function buildPayPerUseTx(user: string, amount: bigint): Promise<st
 }
 
 /**
+ * Builds an idempotent `pay_per_use_with_nonce` transaction. The contract
+ * records the nonce and rejects replays, so retries of the same intended
+ * payment must reuse the same nonce value.
+ */
+export async function buildPayPerUseWithNonceTx(
+  user: string,
+  amount: bigint,
+  nonce: bigint | string
+): Promise<string> {
+  return buildTx(user, "pay_per_use_with_nonce", [
+    addressVal(user),
+    nativeToScVal(amount, { type: "i128" }),
+    nativeToScVal(nonce, { type: "u64" }),
+  ]);
+}
+
+/**
  * Builds a `pay_per_use_to` transaction that routes a one-shot payment to an
  * alternate `recipient` instead of the subscription's merchant. The contract
  * re-validates the merchant whitelist for the explicit recipient (panics with
@@ -110,6 +127,25 @@ export async function buildPayPerUseToTx(
     addressVal(user),
     nativeToScVal(amount, { type: "i128" }),
     addressVal(recipient),
+  ]);
+}
+
+/**
+ * Builds an idempotent `pay_per_use_to_with_nonce` transaction that routes a
+ * one-shot payment to an alternate `recipient` while carrying a replay-safe
+ * nonce. Retries of the same intended payment must reuse the same nonce.
+ */
+export async function buildPayPerUseToWithNonceTx(
+  user: string,
+  amount: bigint,
+  recipient: string,
+  nonce: bigint | string
+): Promise<string> {
+  return buildTx(user, "pay_per_use_to_with_nonce", [
+    addressVal(user),
+    nativeToScVal(amount, { type: "i128" }),
+    addressVal(recipient),
+    nativeToScVal(nonce, { type: "u64" }),
   ]);
 }
 
