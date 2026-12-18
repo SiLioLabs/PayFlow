@@ -1,6 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect, lazy, Suspense } from "react";
 import {
   buildPayPerUseTx,
+  buildPayPerUseSubscriptionTx,
   buildPayPerUseToTx,
   getDailyLimit,
   getDailySpent,
@@ -19,6 +20,7 @@ import SubscriptionCardSkeleton from "./Skeleton";
 import ErrorBoundary from "./ErrorBoundary";
 import ErrorRecovery from "./ErrorRecovery";
 import SubscriberRecoveryPanel from "./SubscriberRecoveryPanel";
+import SubscribeForm from "./SubscribeForm";
 
 // Lazy-load SubscriptionHistory so it is excluded from the main chunk (Issue #445).
 const SubscriptionHistory = lazy(() => import("./SubscriptionHistory"));
@@ -63,7 +65,13 @@ export default function Dashboard({
   isPaused = false,
   isOffline = false,
 }: Props) {
-  const { subscription: sub, loading, error, refresh } = useSubscriptionSync(userKey, refreshTrigger);
+  const {
+    subscription: sub,
+    subscriptions,
+    loading,
+    error,
+    refresh,
+  } = useSubscriptionSync(userKey, refreshTrigger, true);
   const { toasts, addToast, removeToast, pauseToast, resumeToast } = useToast();
   const { status: rpcStatus, latencyMs: rpcLatency, error: rpcError } = useRpcHealth();
   const { isMobile } = useResponsive();
@@ -79,6 +87,7 @@ export default function Dashboard({
   const [dailySpent, setDailySpent] = useState<bigint | null>(null);
   const [dayStart, setDayStart] = useState<bigint | null>(null);
   const [dailyLimitLoading, setDailyLimitLoading] = useState(false);
+  const [showAdditionalForm, setShowAdditionalForm] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -129,7 +138,7 @@ export default function Dashboard({
   );
 
   const handlePayPerUse = useCallback(
-    async (stroops: bigint, recipient?: string) => {
+    async (stroops: bigint, recipient?: string, subscriptionId?: number) => {
       if (isOffline) {
         announce("You're offline. Wallet actions are unavailable.");
         return;
@@ -137,9 +146,12 @@ export default function Dashboard({
       announce("Transaction submitted");
       try {
         const hash = await ppuTx.submit(async () => {
-          const xdr = recipient
-            ? await buildPayPerUseToTx(userKey, stroops, recipient)
-            : await buildPayPerUseTx(userKey, stroops);
+          const xdr =
+            subscriptionId && subscriptionId > 0
+              ? await buildPayPerUseSubscriptionTx(userKey, subscriptionId, stroops)
+              : recipient
+                ? await buildPayPerUseToTx(userKey, stroops, recipient)
+                : await buildPayPerUseTx(userKey, stroops);
           return onSign(xdr);
         });
         addToast("Paid!", "success", hash);
@@ -199,9 +211,21 @@ export default function Dashboard({
           <span>RPC endpoint unreachable: {rpcError}</span>
         </div>
       )}
-      {!sub ? (
+      {showAdditionalForm ? (
+        <SubscribeForm
+          userKey={userKey}
+          onSign={onSign}
+          onSuccess={() => {
+            setShowAdditionalForm(false);
+            refresh();
+          }}
+          announce={announce}
+          additional
+          isPaused={isPaused}
+          isOffline={isOffline}
+        />
+      ) : subscriptions.length === 0 ? (
         <>
-          {/* Show recovery panel if subscription is archived */}
           {error && isArchivedError(error) ? (
             <SubscriberRecoveryPanel
               userKey={userKey}
@@ -229,7 +253,50 @@ export default function Dashboard({
             </div>
           )}
         </>
-      ) : (
+      ) : subscriptions.length > 1 || subscriptions.some((item) => (item.id ?? 0) > 0) ? (
+        <>
+          <div className="flex-between mb-4">
+            <h3 className="text-lg font-semibold">Your Subscriptions</h3>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setShowAdditionalForm(true)}
+            >
+              Create additional
+            </button>
+          </div>
+          {subscriptions.map((subscription) => {
+            const id = subscription.id ?? 0;
+            return (
+              <div key={id} data-testid={`subscription-${id}`}>
+                <SubscriptionCard
+                  subscription={subscription}
+                  userKey={userKey}
+                  onSign={onSign}
+                  onRefresh={refresh}
+                  onCancelled={onCancelled}
+                  showSimulateCharge={false}
+                  subscriptionId={id}
+                  isAdditional={id > 0}
+                />
+                {subscription.active && (
+                  <PayPerUseForm
+                    onPay={(stroops, recipient) =>
+                      handlePayPerUse(stroops, recipient, id)
+                    }
+                    loading={ppuPending}
+                    isPaused={isPaused}
+                    disabled={isOffline}
+                    disabledReason={
+                      isOffline ? "You're offline. Wallet actions are unavailable." : undefined
+                    }
+                  />
+                )}
+              </div>
+            );
+          })}
+        </>
+      ) : sub ? (
         <>
           <SubscriptionCard
             subscription={sub}
@@ -241,6 +308,14 @@ export default function Dashboard({
             onHealthChange={setSubHealth}
             onSimulateResult={setSimResult}
           />
+
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setShowAdditionalForm(true)}
+          >
+            Create additional subscription
+          </button>
 
           {sub.active && (
             <>
@@ -343,7 +418,7 @@ export default function Dashboard({
             </>
           )}
         </>
-      )}
+      ) : null}
 
       <ToastContainer
         toasts={toasts}
