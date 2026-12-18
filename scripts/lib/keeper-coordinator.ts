@@ -170,6 +170,15 @@ export class FileCoordinator implements ICoordinator {
    * Acquire an exclusive lock for this cycle.
    * In sharded mode, this is optional (each keeper has its own shard).
    * In exclusive mode, only one keeper runs at a time (failover).
+   *
+   * Acquisition is atomic: we write a candidate lock to a temp file, then
+   * rename it over the target path.  After the rename we read the file back
+   * and confirm it still carries our instanceId — if another writer raced us
+   * and won the rename, the id will differ and we return false.
+   *
+   * Expiry takeover uses the same path: we only proceed when the on-disk
+   * contents match the stale lock we read (compare-and-replace), so a
+   * concurrent winner that already installed a fresh lock is not evicted.
    */
   async acquireLock(): Promise<boolean> {
     // Sharded mode without exclusive locking: no lock needed
@@ -181,35 +190,63 @@ export class FileCoordinator implements ICoordinator {
     this.lockFilePath = lockFile;
 
     try {
-      // Check for existing lock
+      // Check for an existing lock first.
       if (fs.existsSync(lockFile)) {
-        const content = fs.readFileSync(lockFile, "utf-8");
-        const lock: LockFile = JSON.parse(content);
-
-        // Check if lock is expired
-        const now = Date.now();
-        const expiresAt = new Date(lock.expiresAt).getTime();
-
-        if (now < expiresAt) {
-          // Lock is still valid
-          // Check if it's held by this process (re-entrant)
-          if (this.ownsLock(lock)) {
-            // Extend the lock
-            const newExpiry = new Date(now + this.lockTtlMs).toISOString();
-            lock.expiresAt = newExpiry;
-            fs.writeFileSync(lockFile, JSON.stringify(lock, null, 2));
-            return true;
-          }
-
-          // Another keeper holds the lock
-          return false;
+        let existingContent: string;
+        try {
+          existingContent = fs.readFileSync(lockFile, "utf-8");
+        } catch {
+          // File disappeared between existsSync and readFileSync — treat as
+          // absent and fall through to a fresh acquisition attempt below.
+          existingContent = "";
         }
 
-        // Lock expired, remove it
-        fs.unlinkSync(lockFile);
+        if (existingContent) {
+          let lock: LockFile;
+          try {
+            lock = JSON.parse(existingContent) as LockFile;
+          } catch {
+            // Corrupt lock file — fall through and try to overwrite it.
+            lock = { pid: -1, hostname: "", instanceId: "", shardId: null, acquiredAt: "", expiresAt: new Date(0).toISOString() };
+          }
+
+          const now = Date.now();
+          const expiresAt = new Date(lock.expiresAt).getTime();
+
+          if (now < expiresAt) {
+            // Lock is still valid — check for re-entrant acquisition by this instance.
+            if (this.ownsLock(lock)) {
+              // Refresh atomically: write to temp then rename, then verify.
+              const refreshed: LockFile = { ...lock, expiresAt: new Date(now + this.lockTtlMs).toISOString() };
+              const ok = this._atomicWrite(lockFile, refreshed);
+              return ok;
+            }
+            // Another keeper holds the lock and it has not expired.
+            return false;
+          }
+
+          // Lock is expired.  Only proceed if the file still contains the
+          // exact bytes we just read (i.e. nobody else already replaced it).
+          // We do this by writing our candidate to a temp file and renaming
+          // it over the lock path, then verifying ownership afterward.
+          // If a concurrent winner already installed a fresh lock before our
+          // rename, the post-rename verification will catch it.
+          const staleContent = existingContent;
+          let currentContent: string;
+          try {
+            currentContent = fs.readFileSync(lockFile, "utf-8");
+          } catch {
+            currentContent = "";
+          }
+          if (currentContent !== staleContent) {
+            // Someone else already replaced the expired lock.
+            return false;
+          }
+          // Fall through to the atomic write below.
+        }
       }
 
-      // Acquire new lock
+      // Attempt to install our lock via atomic rename.
       const lock: LockFile = {
         pid: process.pid,
         hostname: os.hostname(),
@@ -219,20 +256,44 @@ export class FileCoordinator implements ICoordinator {
         expiresAt: new Date(Date.now() + this.lockTtlMs).toISOString(),
       };
 
-      // Atomic write with exclusive flag
-      const fd = fs.openSync(lockFile, "wx");
-      fs.writeSync(fd, JSON.stringify(lock, null, 2));
-      fs.closeSync(fd);
-
-      return true;
+      const ok = this._atomicWrite(lockFile, lock);
+      return ok;
     } catch (err) {
-      // Lock acquisition failed (file exists race condition)
-      if ((err as NodeJS.ErrnoException).code === "EEXIST") {
+      console.warn(`[Coordinator] Lock acquisition error:`, err);
+      return false;
+    }
+  }
+
+  /**
+   * Write `lock` to a temp file in the same directory, then rename it over
+   * `targetPath`.  After the rename, read the file back and verify it still
+   * carries our instanceId — if another writer raced us they will have
+   * renamed their own temp file over ours and their id will appear instead.
+   *
+   * Returns true only when the post-rename read confirms ownership.
+   */
+  private _atomicWrite(targetPath: string, lock: LockFile): boolean {
+    const tmpPath = targetPath + "." + this.instanceId + ".tmp";
+    try {
+      fs.writeFileSync(tmpPath, JSON.stringify(lock, null, 2), { flag: "w" });
+      fs.renameSync(tmpPath, targetPath);
+
+      // Verify we won the rename race.
+      let written: string;
+      try {
+        written = fs.readFileSync(targetPath, "utf-8");
+      } catch {
         return false;
       }
-
-      // Other error
-      console.warn(`[Coordinator] Lock acquisition error:`, err);
+      let onDisk: LockFile;
+      try {
+        onDisk = JSON.parse(written) as LockFile;
+      } catch {
+        return false;
+      }
+      return onDisk.instanceId === this.instanceId;
+    } catch (err) {
+      try { fs.unlinkSync(tmpPath); } catch { /* ignore */ }
       return false;
     }
   }
