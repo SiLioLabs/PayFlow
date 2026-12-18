@@ -209,6 +209,11 @@ Full parameter types, return values, and error conditions: [docs/API.md](docs/AP
 | [docs/API.md](docs/API.md) | Full contract function reference with types and examples |
 | [docs/STRUCTURE.md](docs/STRUCTURE.md) | Detailed folder and file breakdown |
 | [docs/SECURITY.md](docs/SECURITY.md) | Security model, known limitations, disclosure policy |
+| [docs/KEEPER.md](docs/KEEPER.md) | Keeper deployment, batch charging, and monitoring |
+| [docs/SUBSCRIBER-LIFECYCLE.md](docs/SUBSCRIBER-LIFECYCLE.md) | Subscriber journey: subscribe, pay-per-use, skip, refund, cancel |
+| [docs/MERCHANT-INTEGRATION.md](docs/MERCHANT-INTEGRATION.md) | Merchant onboarding, spending caps, revenue, and refunds |
+| [docs/UPGRADING.md](docs/UPGRADING.md) | Breaking changes and migration steps per contract version |
+| [CHANGELOG.md](CHANGELOG.md) | Version history |
 
 ---
 
