@@ -24,32 +24,18 @@
  * );
  */
 import { useState } from "react";
+import { storage } from "../services/storage";
 
 export function useLocalStorage<T>(key: string, initialValue: T) {
-  const [storedValue, setStoredValue] = useState<T>(() => {
-    try {
-      const item = window.localStorage.getItem(key);
-      return item ? (JSON.parse(item) as T) : initialValue;
-    } catch {
-      return initialValue;
-    }
-  });
+  const [storedValue, setStoredValue] = useState<T>(() =>
+    storage.get<T>(key, initialValue),
+  );
 
   const setValue = (value: T): boolean => {
-    // Serialize first — if this throws we haven't touched storage or state.
-    let serialized: string;
-    try {
-      serialized = JSON.stringify(value);
-    } catch {
-      return false;
-    }
-
     // Write to storage BEFORE updating React state. If storage rejects the
-    // write (quota exceeded, private mode, etc.) we bail out without lying
-    // to the UI about what was persisted.
-    try {
-      window.localStorage.setItem(key, serialized);
-    } catch {
+    // write (quota exceeded, private mode, unavailable storage, etc.) we bail
+    // out without lying to the UI about what was persisted.
+    if (!storage.set<T>(key, value)) {
       return false;
     }
 

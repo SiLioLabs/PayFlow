@@ -18,6 +18,7 @@
  */
 import React, { createContext, useCallback, useContext, useState } from "react";
 import { en } from "./en";
+import { STORAGE_KEYS, storage } from "../services/storage";
 
 // ── Catalog registry ──────────────────────────────────────────────────────────
 
@@ -88,7 +89,15 @@ interface I18nProviderProps {
 }
 
 export function I18nProvider({ children, initialLocale = "en" }: I18nProviderProps) {
-  const [locale, setLocale] = useState<LocaleCode>(initialLocale);
+  const [locale, setLocaleState] = useState<LocaleCode>(() => {
+    const stored = storage.get<LocaleCode>(STORAGE_KEYS.LOCALE);
+    return stored && stored in CATALOGS ? stored : initialLocale;
+  });
+
+  const setLocale = useCallback((next: LocaleCode) => {
+    setLocaleState(next);
+    storage.set(STORAGE_KEYS.LOCALE, next);
+  }, []);
 
   const t = useCallback(
     (key: string, vars?: Record<string, string>) => {
