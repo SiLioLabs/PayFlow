@@ -30,12 +30,21 @@
  *
  * Usage:
  *   tsx restore-indexer-db.ts --from <backup> [--db <path>] [--force] [--dry-run] [--require-checksum]
+ *   tsx restore-indexer-db.ts --from-url <url> [--db <path>] [--force] [--dry-run]
+ *
+ * Remote restore (--from-url):
+ *   The backup and its `<backup>.sha256` sidecar are downloaded into a temp
+ *   directory, verified exactly like a local backup, and then installed with
+ *   the same atomic rename. Checksum verification is MANDATORY for remote
+ *   sources: a missing or mismatched sidecar aborts the restore. The temp
+ *   directory is always removed afterwards.
  *
  * Environment: INDEXER_DB_PATH overrides the --db default (data/events.db).
  * Exit codes: 0 restored (or dry-run OK); 1 refused or failed.
  */
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
@@ -45,6 +54,8 @@ const REQUIRED_EVENT_COLUMNS = ["id", "event_name", "address", "ledger", "timest
 
 export interface RestoreCliOptions {
   fromPath: string;
+  /** Off-site source URL; when set, the backup is downloaded before restore. */
+  fromUrl?: string;
   dbPath: string;
   force: boolean;
   dryRun: boolean;
@@ -195,7 +206,33 @@ function makeSafetyCopy(dbPath: string): string {
   return target;
 }
 
-export function restoreIndexerDb(opts: RestoreCliOptions): RestoreOutcome {
+/** Download `url` to `dest`. Throws RestoreError on any HTTP/network failure. */
+async function downloadFile(url: string, dest: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(url);
+  } catch (err) {
+    throw new RestoreError(`Failed to download ${url}: ${(err as Error).message}`);
+  }
+  if (!res.ok) throw new RestoreError(`Failed to download ${url}: HTTP ${res.status} ${res.statusText}`);
+  const body = res.body;
+  if (!body) throw new RestoreError(`Failed to download ${url}: empty response body`);
+  const out = fs.createWriteStream(dest, { flags: "wx" });
+  try {
+    for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
+      if (!out.write(chunk)) await new Promise<void>((resolve) => out.once("drain", resolve));
+    }
+  } catch (err) {
+    out.destroy();
+    throw new RestoreError(`Failed while downloading ${url}: ${(err as Error).message}`);
+  }
+  await new Promise<void>((resolve, reject) => {
+    out.once("error", reject);
+    out.end(() => resolve());
+  });
+}
+
+export async function restoreIndexerDb(opts: RestoreCliOptions): Promise<RestoreOutcome> {
   const out: RestoreOutcome = {
     success: false,
     message: "",
@@ -209,32 +246,55 @@ export function restoreIndexerDb(opts: RestoreCliOptions): RestoreOutcome {
     dryRun: opts.dryRun,
   };
   let tmp: string | null = null;
+  let remoteDir: string | null = null;
+  let fromPath = opts.fromPath;
+  let requireChecksum = opts.requireChecksum;
 
   try {
+    // 0. Remote source: download backup + sidecar into a temp directory.
+    if (opts.fromUrl) {
+      if (!/^https?:\/\//i.test(opts.fromUrl)) {
+        throw new RestoreError(`--from-url must be an http(s) URL: ${opts.fromUrl}`);
+      }
+      remoteDir = fs.mkdtempSync(path.join(os.tmpdir(), "flowpay-restore-"));
+      const base = path.basename(new URL(opts.fromUrl).pathname) || "backup.db";
+      fromPath = path.join(remoteDir, base);
+      await downloadFile(opts.fromUrl, fromPath);
+      try {
+        await downloadFile(`${opts.fromUrl}.sha256`, checksumPath(fromPath));
+      } catch (err) {
+        throw new RestoreError(
+          `Remote checksum sidecar is required and could not be downloaded (${(err as Error).message})`,
+        );
+      }
+      // Checksum verification is mandatory for remote sources.
+      requireChecksum = true;
+    }
+
     // 1. Backup file sanity
-    if (!opts.fromPath) throw new RestoreError("--from <backup-path> is required");
-    if (!fs.existsSync(opts.fromPath)) throw new RestoreError(`Backup file not found: ${opts.fromPath}`);
-    const st = fs.statSync(opts.fromPath);
-    if (!st.isFile()) throw new RestoreError(`Backup path is not a regular file: ${opts.fromPath}`);
-    if (st.size === 0) throw new RestoreError(`Backup file is empty: ${opts.fromPath}`);
+    if (!fromPath) throw new RestoreError("--from <backup-path> or --from-url <url> is required");
+    if (!fs.existsSync(fromPath)) throw new RestoreError(`Backup file not found: ${fromPath}`);
+    const st = fs.statSync(fromPath);
+    if (!st.isFile()) throw new RestoreError(`Backup path is not a regular file: ${fromPath}`);
+    if (st.size === 0) throw new RestoreError(`Backup file is empty: ${fromPath}`);
     const header = Buffer.alloc(16);
-    const fd = fs.openSync(opts.fromPath, "r");
+    const fd = fs.openSync(fromPath, "r");
     try {
       fs.readSync(fd, header, 0, 16, 0);
     } finally {
       fs.closeSync(fd);
     }
     if (header.toString("latin1") !== SQLITE_HEADER) {
-      throw new RestoreError(`Backup is not a SQLite database (bad header): ${opts.fromPath}`);
+      throw new RestoreError(`Backup is not a SQLite database (bad header): ${fromPath}`);
     }
-    if (path.resolve(opts.fromPath) === path.resolve(opts.dbPath)) {
+    if (path.resolve(fromPath) === path.resolve(opts.dbPath)) {
       throw new RestoreError("Backup and destination are the same file");
     }
 
     // 2. Checksum
-    const digest = sha256File(opts.fromPath);
+    const digest = sha256File(fromPath);
     out.sha256 = digest;
-    const sidecar = checksumPath(opts.fromPath);
+    const sidecar = checksumPath(fromPath);
     if (fs.existsSync(sidecar)) {
       const expected = readChecksumFile(sidecar);
       if (!expected) throw new RestoreError(`Checksum file is malformed: ${sidecar}`);
@@ -242,14 +302,18 @@ export function restoreIndexerDb(opts: RestoreCliOptions): RestoreOutcome {
         throw new RestoreError(`Checksum mismatch: backup is corrupted or incomplete (expected ${expected}, got ${digest})`);
       }
       out.checksumVerified = true;
-    } else if (opts.requireChecksum) {
-      throw new RestoreError(`Checksum file not found: ${sidecar} (required by --require-checksum)`);
+    } else if (requireChecksum) {
+      throw new RestoreError(
+        opts.fromUrl
+          ? `Checksum file not found for remote backup: ${sidecar}`
+          : `Checksum file not found: ${sidecar} (required by --require-checksum)`,
+      );
     } else {
       console.warn(`  ⚠ No checksum file (${path.basename(sidecar)}); relying on integrity_check only`);
     }
 
     // 3 + 4. Integrity and indexer-schema checks
-    const info = inspectIndexerDb(opts.fromPath, "Backup");
+    const info = inspectIndexerDb(fromPath, "Backup");
     out.rowCount = info.rowCount;
     out.schemaVersion = info.schemaVersion;
 
@@ -274,7 +338,7 @@ export function restoreIndexerDb(opts: RestoreCliOptions): RestoreOutcome {
     if (destExists) out.safetyCopy = makeSafetyCopy(opts.dbPath);
 
     tmp = `${opts.dbPath}.restore-tmp-${process.pid}`;
-    fs.copyFileSync(opts.fromPath, tmp, fs.constants.COPYFILE_EXCL);
+    fs.copyFileSync(fromPath, tmp, fs.constants.COPYFILE_EXCL);
     const tfd = fs.openSync(tmp, "r+");
     try {
       fs.fsyncSync(tfd);
@@ -303,6 +367,7 @@ export function restoreIndexerDb(opts: RestoreCliOptions): RestoreOutcome {
     return out;
   } finally {
     if (tmp) fs.rmSync(tmp, { force: true });
+    if (remoteDir) fs.rmSync(remoteDir, { recursive: true, force: true });
   }
 }
 
@@ -311,23 +376,25 @@ export function parseRestoreArgs(argv: string[], env: NodeJS.ProcessEnv = proces
     const i = argv.indexOf(flag);
     return i >= 0 ? argv[i + 1] : undefined;
   };
+  const fromUrl = get("--from-url") ?? get("--from-remote");
   return {
     fromPath: get("--from") ?? "",
+    fromUrl,
     dbPath: get("--db") ?? env.INDEXER_DB_PATH ?? path.join("data", "events.db"),
     force: argv.includes("--force"),
     dryRun: argv.includes("--dry-run"),
-    requireChecksum: argv.includes("--require-checksum"),
+    requireChecksum: argv.includes("--require-checksum") || Boolean(fromUrl),
   };
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const opts = parseRestoreArgs(process.argv.slice(2));
   console.log(`\n  FlowPay Indexer Restore`);
   console.log(`  ${"─".repeat(50)}`);
-  console.log(`  From   : ${opts.fromPath || "(missing)"}`);
+  console.log(`  From   : ${opts.fromUrl ?? (opts.fromPath || "(missing)")}`);
   console.log(`  To     : ${opts.dbPath}`);
   console.log(`  Force  : ${opts.force}   Dry-run: ${opts.dryRun}\n`);
-  const r = restoreIndexerDb(opts);
+  const r = await restoreIndexerDb(opts);
   if (r.success) {
     if (r.checksumVerified) console.log("  ✓ Checksum verified");
     if (r.safetyCopy) console.log(`  ✓ Previous database saved to ${r.safetyCopy}`);
@@ -338,4 +405,9 @@ function main(): void {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(`  ✗ Restore failed: ${(err as Error).message}\n`);
+    process.exit(1);
+  });
+}

@@ -244,8 +244,62 @@ describe("database availability", () => {
     expect((await get("/health")).status).toBe(503);
     expect((await get(`/v1/users/${ALICE}/events`)).body.error.code).toBe("database_unavailable");
     seed();
-    expect((await get("/health")).body).toEqual({ status: "ok" });
+    expect((await get("/health")).body).toMatchObject({ status: "ok" });
     expect((await get(`/v1/users/${ALICE}/events`)).status).toBe(200);
+  });
+});
+
+describe("indexer lag reporting", () => {
+  const headLedger = 5000;
+  const headClosedAt = new Date((NOW - 5) * 1000).toISOString();
+
+  function setCursor(ledger: number, closedAt: string): void {
+    const db = openDatabase(dbFile);
+    db.prepare("INSERT OR REPLACE INTO meta(key, value) VALUES('last_ledger', ?)").run(String(ledger));
+    db.prepare("INSERT OR REPLACE INTO meta(key, value) VALUES('last_ledger_closed_at', ?)").run(closedAt);
+    db.close();
+  }
+
+  function fakeRpc(counter: { calls: number }) {
+    return async () => {
+      counter.calls++;
+      return { ledger: headLedger, closedAt: headClosedAt };
+    };
+  }
+
+  it("/health includes lag_ledgers and lag_seconds", async () => {
+    seed();
+    setCursor(4990, new Date((NOW - 35) * 1000).toISOString());
+    const counter = { calls: 0 };
+    await start({ rpcHeadFetcher: fakeRpc(counter), lagCacheTtlSeconds: 60 });
+    const { status, body } = await get("/health");
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ status: "ok", lag_ledgers: 10, lag_seconds: 30 });
+  });
+
+  it("returns a degraded status when lag exceeds the configured threshold", async () => {
+    seed();
+    setCursor(4900, new Date((NOW - 600) * 1000).toISOString());
+    const counter = { calls: 0 };
+    await start({ rpcHeadFetcher: fakeRpc(counter), lagThresholdLedgers: 50, lagCacheTtlSeconds: 60 });
+    const { status, body } = await get("/health");
+    expect(status).not.toBe(200);
+    expect(body.status).toBe("degraded");
+    expect(body.lag_ledgers).toBe(100);
+    expect(body.lag_seconds).toBeGreaterThanOrEqual(595);
+  });
+
+  it("caches the RPC head within the TTL", async () => {
+    seed();
+    setCursor(4995, new Date((NOW - 10) * 1000).toISOString());
+    const counter = { calls: 0 };
+    await start({ rpcHeadFetcher: fakeRpc(counter), lagCacheTtlSeconds: 60 });
+    for (let i = 0; i < 5; i++) {
+      const { status, body } = await get("/health");
+      expect(status).toBe(200);
+      expect(body.lag_ledgers).toBe(5);
+    }
+    expect(counter.calls).toBe(1);
   });
 });
 
