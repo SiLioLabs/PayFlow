@@ -19,6 +19,11 @@ import {
   feeSpendGauge,
   heartbeatCounter,
   dlqSizeGauge,
+  recordTypedChargeResults,
+  subscriptionTypeChargesCounter,
+  keeperTipsCounter,
+  keeperTipStroopsCounter,
+  recordKeeperTip,
   startMetricsServer,
   stopMetricsServer,
 } from "../metrics-server";
@@ -40,6 +45,24 @@ describe("Counter", () => {
     const output = (chargesTotalCounter as any).serialize() as string;
     expect(output).toContain('result="Charged"');
     expect(output).toContain('result="Failed"');
+  });
+
+  it("labels charge outcomes by legacy or by-id subscription type", () => {
+    recordTypedChargeResults("legacy", { Charged: 2 });
+    recordTypedChargeResults("by_id", { Charged: 1, Failed: 1 });
+    const output = (subscriptionTypeChargesCounter as any).serialize() as string;
+    expect(output).toContain('subscription_type="legacy",result="Charged"');
+    expect(output).toContain('subscription_type="by_id",result="Charged"');
+    expect(output).toContain('subscription_type="by_id",result="Failed"');
+  });
+
+  it("records paid and estimated keeper tips separately", () => {
+    recordKeeperTip(250n, "live");
+    recordKeeperTip(500n, "dry_run");
+    expect((keeperTipsCounter as any).serialize()).toContain('mode="live"');
+    expect((keeperTipsCounter as any).serialize()).toContain('mode="dry_run"');
+    expect((keeperTipStroopsCounter as any).serialize()).toContain('mode="live"} 250');
+    expect((keeperTipStroopsCounter as any).serialize()).toContain('mode="dry_run"} 500');
   });
 });
 

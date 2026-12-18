@@ -13,6 +13,8 @@ export interface CandidateRecord {
   result: string;
   /** Subscription amount in stroops. "0" when the result is not Charged. */
   amountStroops: string;
+  /** Keeper tip paid or estimated, in stroops. */
+  tipAmountStroops?: string;
 }
 
 export interface PageTally {

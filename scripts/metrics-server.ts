@@ -3,7 +3,7 @@
  *
  * Starts an HTTP server on METRICS_PORT (default 9090) serving /metrics
  * in Prometheus text format. Exposes counters and histograms that the
- * keeper run loop updates after each batch_charge cycle.
+ * keeper run loop updates after each charge cycle.
  *
  * Usage:
  *   tsx scripts/metrics-server.ts
@@ -21,6 +21,10 @@
  *   keeper_active_subscribers            — Gauge, current active subscriber count
  *   keeper_batch_size                    — Gauge, addresses per batch
  *   keeper_cycles_total                  — Counter, total charge cycles run
+ *   payflow_keeper_subscription_charges_total{subscription_type,result}
+ *                                         — Counter, legacy and by-id outcomes
+ *   payflow_keeper_tips_total{mode}       — Counter, paid or dry-run-estimated tips
+ *   payflow_keeper_tip_stroops_total{mode}— Counter, tip value in stroops
  *   indexer_duplicate_events_total       — Counter, duplicate events skipped by EventDedupCache
  *   indexer_dedup_cache_size             — Gauge, current EventDedupCache entry count
  *   indexer_dedup_evictions_total        — Counter, LRU evictions from EventDedupCache
@@ -322,6 +326,24 @@ export const chargesTotalCounter = new SimpleCounter(
   ["result"]
 );
 
+export const subscriptionTypeChargesCounter = new SimpleCounter(
+  "payflow_keeper_subscription_charges_total",
+  "Total subscription charge outcomes by subscription type and result.",
+  ["subscription_type", "result"]
+);
+
+export const keeperTipsCounter = new SimpleCounter(
+  "payflow_keeper_tips_total",
+  "Number of keeper tips earned or estimated, labeled by execution mode.",
+  ["mode"]
+);
+
+export const keeperTipStroopsCounter = new SimpleCounter(
+  "payflow_keeper_tip_stroops_total",
+  "Total keeper tip amount earned or estimated in stroops, labeled by execution mode.",
+  ["mode"]
+);
+
 export const batchDurationHistogram = new SimpleHistogram(
   "payflow_keeper_batch_duration_seconds",
   "Histogram of keeper batch processing latency in seconds.",
@@ -412,6 +434,9 @@ export function setBuildInfo(info: BuildInfo): void {
 
 const KEEPER_METRICS = [
   chargesTotalCounter,
+  subscriptionTypeChargesCounter,
+  keeperTipsCounter,
+  keeperTipStroopsCounter,
   batchDurationHistogram,
   feeSpendGauge,
   adaptiveFeeHistogram,
@@ -459,12 +484,50 @@ export function recordBatchCharge(params: {
   }
 }
 
+/** Record an individual `charge_with_tip` RPC call. */
+export function recordIndividualCharge(params: {
+  status: "success" | "failed";
+  durationMs: number;
+  rpcError?: boolean;
+}): void {
+  chargesTotal.inc({ status: params.status }, 1);
+  batchDurationSeconds.observe(params.durationMs / 1000);
+  batchDurationHistogram.observe(params.durationMs / 1000);
+  if (params.rpcError) {
+    rpcErrorsTotal.inc(1);
+    rpcErrorCounter.inc({ operation: "charge_with_tip" });
+  }
+}
+
 /** Record specific granular charge results. */
 export function recordChargeResults(results: Record<string, number>): void {
   for (const [result, count] of Object.entries(results)) {
     chargeResultsTotal.inc({ result }, count);
     chargesTotalCounter.inc({ result }, count);
   }
+}
+
+/** Record charge outcomes with their legacy or by-id subscription type. */
+export function recordTypedChargeResults(
+  subscriptionType: "legacy" | "by_id",
+  results: Record<string, number>,
+): void {
+  for (const [result, count] of Object.entries(results)) {
+    subscriptionTypeChargesCounter.inc(
+      { subscription_type: subscriptionType, result },
+      count,
+    );
+  }
+}
+
+/** Record a paid or dry-run-estimated keeper tip. */
+export function recordKeeperTip(
+  amountStroops: bigint,
+  mode: "live" | "dry_run",
+): void {
+  if (amountStroops <= 0n) return;
+  keeperTipsCounter.inc({ mode });
+  keeperTipStroopsCounter.inc({ mode }, Number(amountStroops));
 }
 
 /** Increment the RPC error counter. */

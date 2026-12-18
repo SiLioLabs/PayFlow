@@ -25,6 +25,7 @@ fn test_additional_subscriptions_charge_and_cancel_independently() {
         &second_token,
         &None,
     );
+    assert_eq!(client.get_subscriber_count(), 1);
     assert_eq!((first, second), (1, 2));
     assert_eq!(
         client.get_subscription_ids(&user, &0, &2),
@@ -113,6 +114,20 @@ fn test_additional_subscription_ids_are_scoped_and_require_owner_auth() {
         .try_pay_per_use_subscription(&user, &id, &1_000_000)
         .is_err());
     assert!(client.get_subscription_by_id(&user, &id).unwrap().active);
+}
+
+#[test]
+fn test_additional_only_user_is_in_subscriber_index_for_keeper_discovery() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+
+    client.subscribe_additional(&user, &merchant, &1_000_000, &86_400, &token_addr, &None);
+
+    assert_eq!(client.get_subscriber_count(), 1);
+    assert_eq!(
+        client.get_subscriber_page(&0, &50),
+        Vec::from_array(&env, [user])
+    );
 }
 
 #[test]

@@ -5,7 +5,8 @@ verified_against: 0.1.0
 # FlowPay Keeper Runbook
 
 The keeper is the only required runtime piece for billing automation. The
-contract does not schedule itself: something has to call `batch_charge` on a
+contract does not schedule itself: something has to call `batch_charge` for
+legacy subscriptions and `charge_subscription` for by-id subscriptions on a
 cadence, and this is what ships for that.
 
 This runbook documents [`scripts/keeper.ts`](../scripts/keeper.ts) as it
@@ -241,12 +242,24 @@ logged and retried next cycle, not treated as a failure.
 
 ## How a cycle works
 
-1. Read the next charge batch, ordered by grace urgency and overdue age.
+1. Read legacy charge batches, ordered by grace urgency and overdue age.
 2. For each batch, simulate, then (unless dry-run) submit `batch_charge` and
    wait for confirmation.
 3. Tally the per-subscriber `ChargeResult` values.
 4. On a page-level failure, write a DLQ row and continue with the next page.
-5. Write the cycle report and update the metrics.
+5. Enumerate allocated subscription IDs for indexed users, skip ID zero (the
+   legacy slot), and charge due IDs individually through `charge_subscription`.
+   By-id outcomes are labeled `subscription_type="by_id"` in
+   `payflow_keeper_subscription_charges_total`; legacy batch results use
+   `subscription_type="legacy"`.
+
+`subscribe_additional` also adds an otherwise-unindexed user to the subscriber
+index. This lets the keeper discover by-id subscriptions even when that user
+has no legacy subscription. ID zero is always left to the legacy batch path.
+6. Write the cycle report and update the metrics.
+
+An individual by-id invocation failure is recorded in the cycle report and
+typed metrics; the batch-charge DLQ is reserved for legacy batch failures.
 
 ```mermaid
 sequenceDiagram
@@ -784,9 +797,17 @@ optional and off by default.
 - A plain `charge` never pays a tip, even when one is configured. Tips apply only
   when a protocol fee applies. With no fee, the tip is zero.
 
-The bundled keeper (`scripts/keeper.ts`) batches charges through `batch_charge`,
-which does not pay tips in this version. A keeper that wants the tip must call
-`charge_with_tip` for each subscriber it charges.
+At the start of each cycle, the bundled keeper reads `get_keeper_tip_bps()`.
+When it is non-zero, it uses optimized due-subscriber discovery and calls
+`charge_with_tip` individually for each ready legacy subscription. When it is
+zero, the existing `batch_charge` path remains in use. By-id subscriptions
+continue through `charge_subscription`; the contract does not currently expose
+a by-id tip entrypoint.
+
+Dry-run reports include the configured tip bps and an estimated
+`totalTipStroops`; the estimate applies the contract's truncating fee math.
+Prometheus exports `payflow_keeper_tips_total{mode}` and
+`payflow_keeper_tip_stroops_total{mode}`, where mode is `live` or `dry_run`.
 
 ## Recommended cadence
 
