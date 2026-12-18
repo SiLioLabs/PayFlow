@@ -990,6 +990,287 @@ soroban contract invoke \
 
 ---
 
+### `subscribe_additional`
+
+Appends a concurrent subscription to an existing active subscription. Unlike
+`subscribe()`, this does not overwrite the current record — it stores the new
+subscription alongside the existing one, allowing a subscriber to hold multiple
+active plans simultaneously.
+
+```
+subscribe_additional(env: Env, user: Address, merchant: Address, amount: i128, interval: u64, token: Address)
+```
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `user` | `Address` | The subscriber. Must match the transaction signer. |
+| `merchant` | `Address` | The payment recipient for the new subscription. |
+| `amount` | `i128` | Stroops to transfer per period. Must be > 0. |
+| `interval` | `u64` | Seconds between charges. Must be > 0. |
+| `token` | `Address` | SAC token address for this subscription. |
+
+**Auth:** `user.require_auth()`.
+
+**Pre-condition:** The user must have an existing active subscription.
+
+**Events emitted**
+
+```
+topic:  ("subscribed", user)
+data:   (merchant, amount, interval)
+```
+
+**Errors**
+
+| Condition | Panic message |
+| --- | --- |
+| No existing active subscription | `"no active subscription to extend"` |
+| `amount <= 0` | `"amount must be positive"` |
+| `interval == 0` | `"interval must be positive"` |
+
+**Guide:** [SUBSCRIBER-LIFECYCLE.md — Adding a second subscription](SUBSCRIBER-LIFECYCLE.md#2-adding-a-second-subscription-subscribe_additional)
+
+---
+
+### `pay_per_use_with_nonce`
+
+Identical to `pay_per_use` but accepts a caller-supplied `nonce` string that
+makes the charge idempotent. A second call with the same `(user, nonce)` pair
+within the nonce TTL (~1 day) is a silent no-op.
+
+```
+pay_per_use_with_nonce(env: Env, user: Address, amount: i128, nonce: String)
+```
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `user` | `Address` | The payer. Must match the transaction signer. |
+| `amount` | `i128` | Stroops to transfer. Must be > 0. |
+| `nonce` | `String` | Unique identifier for this charge attempt. Non-empty. |
+
+**Auth:** `user.require_auth()`.
+
+**Storage written:** `DataKey::UsedNonce(user, nonce)` in temporary storage with TTL of ~1 day.
+
+**Events emitted**
+
+```
+topic:  ("pay_per_use", user)
+data:   (merchant, amount)
+```
+No event is emitted when the nonce is a duplicate.
+
+**Errors**
+
+| Condition | Panic message |
+| --- | --- |
+| All `pay_per_use` errors apply | (see `pay_per_use`) |
+| Nonce is empty | `"nonce must not be empty"` |
+
+**Guide:** [SUBSCRIBER-LIFECYCLE.md — Pay-per-use with idempotency nonce](SUBSCRIBER-LIFECYCLE.md#5-pay-per-use-with-idempotency-nonce-pay_per_use_with_nonce)
+
+---
+
+### `skip_next_charge`
+
+Advances `last_charged` by one interval, pushing the next eligible charge time
+one full billing cycle forward. The subscription remains active; only the
+immediately upcoming charge is skipped.
+
+```
+skip_next_charge(env: Env, user: Address)
+```
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `user` | `Address` | The subscriber. Must match the transaction signer. |
+
+**Auth:** `user.require_auth()`.
+
+**Storage written:** `DataKey::Subscription(user)` — `last_charged` incremented by `interval`.
+
+**Events emitted**
+
+```
+topic:  ("skip_next_charge", user)
+data:   (new_next_charge_at)
+```
+
+**Errors**
+
+| Condition | Panic message |
+| --- | --- |
+| No subscription | `"no subscription found"` |
+| Subscription cancelled | `"subscription is not active"` |
+| Subscription paused | `"subscription is paused"` |
+
+**Guide:** [SUBSCRIBER-LIFECYCLE.md — Skipping the next charge](SUBSCRIBER-LIFECYCLE.md#6-skipping-the-next-charge-skip_next_charge)
+
+**CLI example**
+
+```bash
+soroban contract invoke \
+  --id <CONTRACT_ID> \
+  --source <USER_KEY> \
+  --network testnet \
+  -- skip_next_charge \
+  --user <USER_ADDRESS>
+```
+
+---
+
+### `refund_last_charge`
+
+Reverses the most recent recurring charge for a subscriber. Transfers the
+original charge amount from the merchant back to the subscriber and resets
+`last_charged` so the billing cycle restarts from the refund date.
+
+```
+refund_last_charge(env: Env, user: Address)
+```
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `user` | `Address` | The subscriber to refund. |
+
+**Auth:** `merchant.require_auth()` — the caller must be the merchant on the
+subscriber's subscription.
+
+**Storage written:** `DataKey::Subscription(user)` — `last_charged` reset to `now`. `DataKey::ChargeHistory(user)` — last entry removed.
+
+**Events emitted**
+
+```
+topic:  ("refunded", user)
+data:   (merchant, amount, original_charge_timestamp)
+```
+
+**Errors**
+
+| Condition | Panic message |
+| --- | --- |
+| No subscription | `"no subscription found"` |
+| No charge history | `"no charge to refund"` |
+| Merchant balance insufficient | Host error from token contract |
+
+**Guide:** [SUBSCRIBER-LIFECYCLE.md — Refunding the last charge](SUBSCRIBER-LIFECYCLE.md#7-refunding-the-last-charge-refund_last_charge) · [MERCHANT-INTEGRATION.md — Issuing refunds](MERCHANT-INTEGRATION.md#6-issuing-refunds-refund_last_charge)
+
+**CLI example**
+
+```bash
+soroban contract invoke \
+  --id <CONTRACT_ID> \
+  --source <MERCHANT_KEY> \
+  --network testnet \
+  -- refund_last_charge \
+  --user <USER_ADDRESS>
+```
+
+---
+
+### `set_merchant_max_per_use`
+
+Sets a per-transaction spending cap on `pay_per_use` and `pay_per_use_with_nonce`
+calls against the caller's merchant address. Any call requesting more than
+`max_amount` is rejected.
+
+```
+set_merchant_max_per_use(env: Env, merchant: Address, max_amount: i128)
+```
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `merchant` | `Address` | The merchant setting the cap. Must match the transaction signer. |
+| `max_amount` | `i128` | Maximum stroops allowed per `pay_per_use` call. Must be > 0. |
+
+**Auth:** `merchant.require_auth()`.
+
+**Storage written:** `DataKey::MerchantMaxPerUse(merchant)` in persistent storage.
+
+**Events emitted**
+
+```
+topic:  ("merchant_max_per_use_set", merchant)
+data:   (max_amount)
+```
+
+**Errors**
+
+| Condition | Panic message |
+| --- | --- |
+| `max_amount <= 0` | `"max_amount must be positive"` |
+
+**Guide:** [MERCHANT-INTEGRATION.md — Setting a max per-use cap](MERCHANT-INTEGRATION.md#3-setting-a-max-per-use-cap-set_merchant_max_per_use)
+
+**CLI example**
+
+```bash
+soroban contract invoke \
+  --id <CONTRACT_ID> \
+  --source <MERCHANT_KEY> \
+  --network testnet \
+  -- set_merchant_max_per_use \
+  --merchant <MERCHANT_ADDRESS> \
+  --max_amount 100000000
+```
+
+---
+
+### `get_charges_due_between`
+
+Returns the addresses of subscribers whose next charge timestamp
+(`last_charged + interval`) falls within a given time window. Used by the
+keeper and Merchant Dashboard to identify who is due for a charge.
+
+```
+get_charges_due_between(env: Env, merchant: Address, from_ts: u64, to_ts: u64) -> Vec<Address>
+```
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `merchant` | `Address` | Filter to subscribers of this merchant. |
+| `from_ts` | `u64` | Window start — Unix timestamp (inclusive). |
+| `to_ts` | `u64` | Window end — Unix timestamp (inclusive). |
+
+**Auth:** None — read-only.
+
+**Returns:** `Vec<Address>` — subscriber addresses due within the window, in
+no guaranteed order.
+
+**Errors**
+
+| Condition | Panic message |
+| --- | --- |
+| `from_ts > to_ts` | `"invalid time range"` |
+
+**Guide:** [KEEPER.md — Querying subscribers due for a charge](KEEPER.md#2-querying-subscribers-due-for-a-charge-get_charges_due_between) · [MERCHANT-INTEGRATION.md — Querying upcoming charges](MERCHANT-INTEGRATION.md#4-querying-upcoming-charges-get_charges_due_between)
+
+**CLI example**
+
+```bash
+soroban contract invoke \
+  --id <CONTRACT_ID> \
+  --network testnet \
+  -- get_charges_due_between \
+  --merchant <MERCHANT_ADDRESS> \
+  --from_ts 1700000000 \
+  --to_ts 1702592000
+```
+
+---
+
 ### `set_metadata`
 
 Attaches a short label string (e.g. plan name) to the caller's subscription.
