@@ -86,12 +86,91 @@ export async function buildSubscribeTx(
   ]);
 }
 
+export async function buildSubscribeWithEndConditionsTx(
+  user: string,
+  merchant: string,
+  amount: bigint,
+  intervalSec: bigint,
+  tokenAddr: string,
+  trialPeriodSec: bigint | null,
+  referrer: string | null,
+  maxCycles: number | null,
+  endAt: bigint | null
+): Promise<string> {
+  const referrerVal = referrer ? { tag: "Some", val: addressVal(referrer) } : { tag: "None" };
+  const trialVal =
+    trialPeriodSec === null
+      ? { tag: "None" }
+      : { tag: "Some", val: nativeToScVal(trialPeriodSec, { type: "u64" }) };
+  const maxCyclesVal =
+    maxCycles === null
+      ? { tag: "None" }
+      : { tag: "Some", val: nativeToScVal(BigInt(maxCycles), { type: "u32" }) };
+  const endAtVal =
+    endAt === null
+      ? { tag: "None" }
+      : { tag: "Some", val: nativeToScVal(endAt, { type: "u64" }) };
+
+  return buildTx(user, "subscribe_with_end_conditions", [
+    addressVal(user),
+    addressVal(merchant),
+    nativeToScVal(amount, { type: "i128" }),
+    nativeToScVal(intervalSec, { type: "u64" }),
+    addressVal(tokenAddr),
+    nativeToScVal(trialVal, { type: "option" }),
+    nativeToScVal(referrerVal, { type: "option" }),
+    nativeToScVal(maxCyclesVal, { type: "option" }),
+    nativeToScVal(endAtVal, { type: "option" }),
+  ]);
+}
+
+export async function buildSubscribeAdditionalTx(
+  user: string,
+  merchant: string,
+  amount: bigint,
+  intervalSec: bigint,
+  tokenAddr: string,
+  trialPeriodSec: bigint | null
+): Promise<string> {
+  const trialVal =
+    trialPeriodSec === null
+      ? { tag: "None" }
+      : { tag: "Some", val: nativeToScVal(trialPeriodSec, { type: "u64" }) };
+  return buildTx(user, "subscribe_additional", [
+    addressVal(user),
+    addressVal(merchant),
+    nativeToScVal(amount, { type: "i128" }),
+    nativeToScVal(intervalSec, { type: "u64" }),
+    addressVal(tokenAddr),
+    nativeToScVal(trialVal, { type: "option" }),
+  ]);
+}
+
 export async function buildCancelTx(user: string): Promise<string> {
   return buildTx(user, "cancel", [addressVal(user)]);
 }
 
+export async function buildCancelSubscriptionTx(user: string, id: number): Promise<string> {
+  return buildTx(user, "cancel_subscription", [
+    addressVal(user),
+    nativeToScVal(BigInt(id), { type: "u64" }),
+  ]);
+}
+
 export async function buildPayPerUseTx(user: string, amount: bigint): Promise<string> {
   return buildTx(user, "pay_per_use", [addressVal(user), nativeToScVal(amount, { type: "i128" })]);
+}
+
+export async function buildPayPerUseSubscriptionTx(
+  user: string,
+  id: number,
+  amount: bigint
+): Promise<string> {
+  return buildTx(user, "pay_per_use_subscription", [
+    addressVal(user),
+    nativeToScVal(BigInt(id), { type: "u64" }),
+    nativeToScVal(amount, { type: "i128" }),
+  ]);
 }
 
 /**

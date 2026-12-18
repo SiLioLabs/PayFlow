@@ -20,7 +20,12 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { Server, assembleTransaction } from "@stellar/stellar-sdk/rpc";
-import type { Subscription, ChargeEvent, SubscriptionValidationReport } from "./types";
+import type {
+  Subscription,
+  SubscriptionTerms,
+  ChargeEvent,
+  SubscriptionValidationReport,
+} from "./types";
 import { ScValDecoder } from "./services/scval";
 import { dedupedCall } from "./services/rpcCache";
 import { CONTRACT_ERRORS, extractContractErrorCode, friendlyError } from "./utils/errors";
@@ -304,8 +309,74 @@ export async function buildSubscribeTx(
   ]);
 }
 
+export async function buildSubscribeWithEndConditionsTx(
+  user: string,
+  merchant: string,
+  amount: bigint,
+  intervalSec: bigint,
+  tokenAddr: string,
+  trialPeriodSec: bigint | null,
+  referrer: string | null,
+  maxCycles: number | null,
+  endAt: bigint | null
+): Promise<string> {
+  const referrerVal = referrer ? { tag: "Some", val: addressVal(referrer) } : { tag: "None" };
+  const trialVal =
+    trialPeriodSec === null
+      ? { tag: "None" }
+      : { tag: "Some", val: nativeToScVal(trialPeriodSec, { type: "u64" }) };
+  const maxCyclesVal =
+    maxCycles === null
+      ? { tag: "None" }
+      : { tag: "Some", val: nativeToScVal(BigInt(maxCycles), { type: "u32" }) };
+  const endAtVal =
+    endAt === null
+      ? { tag: "None" }
+      : { tag: "Some", val: nativeToScVal(endAt, { type: "u64" }) };
+  return buildTx(user, "subscribe_with_end_conditions", [
+    addressVal(user),
+    addressVal(merchant),
+    nativeToScVal(amount, { type: "i128" }),
+    nativeToScVal(intervalSec, { type: "u64" }),
+    addressVal(tokenAddr),
+    nativeToScVal(trialVal, { type: "option" }),
+    nativeToScVal(referrerVal, { type: "option" }),
+    nativeToScVal(maxCyclesVal, { type: "option" }),
+    nativeToScVal(endAtVal, { type: "option" }),
+  ]);
+}
+
+export async function buildSubscribeAdditionalTx(
+  user: string,
+  merchant: string,
+  amount: bigint,
+  intervalSec: bigint,
+  tokenAddr: string,
+  trialPeriodSec: bigint | null
+): Promise<string> {
+  const trialVal =
+    trialPeriodSec === null
+      ? { tag: "None" }
+      : { tag: "Some", val: nativeToScVal(trialPeriodSec, { type: "u64" }) };
+  return buildTx(user, "subscribe_additional", [
+    addressVal(user),
+    addressVal(merchant),
+    nativeToScVal(amount, { type: "i128" }),
+    nativeToScVal(intervalSec, { type: "u64" }),
+    addressVal(tokenAddr),
+    nativeToScVal(trialVal, { type: "option" }),
+  ]);
+}
+
 export async function buildCancelTx(user: string): Promise<string> {
   return buildTx(user, "cancel", [addressVal(user)]);
+}
+
+export async function buildCancelSubscriptionTx(user: string, id: number): Promise<string> {
+  return buildTx(user, "cancel_subscription", [
+    addressVal(user),
+    nativeToScVal(BigInt(id), { type: "u64" }),
+  ]);
 }
 
 /**
@@ -318,6 +389,18 @@ export async function buildCancelAndRefundTx(merchant: string, user: string): Pr
 
 export async function buildPayPerUseTx(user: string, amount: bigint): Promise<string> {
   return buildTx(user, "pay_per_use", [addressVal(user), nativeToScVal(amount, { type: "i128" })]);
+}
+
+export async function buildPayPerUseSubscriptionTx(
+  user: string,
+  id: number,
+  amount: bigint
+): Promise<string> {
+  return buildTx(user, "pay_per_use_subscription", [
+    addressVal(user),
+    nativeToScVal(BigInt(id), { type: "u64" }),
+    nativeToScVal(amount, { type: "i128" }),
+  ]);
 }
 
 /**
@@ -647,7 +730,10 @@ export function getSubscription(user: string): Promise<Subscription | null> {
       trial_duration: (v) => Number(ScValDecoder.decodeU64(v)),
     });
 
-    const label = await getSubscriptionMetadata(user);
+    const [label, terms] = await Promise.all([
+      getSubscriptionMetadata(user),
+      getSubscriptionTerms(user),
+    ]);
 
     return {
       merchant: subscriptionData.merchant,
@@ -658,8 +744,112 @@ export function getSubscription(user: string): Promise<Subscription | null> {
       paused: subscriptionData.paused,
       trial_duration: subscriptionData.trial_duration,
       label: label || undefined,
+      terms,
     };
   });
+}
+
+export async function getSubscriptionTerms(user: string): Promise<SubscriptionTerms | null> {
+  const s = getServer();
+  const contract = new Contract(CONTRACT_ID);
+  const account = await s.getAccount(user);
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(contract.call("get_subscription_terms", addressVal(user)))
+    .setTimeout(30)
+    .build();
+  const result = await s.simulateTransaction(tx);
+  if ("error" in result) throw new Error((result as { error: string }).error);
+  const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
+  if (!retval || retval.switch().name === "scvVoid") return null;
+  const terms = ScValDecoder.decodeStruct(retval, {
+    max_cycles: (v) =>
+      ScValDecoder.decodeOption(v, (item) => Number(ScValDecoder.decodeU32(item))),
+    end_at: (v) =>
+      ScValDecoder.decodeOption(v, (item) => Number(ScValDecoder.decodeU64(item))),
+    charges_made: (v) => Number(ScValDecoder.decodeU32(v)),
+  });
+  return terms;
+}
+
+export async function getSubscriptionIds(
+  user: string,
+  from = 0,
+  limit = 50
+): Promise<number[]> {
+  const s = getServer();
+  const contract = new Contract(CONTRACT_ID);
+  const account = await s.getAccount(user);
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      contract.call(
+        "get_subscription_ids",
+        addressVal(user),
+        nativeToScVal(BigInt(from), { type: "u64" }),
+        nativeToScVal(limit, { type: "u32" })
+      )
+    )
+    .setTimeout(30)
+    .build();
+  const result = await s.simulateTransaction(tx);
+  if ("error" in result) throw new Error((result as { error: string }).error);
+  const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
+  if (!retval) return [];
+  return ScValDecoder.decodeVec(retval, (v) => Number(ScValDecoder.decodeU64(v)));
+}
+
+export async function getSubscriptionById(
+  user: string,
+  id: number
+): Promise<Subscription | null> {
+  const s = getServer();
+  const contract = new Contract(CONTRACT_ID);
+  const account = await s.getAccount(user);
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      contract.call(
+        "get_subscription_by_id",
+        addressVal(user),
+        nativeToScVal(BigInt(id), { type: "u64" })
+      )
+    )
+    .setTimeout(30)
+    .build();
+  const result = await s.simulateTransaction(tx);
+  if ("error" in result) throw new Error((result as { error: string }).error);
+  const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
+  if (!retval || retval.switch().name === "scvVoid") return null;
+  const data = ScValDecoder.decodeStruct(retval, {
+    merchant: ScValDecoder.decodeAddress,
+    amount: (v) => ScValDecoder.decodeI128(v).toString(),
+    interval: (v) => Number(ScValDecoder.decodeU64(v)),
+    last_charged: (v) => Number(ScValDecoder.decodeU64(v)),
+    active: ScValDecoder.decodeBool,
+    paused: ScValDecoder.decodeBool,
+    token: ScValDecoder.decodeAddress,
+    referrer: (v) => ScValDecoder.decodeOption(v, ScValDecoder.decodeAddress),
+    label: ScValDecoder.decodeSymbol,
+    trial_duration: (v) => Number(ScValDecoder.decodeU64(v)),
+  });
+  return {
+    id,
+    merchant: data.merchant,
+    amount: data.amount,
+    interval: data.interval,
+    last_charged: data.last_charged,
+    active: data.active,
+    paused: data.paused,
+    trial_duration: data.trial_duration,
+    label: data.label || undefined,
+  };
 }
 
 export async function getSubscriptionMetadata(user: string): Promise<string | null> {
