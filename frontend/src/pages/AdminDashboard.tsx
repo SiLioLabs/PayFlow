@@ -5,6 +5,7 @@ import MerchantFreezePanel from "../components/admin/MerchantFreezePanel";
 import PendingUpgradePanel from "../components/admin/PendingUpgradePanel";
 import BatchPausePanel from "../components/admin/BatchPausePanel";
 import BatchWhitelistPanel from "../components/admin/BatchWhitelistPanel";
+import LimitsPanel from "../components/admin/LimitsPanel";
 import AdminTransferPanel from "../components/admin/AdminTransferPanel";
 
 import FeeAdminPanel from "../components/admin/FeeAdminPanel";
@@ -99,6 +100,20 @@ export default function AdminDashboard({ publicKey, onSign, gatePassed = true }:
           </div>
         )}
         <BatchWhitelistPanel adminKey={publicKey} onSign={onSign} isAdmin={effectiveAdmin} />
+      </div>
+
+      <div
+        className="card admin-dashboard__section mb-4"
+        style={{ opacity: effectiveAdmin ? 1 : 0.6 }}
+        aria-disabled={!effectiveAdmin}
+      >
+        {!effectiveAdmin && !loading && (
+          <div className="network-warning mb-4" role="alert">
+            <span>🔒</span>
+            <span>Admin access required to change protocol limits and fee bounds.</span>
+          </div>
+        )}
+        <LimitsPanel adminKey={publicKey} onSign={onSign} isAdmin={effectiveAdmin} />
       </div>
 
       <div className="card admin-dashboard__section">
