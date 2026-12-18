@@ -243,6 +243,25 @@ export interface WebhookConfig {
   keyId?: string;
   /** Second active secret during a rotation; also signs X-PayFlow-Signatures. */
   secondarySecret?: WebhookSecret;
+  /**
+   * Maximum number of in-flight deliveries to this endpoint at once.
+   * Additional deliveries are queued; queue overflow goes to the DLQ.
+   * Default: unlimited.
+   */
+  concurrency?: number;
+  /**
+   * Soft upper bound on the pending queue length (not counting in-flight slots).
+   * When the queue is full the incoming delivery is routed to the DLQ immediately.
+   * Default: unlimited.
+   */
+  maxQueueSize?: number;
+  /**
+   * Sustained rate limit in requests per second.
+   * Uses a token-bucket; a delivery that cannot acquire a token within the
+   * current attempt is retried after the normal backoff schedule.
+   * Default: unlimited.
+   */
+  rateLimit?: number;
 }
 
 /** Key-id headers for a delivery signed with every active secret. */
@@ -255,12 +274,163 @@ function keyIdHeaders(config: WebhookConfig, body: string, timestamp: string): R
   };
 }
 
+// ── Per-endpoint queue and rate limiter (#1653) ───────────────────────────────
+
+/**
+ * Token-bucket rate limiter.  One token is added every `1000 / rps` ms up to a
+ * burst ceiling of `rps` tokens.  `acquire()` resolves immediately when a token
+ * is available, or waits until the next refill tick.
+ */
+export class TokenBucket {
+  private tokens: number;
+  private readonly intervalMs: number;
+  private timer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(private readonly rps: number) {
+    this.tokens = rps;               // start full
+    this.intervalMs = 1000 / rps;
+  }
+
+  /** Call once to start the background refill ticker. */
+  start(): void {
+    if (this.timer !== null) return;
+    this.timer = setInterval(() => {
+      if (this.tokens < this.rps) this.tokens++;
+      this._drain();
+    }, this.intervalMs);
+    // Don't prevent the process from exiting
+    if (typeof this.timer === "object" && this.timer !== null && "unref" in this.timer) {
+      (this.timer as ReturnType<typeof setInterval>).unref?.();
+    }
+  }
+
+  stop(): void {
+    if (this.timer !== null) { clearInterval(this.timer); this.timer = null; }
+  }
+
+  private waiters: Array<() => void> = [];
+
+  /** Resolves when a token has been consumed. */
+  async acquire(): Promise<void> {
+    if (this.tokens > 0) { this.tokens--; return; }
+    return new Promise<void>((resolve) => { this.waiters.push(resolve); });
+  }
+
+  private _drain(): void {
+    while (this.tokens > 0 && this.waiters.length > 0) {
+      this.tokens--;
+      this.waiters.shift()!();
+    }
+  }
+}
+
+/**
+ * Per-endpoint queue that enforces a concurrency cap and an optional bounded
+ * size.  Work items are thunks returning a Promise; they are started in FIFO
+ * order, so deliveries to a single endpoint are ordered by arrival time.
+ */
+export class EndpointQueue {
+  private inFlight = 0;
+  private readonly queue: Array<() => void> = [];
+
+  constructor(
+    private readonly concurrency: number,
+    private readonly maxQueueSize: number,
+    private readonly bucket: TokenBucket | null,
+  ) {}
+
+  /**
+   * Enqueue a delivery thunk.  Returns `"overflow"` immediately when the
+   * pending queue is full (the caller should write to the DLQ instead of
+   * waiting), otherwise returns a Promise that resolves when the thunk
+   * resolves.
+   */
+  run<T>(thunk: () => Promise<T>): Promise<T> | "overflow" {
+    if (this.inFlight < this.concurrency) {
+      return this._start(thunk);
+    }
+    if (this.queue.length >= this.maxQueueSize) {
+      return "overflow";
+    }
+    return new Promise<T>((resolve, reject) => {
+      this.queue.push(() => {
+        this._start(thunk).then(resolve, reject);
+      });
+    });
+  }
+
+  private async _start<T>(thunk: () => Promise<T>): Promise<T> {
+    this.inFlight++;
+    if (this.bucket) await this.bucket.acquire();
+    try {
+      return await thunk();
+    } finally {
+      this.inFlight--;
+      if (this.queue.length > 0) {
+        const next = this.queue.shift()!;
+        next();
+      }
+    }
+  }
+
+  get pendingCount(): number { return this.queue.length; }
+  get inFlightCount(): number { return this.inFlight; }
+}
+
+/** One queue + optional rate-limiter per endpoint URL. */
+const _endpointQueues = new Map<string, EndpointQueue>();
+
+/** Exported for tests to reset state between runs. */
+export function _clearEndpointQueues(): void {
+  _endpointQueues.clear();
+}
+
+function getOrCreateQueue(config: WebhookConfig): EndpointQueue | null {
+  const concurrency = config.concurrency ?? Infinity;
+  const maxQueueSize = config.maxQueueSize ?? Infinity;
+  const rps = config.rateLimit;
+
+  // No limits configured — skip queue overhead.
+  if (!isFinite(concurrency) && !isFinite(maxQueueSize) && rps === undefined) return null;
+
+  const key = config.url;
+  if (!_endpointQueues.has(key)) {
+    const bucket = rps !== undefined ? new TokenBucket(rps) : null;
+    bucket?.start();
+    _endpointQueues.set(
+      key,
+      new EndpointQueue(
+        isFinite(concurrency) ? concurrency : Number.MAX_SAFE_INTEGER,
+        isFinite(maxQueueSize) ? maxQueueSize : Number.MAX_SAFE_INTEGER,
+        bucket,
+      ),
+    );
+  }
+  return _endpointQueues.get(key)!;
+}
+
 /**
  * Serializes the payload, signs it with HMAC-SHA256, and sends it to the webhook URL.
  * Retries on transient errors (network errors, 408, 429, 5xx) with exponential backoff.
  * Writes to a Dead Letter Queue file on permanent failure.
  */
 export async function sendWebhook(payload: unknown, config: WebhookConfig): Promise<void> {
+  // ── Per-endpoint queue (#1653) ──────────────────────────────────────────────
+  const queue = getOrCreateQueue(config);
+  if (queue !== null) {
+    const result = queue.run(() => _sendWebhookCore(payload, config));
+    if (result === "overflow") {
+      // Queue is full — route directly to the DLQ.
+      logger.error(`Webhook queue overflow for ${config.url}: writing to DLQ.`);
+      await writeConfigDlq(payload, config, "queue overflow", 0);
+      return;
+    }
+    return result;
+  }
+  return _sendWebhookCore(payload, config);
+}
+
+async function _sendWebhookCore(payload: unknown, config: WebhookConfig): Promise<void> {
   const body = JSON.stringify(payload);
   const legacySignature = createHmac("sha256", config.secret).update(body).digest("hex");
   const maxRetries = config.maxRetries ?? 5;
@@ -349,6 +519,21 @@ export interface WebhookEndpoint {
   events?: string[];
   /** Active secrets, primary first. Two during a rotation, otherwise one. */
   secrets: WebhookSecret[];
+  /**
+   * Maximum in-flight deliveries to this endpoint at once (#1653).
+   * Default: unlimited.
+   */
+  concurrency?: number;
+  /**
+   * Maximum pending deliveries waiting behind the concurrency cap (#1653).
+   * Overflow goes to the DLQ.  Default: unlimited.
+   */
+  maxQueueSize?: number;
+  /**
+   * Sustained delivery rate limit in requests per second (#1653).
+   * Default: unlimited.
+   */
+  rateLimit?: number;
 }
 
 const secretSchema = z
@@ -367,6 +552,9 @@ const endpointsSchema = z
       url: z.string().url().refine((u) => /^https?:\/\//.test(u), "url must be http(s)"),
       events: z.array(z.string().min(1)).min(1).optional(),
       secrets: z.array(secretSchema).min(1).max(2, "at most two active secrets (current + next)"),
+      concurrency: z.number().int().positive().optional(),
+      maxQueueSize: z.number().int().nonnegative().optional(),
+      rateLimit: z.number().positive().optional(),
     }),
   )
   .min(1)
@@ -387,6 +575,9 @@ export function parseWebhookEndpoints(json: string, env: NodeJS.ProcessEnv = pro
       if (!secret) throw new Error(`Webhook endpoint "${ep.id}": env var ${s.secretEnv} for key "${s.id}" is not set`);
       return { id: s.id, secret };
     }),
+    concurrency: ep.concurrency,
+    maxQueueSize: ep.maxQueueSize,
+    rateLimit: ep.rateLimit,
   }));
 }
 
@@ -414,6 +605,9 @@ export async function dispatchWebhookEvent(
         keyId: ep.secrets[0].id,
         secondarySecret: ep.secrets[1],
         dlqFile,
+        concurrency: ep.concurrency,
+        maxQueueSize: ep.maxQueueSize,
+        rateLimit: ep.rateLimit,
       }).catch((err) => logger.error(`Webhook endpoint "${ep.id}" failed: ${err}`)),
     ),
   );

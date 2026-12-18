@@ -1,15 +1,22 @@
 /**
  * Multiple webhook endpoints, event filters and secret rotation (#1485).
+ * Per-endpoint concurrency, rate limits and queue overflow (#1653).
  */
 import { describe, it, expect, afterEach, beforeEach } from "vitest";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readFileSync, existsSync } from "node:fs";
 import {
   parseWebhookEndpoints,
   endpointsForEvent,
   dispatchWebhookEvent,
   setWebhookFetch,
   verifyWebhookSignature,
+  sendWebhook,
+  EndpointQueue,
+  TokenBucket,
+  _clearEndpointQueues,
+  setSleep,
   type WebhookEndpoint,
 } from "../webhook";
 
@@ -124,5 +131,129 @@ describe("secret rotation without downtime", () => {
     expect(d.headers["X-PayFlow-Signatures"]).toMatch(/^k2=[0-9a-f]{64}$/);
     expect(verifyAs("new-secret", d)).toBe(true);
     expect(verifyAs("old-secret", d)).toBe(false);
+  });
+});
+
+// ── Per-endpoint queue (#1653) ────────────────────────────────────────────────
+
+describe("EndpointQueue — concurrency", () => {
+  it("runs at most `concurrency` thunks at once", async () => {
+    const queue = new EndpointQueue(2, Number.MAX_SAFE_INTEGER, null);
+
+    let concurrent = 0;
+    let maxConcurrent = 0;
+
+    const thunk = () =>
+      new Promise<void>((resolve) => {
+        concurrent++;
+        if (concurrent > maxConcurrent) maxConcurrent = concurrent;
+        // Yield to let other thunks start, then finish.
+        setImmediate(() => { concurrent--; resolve(); });
+      });
+
+    await Promise.all([queue.run(thunk), queue.run(thunk), queue.run(thunk), queue.run(thunk)]);
+    expect(maxConcurrent).toBeLessThanOrEqual(2);
+  });
+
+  it("preserves FIFO order for sequential deliveries", async () => {
+    const queue = new EndpointQueue(1, Number.MAX_SAFE_INTEGER, null);
+    const order: number[] = [];
+
+    const thunks = [1, 2, 3].map((n) => () =>
+      new Promise<void>((resolve) => { order.push(n); resolve(); }),
+    );
+
+    await Promise.all(thunks.map((t) => queue.run(t)));
+    expect(order).toEqual([1, 2, 3]);
+  });
+});
+
+describe("EndpointQueue — overflow to DLQ", () => {
+  beforeEach(() => {
+    _clearEndpointQueues();
+    setSleep(async () => {});
+  });
+  afterEach(() => {
+    setWebhookFetch(globalThis.fetch);
+    _clearEndpointQueues();
+  });
+
+  it("routes overflow deliveries to the DLQ immediately", async () => {
+    const dlqPath = join(tmpdir(), `pf-overflow-dlq-${process.pid}.jsonl`);
+
+    // Block all in-flight slots so the queue fills up.
+    let unblockAll!: () => void;
+    const blocker = new Promise<void>((resolve) => { unblockAll = resolve; });
+
+    setWebhookFetch(async () => {
+      await blocker;
+      return new Response(null, { status: 200 });
+    });
+
+    const config = {
+      url: "https://slow.example.com/hook",
+      secret: "s",
+      dlqFile: dlqPath,
+      concurrency: 1,
+      maxQueueSize: 1,  // only one delivery may wait behind the single in-flight slot
+    };
+
+    // First delivery occupies the in-flight slot.
+    const first = sendWebhook({ n: 1 }, config);
+    // Second delivery fills the pending queue.
+    const second = sendWebhook({ n: 2 }, config);
+    // Third delivery finds the queue full → overflow to DLQ.
+    await sendWebhook({ n: 3 }, config);
+
+    expect(existsSync(dlqPath)).toBe(true);
+    const lines = readFileSync(dlqPath, "utf-8").trim().split("\n").filter(Boolean);
+    expect(lines).toHaveLength(1);
+    const entry = JSON.parse(lines[0]);
+    expect(entry.error).toBe("queue overflow");
+    expect(entry.payload).toEqual({ n: 3 });
+
+    // Unblock remaining deliveries.
+    unblockAll();
+    await Promise.all([first, second]);
+  });
+});
+
+describe("parseWebhookEndpoints — concurrency / rateLimit fields", () => {
+  it("parses concurrency, maxQueueSize and rateLimit", () => {
+    const eps = parseWebhookEndpoints(
+      JSON.stringify([{
+        id: "ep",
+        url: "https://ep.example.com/hook",
+        secrets: [{ id: "k1", secret: "s" }],
+        concurrency: 4,
+        maxQueueSize: 100,
+        rateLimit: 10,
+      }]),
+    );
+    expect(eps[0].concurrency).toBe(4);
+    expect(eps[0].maxQueueSize).toBe(100);
+    expect(eps[0].rateLimit).toBe(10);
+  });
+
+  it("rejects non-positive concurrency", () => {
+    expect(() =>
+      parseWebhookEndpoints(JSON.stringify([{
+        id: "ep",
+        url: "https://ep.example.com/hook",
+        secrets: [{ id: "k1", secret: "s" }],
+        concurrency: 0,
+      }])),
+    ).toThrow();
+  });
+
+  it("rejects negative maxQueueSize", () => {
+    expect(() =>
+      parseWebhookEndpoints(JSON.stringify([{
+        id: "ep",
+        url: "https://ep.example.com/hook",
+        secrets: [{ id: "k1", secret: "s" }],
+        maxQueueSize: -1,
+      }])),
+    ).toThrow();
   });
 });

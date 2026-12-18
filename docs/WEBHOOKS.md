@@ -12,6 +12,7 @@ Reference for PayFlow webhook delivery: payloads, headers, signing, retries and 
 - [Request Headers](#request-headers)
 - [Signing Scheme](#signing-scheme)
 - [Retries and Backoff](#retries-and-backoff)
+- [Per-Endpoint Queue and Rate Limiting](#per-endpoint-queue-and-rate-limiting)
 - [Dead-Letter Queue (DLQ)](#dead-letter-queue-dlq)
 - [Payloads](#payloads)
 - [Environment Configuration](#environment-configuration)
@@ -100,6 +101,46 @@ There are two senders with different defaults:
 | 6 | 16 s | 31 s |
 
 Because a delivery can be retried after your receiver already processed it (for example, your `2xx` was lost to a timeout), the same event can arrive more than once. Deduplicate on the payload `id`.
+
+---
+
+## Per-Endpoint Queue and Rate Limiting
+
+Each endpoint in `WEBHOOK_ENDPOINTS_FILE` can carry three optional limits. These fields are also accepted in `WebhookConfig` when calling `sendWebhook` directly.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `concurrency` | positive integer | unlimited | Maximum number of in-flight HTTP requests to this endpoint at any one time. Additional deliveries are held in the pending queue. |
+| `maxQueueSize` | non-negative integer | unlimited | Maximum number of deliveries that may wait in the pending queue (not counting in-flight slots). When a delivery arrives and the queue is already at this limit, it is written to the DLQ immediately with `error: "queue overflow"`. |
+| `rateLimit` | positive number | unlimited | Maximum sustained delivery rate in requests per second, enforced with a token bucket. The burst ceiling equals `rateLimit` tokens (the bucket starts full). |
+
+### Ordering semantics
+
+Deliveries to a single endpoint are processed in FIFO order: each delivery waits its turn behind any deliveries that arrived earlier. This provides **per-endpoint ordered delivery** as long as the queue has not overflowed.
+
+When `concurrency` is greater than 1, multiple deliveries to the same endpoint can be in flight simultaneously. The receiver may still receive them out of order if network transit times differ. If strict ordering is required, set `concurrency: 1`.
+
+Ordering is per-endpoint only. Deliveries to different endpoints are independent and run concurrently.
+
+### Overflow
+
+When both the in-flight slots and the pending queue are full, any further delivery for that endpoint is dropped to the DLQ immediately — it does not block the caller. The DLQ entry carries `error: "queue overflow"` and `attempts: 0`. Replay it once the receiver is healthy; see [Replaying webhook deliveries](#replaying-webhook-deliveries).
+
+### Example endpoint config
+
+```json
+{
+  "id": "billing",
+  "url": "https://billing.example.com/payflow",
+  "events": ["charged", "cancelled"],
+  "secrets": [{ "id": "billing-2026-11", "secretEnv": "WEBHOOK_SECRET_BILLING" }],
+  "concurrency": 4,
+  "maxQueueSize": 100,
+  "rateLimit": 10
+}
+```
+
+This endpoint allows at most 4 simultaneous requests, queues up to 100 more, and sustains no more than 10 requests per second.
 
 ---
 
@@ -232,7 +273,7 @@ Alert jobs post their own JSON to `WEBHOOK_URL` (they do not use the envelope ab
 | --- | --- | --- | --- |
 | `WEBHOOK_URL` | – | `watch-events.ts`, `webhook.ts`, alert scripts | Destination endpoint. |
 | `WEBHOOK_SECRET` | – | `watch-events.ts`, `webhook.ts` | HMAC signing secret. Required when `WEBHOOK_URL` is set. |
-| `WEBHOOK_ENDPOINTS_FILE` | – | `watch-events.ts` | JSON list of endpoints with event filters and up to two secrets each. Replaces `WEBHOOK_URL` / `WEBHOOK_SECRET`. See `scripts/webhook-endpoints.example.json`. |
+| `WEBHOOK_ENDPOINTS_FILE` | – | `watch-events.ts` | JSON list of endpoints with event filters and up to two secrets each. Replaces `WEBHOOK_URL` / `WEBHOOK_SECRET`. See `scripts/webhook-endpoints.example.json`. Each entry may also include `concurrency`, `maxQueueSize` and `rateLimit` (see [Per-Endpoint Queue and Rate Limiting](#per-endpoint-queue-and-rate-limiting)). |
 | `WEBHOOK_LEGACY_SIGNATURE` | sent | `webhook.ts` | `false` stops sending the body-only legacy headers. |
 | `WEBHOOK_DLQ_FILE` | `data/webhook-dlq.jsonl` | `watch-events.ts` | Webhook DLQ path. |
 | `WEBHOOK_TIMEOUT` | `10000` | `webhook.ts` CLI | Per-attempt timeout (ms). |
