@@ -62,7 +62,8 @@ All variants from `DataKey` in `contract/src/lib.rs` are listed below. “None�
 | `Referral(Address)`                | `Address`                                                         | persistent   | None                                                                       | `subscribe*` → `store_referral`; removed on `cancel*`                                                                                                                                                                     | `get_referrer`                                                                                                                       |
 | `SchemaVersion`                    | `u32`                                                             | instance     | Shares instance TTL                                                        | `migrate` (sets current schema version)                                                                                                                                                                                   | `get_schema_version`, `migrate`, `get_protocol_stats`, `contract_health_check` (defaults to `1` if unset)                            |
 | `SubscriptionMeta(Address)`        | `String` (max 64 bytes)                                           | persistent   | `extend_ttl` ~1 year on set                                                | `set_metadata`, `subscribe_with_metadata`; removed by `clear_metadata`                                                                                                                                                    | `get_metadata`, `get_subscription_label`                                                                                             |
-| `ChargeHistory(Address)`           | `Vec<u64>` (rolling, max 12)                                      | persistent   | `extend_ttl` ~½→1 year on record                                           | charge → `record_charge`; removed by `clear_charge_history` / `prune_charge_history`                                                                                                                                      | `get_charge_history`, `get_charge_history_page`                                                                                      |
+| `ChargeHistory(Address)`           | `Vec<u64>` (legacy, pre-v4, rolling max 12)                       | persistent   | `extend_ttl` ~½→1 year on record (legacy only)                             | written before schema v4; migrated to `ChargeHistoryV2` and removed by `migrate()` or the next `record_charge`                                                                                                            | legacy fallback in `get_charge_history_detailed`, `migrate`                                                                          |
+| `ChargeHistoryV2(Address)`         | `Vec<ChargeRecord>` (rolling, max 12; `(timestamp, amount, fee)`) | persistent   | `extend_ttl` ~½→1 year on record / migrate                                 | charge → `record_charge`; removed by `clear_charge_history` / `prune_charge_history`                                                                                                                                      | `get_charge_history`, `get_charge_history_detailed`, `get_charge_history_count`, `get_charge_history_page`, `get_charge_history_ttl`, `migrate` |
 | `GlobalVolumeWindow`               | `GlobalVolumeWindow { current_window_start, accumulated_volume }` | instance     | Shares instance TTL                                                        | charge / PPU → `check_and_update_global_volume`                                                                                                                                                                           | same path (no public getter)                                                                                                         |
 | `MaxBatchSize`                     | `u32`                                                             | instance     | Shares instance TTL                                                        | `set_max_batch_size`                                                                                                                                                                                                      | `get_max_batch_size`, `batch_charge` (default `50` if unset)                                                                         |
 | `MaxWhitelistBatchSize`            | `u32`                                                             | instance     | Shares instance TTL                                                        | `set_max_whitelist_batch_size`                                                                                                                                                                                            | `get_max_whitelist_batch_size`, `whitelist_batch_add` / `whitelist_batch_remove` / `get_merchant_statuses` (default `50` if unset)   |
@@ -112,6 +113,7 @@ graph TD
         Referral
         SubscriptionMeta
         ChargeHistory
+        ChargeHistoryV2
         SubscriberIndex
         SubscriberIndexSize
         MerchantFeeRecipient
@@ -140,6 +142,23 @@ graph TD
 
 > [!NOTE]
 > Keepers and integrators should monitor TTL of active subscriptions and call `extend_subscription_ttl` if a subscription is paused or idle for a long time, so the key does not archive.
+
+---
+
+## 4a. Charge-history v4 schema: footprint and rent impact
+
+Schema v4 changes each charge-history entry from a timestamp (`u64`) to a `ChargeRecord { timestamp: u64, amount: i128, fee: i128 }`.
+
+| Form | XDR value size at 0 entries | XDR value size at 12 entries |
+| :--- | --------------------------: | ---------------------------: |
+| Legacy `Vec<u64>` (`ChargeHistory`) | 4 bytes | 4 + 12 × 8 = **100 bytes** |
+| v4 `Vec<ChargeRecord>` (`ChargeHistoryV2`) | 4 bytes | 4 + 12 × 40 = **484 bytes** |
+
+- Each `ChargeRecord` is 40 bytes: `u64` (8) + `i128` (16) + `i128` (16). A full 12-entry history grows by about **384 bytes** per subscriber (roughly 4.8× the old value size).
+- The entry key size is unchanged (the enum discriminant and `Address` are the same), so total ledger bytes per subscriber with full history rise by about 0.4 KB.
+- Soroban persistent rent scales with stored entry size and remaining TTL. Expect the rent for a full charge-history entry to rise by roughly the same factor (about 4–5×) under the network's current rent parameters. An entry with fewer than 12 charges costs proportionally less.
+- Migration converts one user at a time: it writes the `ChargeHistoryV2` entry and removes the legacy `ChargeHistory` entry in the same invocation, so the net footprint after migration is only the new entry. The legacy entry is also removed on the next `record_charge` or by `clear_charge_history` / `prune_charge_history`.
+- TTL policy is unchanged: threshold `SUBSCRIPTION_TTL_LEDGERS / 2`, extend to `SUBSCRIPTION_TTL_LEDGERS` (~1 year), so the larger entry is kept alive on the same schedule.
 
 ---
 

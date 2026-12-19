@@ -5,7 +5,7 @@
 //! - Paged migration: migrate can be called in multiple pages, each page is a no-op for
 //!   already-migrated slots
 //! - Idempotent: calling migrate at CURRENT_VERSION is always a no-op (no panic, no version bump)
-//! - Version advances correctly across v1→v2→v3 steps
+//! - Version advances correctly across v1→v2→v3→v4 steps
 #![cfg(test)]
 
 use super::*;
@@ -93,7 +93,7 @@ fn test_migration_subscribe_blocked_at_version_1() {
     client.subscribe(&user, &merchant, &1_000_000i128, &3600u64, &token_addr, &None, &None);
 }
 
-/// When schema_version == 2 (one step behind CURRENT_VERSION == 3),
+/// When schema_version == 2 (behind CURRENT_VERSION),
 /// subscribe must still be blocked.
 #[test]
 #[should_panic]
@@ -294,4 +294,63 @@ fn test_migration_get_schema_version_after_full_migrate() {
     });
 
     assert_eq!(client.get_schema_version(), CURRENT_VERSION);
+}
+
+/// v3 → v4: legacy timestamp-only charge history is converted to detailed
+/// records with zero amount/fee, and the legacy key is removed.
+#[test]
+fn test_migration_v3_to_v4_converts_legacy_charge_history() {
+    let (env, contract_id, _token_addr, _admin, user, _merchant) = migration_setup();
+    set_version_directly(&env, &contract_id, 3);
+
+    let mut legacy: Vec<u64> = Vec::new(&env);
+    legacy.push_back(100u64);
+    legacy.push_back(200u64);
+    env.as_contract(&contract_id, || {
+        env.storage()
+            .persistent()
+            .set(&DataKey::ChargeHistory(user.clone()), &legacy);
+    });
+
+    env.as_contract(&contract_id, || {
+        let mut page: Vec<Address> = Vec::new(&env);
+        page.push_back(user.clone());
+        migration::migrate(&env, page);
+    });
+
+    let client = FlowPayClient::new(&env, &contract_id);
+    assert_eq!(client.get_schema_version(), CURRENT_VERSION);
+    let detailed = client.get_charge_history_detailed(&user);
+    assert_eq!(detailed.len(), 2);
+    assert_eq!(
+        detailed.get(0).unwrap(),
+        ChargeRecord {
+            timestamp: 100,
+            amount: 0,
+            fee: 0,
+        }
+    );
+    assert_eq!(
+        detailed.get(1).unwrap(),
+        ChargeRecord {
+            timestamp: 200,
+            amount: 0,
+            fee: 0,
+        }
+    );
+    // Timestamp compatibility getter reads the migrated records.
+    let timestamps = client.get_charge_history(&user);
+    assert_eq!(timestamps.get(0).unwrap(), 100);
+    assert_eq!(timestamps.get(1).unwrap(), 200);
+    // Legacy key is removed after migration.
+    env.as_contract(&contract_id, || {
+        assert!(!env
+            .storage()
+            .persistent()
+            .has(&DataKey::ChargeHistory(user.clone())));
+        assert!(env
+            .storage()
+            .persistent()
+            .has(&DataKey::ChargeHistoryV2(user.clone())));
+    });
 }

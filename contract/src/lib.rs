@@ -91,8 +91,10 @@ pub enum DataKey {
     SchemaVersion,
     // Feature: subscription metadata labels
     SubscriptionMeta(Address),
-    // Feature: charge history
+    // Feature: charge history (legacy timestamp-only entries, schema < 4)
     ChargeHistory(Address),
+    // Feature: detailed charge history entries (timestamp, amount, fee), schema >= 4
+    ChargeHistoryV2(Address),
     // Feature: global volume cap
     GlobalVolumeWindow,
     // Feature: batch size limit override
@@ -226,6 +228,18 @@ pub struct HealthReport {
 pub struct MerchantProfile {
     pub name: String,
     pub metadata_hash: String,
+}
+
+/// One charge-history entry: when a charge happened and how it was split.
+///
+/// `amount` is the gross subscription amount and `fee` is the protocol fee
+/// deducted from it. Legacy entries migrated from schema v3 carry `0` for both.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChargeRecord {
+    pub timestamp: u64,
+    pub amount: i128,
+    pub fee: i128,
 }
 
 #[contracttype]
@@ -1885,6 +1899,12 @@ impl FlowPay {
         subscription_history::get_charge_history(&env, &user)
     }
 
+    /// Returns the last (up to 12) charge records for a subscriber,
+    /// ordered oldest → newest, each with timestamp, amount and fee.
+    pub fn get_charge_history_detailed(env: Env, user: Address) -> Vec<ChargeRecord> {
+        subscription_history::get_charge_history_detailed(&env, &user)
+    }
+
     /// Returns the count of stored charge timestamps for a subscriber.
     pub fn get_charge_history_count(env: Env, user: Address) -> u32 {
         subscription_history::get_charge_history_count(&env, &user)
@@ -2026,6 +2046,28 @@ impl FlowPay {
     pub fn prune_charge_history(env: Env, user: Address) {
         admin::require_admin(&env);
         subscription_history::prune_charge_history(&env, &user);
+    }
+
+    /// Withdraws accumulated merchant revenue to the merchant.
+    pub fn withdraw_merchant_revenue(env: Env, merchant: Address) {
+        ensure_contract_not_paused(&env);
+        merchant.require_auth();
+
+        let token_addr = storage::get_token(&env)
+            .unwrap_or_else(|| env.panic_with_error(ContractError::NotInitialized));
+
+        let amount = merchant_stats::get_merchant_revenue(&env, &merchant);
+        if amount <= 0 {
+            env.panic_with_error(ContractError::ZeroBalanceAvailable);
+        }
+
+        // Reset before transfer to guard against reentrancy.
+        merchant_stats::reset_merchant_revenue(&env, &merchant);
+
+        let token_client = token::Client::new(&env, &token_addr);
+        token_client.transfer(&env.current_contract_address(), &merchant, &amount);
+
+        events::publish_merchant_withdrawal(&env, &merchant, amount);
     }
 
     /// Returns the current TTL (in ledgers) of the ChargeHistory entry, or 0 if absent.

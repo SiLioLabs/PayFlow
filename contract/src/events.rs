@@ -596,3 +596,54 @@ pub fn publish_merchant_profile_set(
 }
 
 
+
+pub fn publish_pay_per_use(env: &Env, user: &Address, merchant: &Address, amount: i128) {
+    env.events().publish(
+        (Symbol::new(env, "pay_per_use"), user.clone()),
+        PayPerUseEventData {
+            merchant: merchant.clone(),
+            amount,
+            ledger_sequence: env.ledger().sequence(),
+        },
+    );
+}
+
+pub fn publish_cancelled(env: &Env, user: &Address) {
+    env.events().publish(
+        (Symbol::new(env, "cancelled"), user.clone()),
+        CancelledEventData {
+            ledger_sequence: env.ledger().sequence(),
+        },
+    );
+}
+
+pub fn publish_cancelled_with_refund(env: &Env, user: &Address, refund_amount: i128) {
+    env.events().publish(
+        (Symbol::new(env, "cancelled_with_refund"), user.clone()),
+        CancelledWithRefundEventData {
+            refund_amount,
+            ledger_sequence: env.ledger().sequence(),
+        },
+    );
+}
+
+pub fn metadata_set(env: &Env, user: &Address, label: &String) {
+    env.events().publish(
+        (Symbol::new(env, "metadata_set"), user.clone()),
+        (label.clone(), env.ledger().sequence()),
+    );
+}
+
+pub fn metadata_cleared(env: &Env, user: &Address) {
+    env.events().publish(
+        (Symbol::new(env, "metadata_cleared"), user.clone()),
+        (),
+    );
+}
+
+pub fn publish_merchant_withdrawal(env: &Env, merchant: &Address, amount: i128) {
+    env.events().publish(
+        (Symbol::new(env, "merchant_withdrawal"), merchant.clone()),
+        amount,
+    );
+}

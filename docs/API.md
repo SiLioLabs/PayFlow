@@ -91,6 +91,7 @@ This document tracks the current public contract surface in [contract/src/lib.rs
   - [get\_subscription\_label](#get_subscription_label)
   - [clear\_metadata](#clear_metadata)
   - [get\_charge\_history](#get_charge_history)
+  - [get\_charge\_history\_detailed](#get_charge_history_detailed)
   - [get\_protocol\_stats](#get_protocol_stats)
   - [pause\_contract](#pause_contract)
   - [unpause\_contract](#unpause_contract)
@@ -1877,6 +1878,24 @@ CLI example:
 soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_charge_history --user <USER_ADDRESS>
 ```
 
+Returns only timestamps for backward compatibility. New code should use [`get_charge_history_detailed`](#get_charge_history_detailed) to read amount and fee.
+
+### `get_charge_history_detailed`
+
+```
+get_charge_history_detailed(env: Env, user: Address) -> Vec<ChargeRecord>
+```
+
+Auth: none.
+
+Returns: `Vec<ChargeRecord>` (oldest → newest, at most 12). Each `ChargeRecord` has `timestamp: u64`, `amount: i128` (gross charge) and `fee: i128` (protocol fee). Entries migrated from schema v3 keep their timestamp with `amount = 0` and `fee = 0`.
+
+CLI example:
+
+```bash
+soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_charge_history_detailed --user <USER_ADDRESS>
+```
+
 ### `get_protocol_stats`
 
 ```
@@ -2001,7 +2020,7 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_charge_histo
 
 #### Pagination Guide
 
-`ChargeHistory(user)` is a `Vec<u64>` of up to 12 charge timestamps, stored **oldest → newest**. Every successful `charge()` appends a timestamp; once the vector holds 12 entries, the next append drops entry `0` (the oldest) before pushing the new one. In other words, storage itself is the ring buffer — `get_charge_history_page` slices whatever is currently in it (in ascending or descending order). There is no separate "total charge count" stored anywhere; the longest history you can ever page through is 12 entries, because older charges are physically gone.
+`ChargeHistoryV2(user)` is a `Vec<ChargeRecord>` of up to 12 entries stored **oldest → newest** (before schema v4, `ChargeHistory(user)` held a `Vec<u64>` of timestamps). Every successful `charge()` appends `(timestamp, amount, fee)`; once the vector holds 12 entries, the next append drops entry `0` (the oldest) before pushing the new one. `get_charge_history_page` projects these records back to timestamps. In other words, storage itself is the ring buffer — `get_charge_history_page` slices whatever is currently in it (in ascending or descending order). There is no separate "total charge count" stored anywhere; the longest history you can ever page through is 12 entries, because older charges are physically gone.
 
 **Slicing algorithm (from [`subscription_history.rs`](../contract/src/subscription_history.rs)):**
 
@@ -2843,7 +2862,9 @@ get_schema_version(env: Env) -> u32
 | Version | Description                                                                 |
 | ------- | --------------------------------------------------------------------------- |
 | `1`     | Initial schema. `Subscription` struct does not include the `paused` field.  |
-| `2`     | Current schema. `Subscription` includes `paused: bool`. Set by `migrate()`. |
+| `2`     | `Subscription` includes `paused: bool`.                                     |
+| `3`     | `Subscription.referrer` populated from `Referral(user)` by `migrate()`.     |
+| `4`     | Current schema. Charge history stores `(timestamp, amount, fee)` in `ChargeHistoryV2(user)`; `migrate()` converts legacy timestamp entries with `amount = 0`, `fee = 0`. |
 
 **When to call this:** Use `get_schema_version` to verify a deployment is on the current schema before running `migrate()`, and to confirm a migration completed successfully. A keeper or admin script can check this before submitting `migrate(users)` to avoid redundant transactions — `migrate()` is a no-op when already at version 2, but reading the version first avoids the gas cost entirely.
 

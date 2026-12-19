@@ -1,6 +1,6 @@
 use soroban_sdk::{Address, Env, Vec};
 
-use crate::{admin, errors::ContractError, events, referral, DataKey, Subscription};
+use crate::{admin, errors::ContractError, events, referral, subscription_history, DataKey, Subscription};
 
 /// v1 Subscription format (missing `paused` field)
 #[soroban_sdk::contracttype]
@@ -18,7 +18,7 @@ pub struct SubscriptionV1 {
 }
 
 /// Current storage schema version.
-pub const CURRENT_VERSION: u32 = 3;
+pub const CURRENT_VERSION: u32 = 4;
 
 /// Returns the stored schema version, defaulting to 0 (unmigrated).
 pub fn get_schema_version(env: &Env) -> u32 {
@@ -62,6 +62,10 @@ pub fn require_current_version(env: &Env) {
 ///
 /// v1 → v2: Introduces `SchemaVersion` tracking and transforms v1 Subscriptions to v2 (adding `paused: false`).
 /// v2 → v3: Reads DataKey::Referral(user) and populates the `referrer` field on each Subscription.
+/// v3 → v4: Converts legacy `ChargeHistory(user)` timestamp entries (`Vec<u64>`) into
+/// detailed `ChargeHistoryV2(user)` records (`Vec<ChargeRecord>`). Migrated records keep
+/// the original timestamp with `amount = 0` and `fee = 0` because those values were not
+/// stored before v4.
 ///
 /// Safe to call multiple times — subsequent calls are no-ops when already at CURRENT_VERSION.
 /// Only the contract admin can call this.
@@ -110,7 +114,7 @@ pub fn migrate(env: &Env, users: Vec<Address>) {
     }
     if version < 3 {
         let mut updated_count: u32 = 0;
-        for user in users.into_iter() {
+        for user in users.iter() {
             let key = DataKey::Subscription(user.clone());
             if let Some(mut sub) = env.storage().persistent().get::<_, Subscription>(&key) {
                 let referrer = referral::get_referrer(env, &user);
@@ -121,5 +125,16 @@ pub fn migrate(env: &Env, users: Vec<Address>) {
         }
         set_schema_version(env, 3);
         events::publish_migration_completed(env, 3, updated_count);
+        version = 3;
+    }
+    if version < 4 {
+        let mut updated_count: u32 = 0;
+        for user in users.iter() {
+            if subscription_history::migrate_charge_history(env, &user) {
+                updated_count += 1;
+            }
+        }
+        set_schema_version(env, 4);
+        events::publish_migration_completed(env, 4, updated_count);
     }
 }

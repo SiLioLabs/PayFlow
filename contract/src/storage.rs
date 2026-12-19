@@ -38,6 +38,10 @@ pub fn get_token(env: &Env) -> Option<Address> {
     env.storage().instance().get(&DataKey::Token)
 }
 
+pub fn set_token(env: &Env, token: &Address) {
+    env.storage().instance().set(&DataKey::Token, token);
+}
+
 /// Returns the stored contract admin.
 ///
 /// # Errors
@@ -91,4 +95,10 @@ pub fn clear_pause_expiry(env: &Env, user: &Address) {
     env.storage()
         .persistent()
         .remove(&DataKey::PauseExpiry(user.clone()));
+}
+
+pub fn set_subscription(env: &Env, user: &Address, sub: &Subscription) {
+    env.storage()
+        .persistent()
+        .set(&DataKey::Subscription(user.clone()), sub);
 }

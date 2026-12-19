@@ -4663,7 +4663,7 @@ fn test_migrate_sets_schema_version() {
     let empty_users = soroban_sdk::Vec::new(&env);
     client.migrate(&empty_users);
 
-    assert_eq!(client.get_schema_version(), 3);
+    assert_eq!(client.get_schema_version(), 4);
 }
 
 #[test]
@@ -4678,7 +4678,7 @@ fn test_migrate_is_idempotent() {
     client.migrate(&empty_users);
     client.migrate(&empty_users); // second call should be a no-op
 
-    assert_eq!(client.get_schema_version(), 3);
+    assert_eq!(client.get_schema_version(), 4);
 }
 
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -4733,8 +4733,8 @@ fn test_migrate_emits_completed_event_with_version_and_count() {
     let (version, user_count): (u32, u32) = data.try_into_val(&env).unwrap();
 
     assert_eq!(topic_symbol, Symbol::new(&env, "migration_completed"));
-    assert_eq!(version, 3);
-    assert_eq!(user_count, 1);
+    assert_eq!(version, 4);
+    assert_eq!(user_count, 0);
 }
 
 // ─────────────────────────────────────────────
@@ -4888,6 +4888,51 @@ fn test_charge_history_recorded() {
     client.charge(&user);
 
     assert_eq!(client.get_charge_history(&user).len(), 1);
+}
+
+#[test]
+fn test_charge_history_detailed_records_amount_and_fee() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let collector = Address::generate(&env);
+    env.as_contract(&contract_id, || {
+        storage::set_admin(&env, &admin);
+    });
+    client.propose_fee(&collector, &500);
+    client.commit_fee();
+
+    let interval: u64 = 86400;
+    let amount: i128 = 10_0000000;
+    client.subscribe(
+        &user,
+        &merchant,
+        &amount,
+        &interval,
+        &token_addr,
+        &None,
+        &None,
+    );
+
+    env.ledger().with_mut(|l| {
+        l.timestamp += interval + 1;
+    });
+    client.charge(&user);
+    let ts = env.ledger().timestamp();
+
+    let detailed = client.get_charge_history_detailed(&user);
+    assert_eq!(detailed.len(), 1);
+    let record = detailed.get(0).unwrap();
+    assert_eq!(record.timestamp, ts);
+    assert_eq!(record.amount, amount);
+    assert_eq!(record.fee, 500_0000);
+
+    // Timestamp-only getters stay compatible.
+    let timestamps = client.get_charge_history(&user);
+    assert_eq!(timestamps.len(), 1);
+    assert_eq!(timestamps.get(0).unwrap(), ts);
+    let page = client.get_charge_history_page(&user, &0u32, &12u32, &true);
+    assert_eq!(page.get(0).unwrap(), ts);
 }
 
 #[test]
@@ -11128,12 +11173,12 @@ fn test_migration_v2_to_v3_populates_referrer() {
 
     client.migrate(&users);
 
-    assert_eq!(client.get_schema_version(), 3);
+    assert_eq!(client.get_schema_version(), 4);
     let sub = client.get_subscription(&user).unwrap();
     assert_eq!(sub.referrer, Some(referrer));
 
     client.migrate(&users);
-    assert_eq!(client.get_schema_version(), 3);
+    assert_eq!(client.get_schema_version(), 4);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -12194,7 +12239,7 @@ fn test_migrate_admin_success() {
 
     let users = soroban_sdk::Vec::new(&env);
     client.migrate(&users);
-    assert_eq!(client.get_schema_version(), 3);
+    assert_eq!(client.get_schema_version(), 4);
 }
 
 /// migrate panics when no admin has been set.
