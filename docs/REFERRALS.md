@@ -15,6 +15,7 @@ For storage TTL details see [`architecture/STORAGE-AND-TTL.md`](./architecture/S
 - [Lifecycle and State Transitions](#lifecycle-and-state-transitions)
 - [Subscribe authentication](#subscribe-authentication)
 - [Self-referral](#self-referral)
+- [Edge cases](#edge-cases)
 - [Referred event](#referred-event)
 - [Integration Points](#integration-points)
 - [Fee Distribution and Payout Mechanics](#fee-distribution-and-payout-mechanics)
@@ -216,6 +217,38 @@ if r == user {
 Playbook: [`ERROR-CODES.md` — 11 `SelfReferral`](./ERROR-CODES.md#11--selfreferral).
 
 The dashboard [`ReferralPanel`](#frontend-referralpanel) and `SubscribeForm` both warn when `?ref=` matches the connected wallet, and the form disables subscribe before signing. **On-chain the call panics** with `SelfReferral` (error 11) if a self-referral is submitted by any other client; do not treat it as a silent no-op.
+
+---
+
+## Edge cases
+
+These behaviors are **not validated away** by the current contract. Integrators should account for them explicitly rather than assuming a rejection or automatic cleanup.
+
+### Referrer is also the merchant
+
+The contract only rejects `referrer == user` (the subscriber). A whitelisted, unfrozen merchant may also be named as the referrer of the same subscription; there is no `referrer == merchant` guard in `store_referral` or `prepare_subscription`.
+
+- Attribution is still stored: `Referral(user) = merchant_address` and a `referred` event is emitted.
+- During a charge the merchant receives its net leg, while any referral reserve is tracked separately under `ReferralReward(token, merchant_address)`.
+- The same address therefore has two independent claim paths: merchant revenue (`withdraw`) and referral rewards (`withdraw_referral_rewards`). Do not net them together off-chain.
+
+If your product wants to forbid this, enforce it in the client or an off-chain policy check; the on-chain contract will not.
+
+### Referrer's own subscription is cancelled
+
+Cancellation clears the **cancelled user's** attribution (`Referral(user)`) and charge counter (`ReferralRewardChargeCount(user)`). If that user was also acting as a referrer for other subscribers, this does **not** erase rewards already accrued to them under `ReferralReward(token, referrer)`. Those balances remain claimable with `get_referral_reward_balance(token, referrer)` / `withdraw_referral_rewards(token, referrer)`.
+
+In other words, "my own subscription was cancelled" is not a reason to zero a referrer's earned balance, and `get_referrer(my_address)` returning `None` says nothing about that address's claimable rewards.
+
+### Rewards across multiple tokens
+
+Reward liability is keyed by **both** token and referrer: `ReferralReward(token, referrer)`. A referrer can hold independent, nonzero balances for several SAC tokens; one withdrawal transfers **only** the requested token and clears only that key. The contract never converts, swaps, or nets balances across tokens.
+
+The eligibility counter (`ReferralRewardChargeCount(user)`) is keyed by subscriber only, so the `max_charges` policy counts successful charges across tokens for that subscriber, not per token. Check `get_referral_reward_balance` for each token you support.
+
+### Withdrawing while the contract is paused
+
+`withdraw_referral_rewards(token, referrer)` has no global-pause guard: it remains callable while `is_contract_paused()` is `true`. It still requires the referrer's signature and a positive balance, clears the liability before the token transfer, and emits `referral_reward_withdrawn`. By contrast, subscribing and charging are blocked during a global pause. Treat reward withdrawal as an available liquidity path during incident containment, not as a paused operation.
 
 ---
 
@@ -845,6 +878,7 @@ See [`ERROR-CODES.md`](./ERROR-CODES.md) for the full catalog.
 3. **Resubscribe can change the referrer.** Product policy should decide whether plan changes keep the original referrer (always pass the same address) or allow updates.
 4. **Cancel removes `DataKey::Referral`.** Do not assume `get_referrer` remains set after cancellation.
 5. **No auth on `get_referrer`.** Referral relationships are public on-chain data.
+6. **Role overlap is allowed.** A referrer may also be the merchant, and may withdraw accrued referral rewards while the contract is paused; see [Edge cases](#edge-cases).
 
 ---
 

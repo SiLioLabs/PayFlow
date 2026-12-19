@@ -2,8 +2,8 @@ use soroban_sdk::{Address, Env, Symbol, Vec};
 
 use crate::errors::ContractError;
 use crate::{
-    BillingState, DataKey, LastChargeRecord, StorageEntryFootprint, StorageFootprint, Subscription,
-    SubscriptionTerms, SUBSCRIPTION_TTL_LEDGERS,
+    BillingState, ContractPauseInfo, DataKey, LastChargeRecord, StorageEntryFootprint,
+    StorageFootprint, Subscription, SubscriptionTerms, SUBSCRIPTION_TTL_LEDGERS,
 };
 
 /// Number of per-subscriber keys reported by [`get_storage_footprint`].
@@ -160,6 +160,32 @@ pub fn set_contract_paused(env: &Env, paused: bool) {
     env.storage()
         .instance()
         .set(&DataKey::ContractPaused, &paused);
+}
+
+/// Records who paused the contract, when, and why (issue #1616).
+pub fn set_contract_pause_info(env: &Env, info: &ContractPauseInfo) {
+    env.storage()
+        .instance()
+        .set(&DataKey::ContractPauseInfo, info);
+}
+
+/// Returns the pause provenance recorded by the latest pause, if still paused.
+pub fn get_contract_pause_info(env: &Env) -> Option<ContractPauseInfo> {
+    env.storage()
+        .instance()
+        .get(&DataKey::ContractPauseInfo)
+}
+
+/// Returns the optional reason from the latest pause, or `None` when unpaused.
+pub fn get_pause_reason(env: &Env) -> Option<soroban_sdk::String> {
+    get_contract_pause_info(env).and_then(|info| info.reason)
+}
+
+/// Clears pause provenance on unpause so stale reasons are never reported.
+pub fn clear_contract_pause_info(env: &Env) {
+    env.storage()
+        .instance()
+        .remove(&DataKey::ContractPauseInfo);
 }
 
 pub fn set_pause_expiry(env: &Env, user: &Address, expiry: u64) {

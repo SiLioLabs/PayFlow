@@ -81,6 +81,8 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 59   | `InvalidOperatorAddress`    | Validation   | Operator cannot be the contract itself |
 | 60   | `PauseExceedsMaxDuration`   | Limit / timing | `pause_until` expiry is more than `max_pause_seconds` away |
 | 61   | `InvalidEndCondition`       | Validation   | `subscribe_with_end_conditions` with `max_cycles = 0` or `end_at` not in the future |
+| 62   | `PauseReasonTooLong`        | Validation   | Contract pause reason > 128 bytes |
+| 63   | `PendingProposalExpired`    | State        | `commit_fee` after the pending fee proposal's TTL elapsed |
 
 > **Two enums, one catalog:** Soroban limits an exported error enum to 50 cases. Codes 1–50 and 54 are `ContractError`; codes 51–53 and 55+ are `ContractErrorExt`. Both are in the contract spec, and codes are unique across them. Earlier branches reused several of these numbers for different errors; the table above is the single resolved assignment and matches `contract/src/errors.rs`. See [ADR 0004](adr/0004-SPLIT-THE-ERROR-ENUM-AT-50-CASES.md).
 
@@ -1052,6 +1054,35 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 1. Use `max_cycles >= 1` and an `end_at` later than the current ledger time.
 2. Call `subscribe_with_end_conditions` again.
 
+### 62 — `PauseReasonTooLong`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `pause_contract_with_reason` or `set_paused_as_with_reason(..., paused = true)` receives a `Some(reason)` longer than `MAX_PAUSE_REASON_BYTES` (128 bytes). |
+| **Immediate cause** | The optional operator reason would exceed the same byte length cap as a merchant freeze reason. |
+
+**Recovery steps**
+
+1. Shorten the reason to at most 128 bytes (UTF-8 byte length, not character count).
+2. Resubmit the pause call, or pass `null` to omit the reason.
+
+**Prevention:** Keep incident notes in the incident record and pass only a short summary on-chain; `get_pause_reason` returns the stored reason.
+
+### 63 — `PendingProposalExpired`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `commit_fee` is called after the temporary `PendingFee` entry expired (`PENDING_PROPOSAL_TTL_LEDGERS` = 17,280 ledgers after `propose_fee`). |
+| **Immediate cause** | The instance marker `PendingFeeExpiresAt` records that the proposal's commit window has passed. Distinct from `NoPendingProposal` (23), which means no proposal was staged. |
+
+**Recovery steps**
+
+1. Confirm with `get_fee` that the live fee is still the old value.
+2. Re-run `propose_fee` with the intended collector and bps, then `commit_fee` promptly.
+3. Budget the propose → verify → commit ceremony inside one ~24-hour window; see [two-step admin playbooks](operations/TWO-STEP-ADMIN-PLAYBOOKS.md).
+
+**Prevention:** Do not stage a fee proposal until the collector, bps, and bounds review are ready. Re-proposing overwrites the marker and restarts the TTL window.
+
 ---
 
 ## Error Categories
@@ -1059,8 +1090,8 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 | Category       | Codes                                                        | Typical owners                |
 | -------------- | ------------------------------------------------------------ | ----------------------------- |
 | Auth / access  | 8, 10, 22, 57                                                | User + admin                  |
-| State          | 1, 4, 5, 7, 16, 17, 18, 21, 23, 24, 30, 36, 41, 42, 44, 45, 50, 51, 52, 56, 58 | Deployer, user, admin, keeper |
-| Validation     | 2, 3, 11, 12, 13, 14, 19, 26, 27, 29, 32, 33, 34, 35, 38, 39, 46, 47, 48, 53, 54, 55, 59, 61 | Client / admin tooling   |
+| State          | 1, 4, 5, 7, 16, 17, 18, 21, 23, 24, 30, 36, 41, 42, 44, 45, 50, 51, 52, 56, 58, 63 | Deployer, user, admin, keeper |
+| Validation     | 2, 3, 11, 12, 13, 14, 19, 26, 27, 29, 32, 33, 34, 35, 38, 39, 46, 47, 48, 53, 54, 55, 59, 61, 62 | Client / admin tooling   |
 | Limit / timing | 6, 9, 15, 20, 25, 28, 40, 49, 60                             | Keeper + user                 |
 
 ---
