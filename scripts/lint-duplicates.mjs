@@ -1,7 +1,6 @@
 /**
  * lint-duplicates.mjs — Check for duplicate import specifiers in .ts files.
- * Used by the "Scripts / lint-duplicates" CI job.
- *
+ *  *
  * A duplicate is defined as two or more non-type `import` statements that
  * share the same module specifier. A regular `import` followed by an
  * `import type` from the same module is NOT flagged — TypeScript allows

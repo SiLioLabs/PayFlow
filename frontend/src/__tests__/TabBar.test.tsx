@@ -6,11 +6,11 @@ import TabBar from "../components/TabBar";
 const TABS = ["dashboard", "subscribe", "merchant"] as const;
 
 describe("TabBar", () => {
-  it("marks the active tab with aria-current=page", () => {
+  it("marks the active tab with aria-selected", () => {
     render(<TabBar tabs={TABS} activeTab="subscribe" onTabChange={() => {}} />);
-    expect(screen.getByText("Subscribe").getAttribute("aria-current")).toBe("page");
-    expect(screen.getByText("Dashboard").getAttribute("aria-current")).toBeNull();
-    expect(screen.getByText("Merchant").getAttribute("aria-current")).toBeNull();
+    expect(screen.getByText("Subscribe").getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByText("Dashboard").getAttribute("aria-selected")).toBe("false");
+    expect(screen.getByText("Merchant").getAttribute("aria-selected")).toBe("false");
   });
 
   it("applies active class only to the active tab", () => {

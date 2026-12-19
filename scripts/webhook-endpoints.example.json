@@ -1,0 +1,22 @@
+[
+  {
+    "id": "billing",
+    "url": "https://billing.example.com/payflow",
+    "events": ["charged", "cancelled", "batch_charge_skips"],
+    "secrets": [{ "id": "billing-2026-11", "secretEnv": "WEBHOOK_SECRET_BILLING" }],
+    "concurrency": 4,
+    "maxQueueSize": 100,
+    "rateLimit": 10
+  },
+  {
+    "id": "crm",
+    "url": "https://crm.example.com/hooks/payflow",
+    "events": ["subscribed", "cancelled", "paused", "resumed"],
+    "secrets": [
+      { "id": "crm-k2", "secretEnv": "WEBHOOK_SECRET_CRM_NEXT" },
+      { "id": "crm-k1", "secretEnv": "WEBHOOK_SECRET_CRM" }
+    ],
+    "concurrency": 2,
+    "maxQueueSize": 50
+  }
+]

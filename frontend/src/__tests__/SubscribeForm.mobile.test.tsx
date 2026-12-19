@@ -59,7 +59,7 @@ describe("SubscribeForm mobile layout", () => {
     );
 
     const groups = document.querySelectorAll(".subscribe-form .form-group");
-    expect(groups.length).toBe(6);
+    expect(groups.length).toBe(7);
 
     const btn = screen.getByRole("button", { name: /subscribe/i });
     const btnWidth = parseFloat(getComputedStyle(btn).width);
