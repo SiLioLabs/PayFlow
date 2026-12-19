@@ -126,6 +126,17 @@ export const en: Record<string, string> = {
   "error.noPendingAdmin": "There is no pending admin transfer to accept.",
   "error.intervalExceedsMaximum": "Billing interval must not exceed 400 years.",
   "error.freezeReasonTooLong": "Merchant freeze reason must be 128 bytes or fewer.",
+  // ContractErrorExt codes (51–53, 55+); same wording as CONTRACT_ERRORS.
+  "error.trialAlreadyUsed": "You've already used your free trial with this merchant.",
+  "error.migrationIncomplete": "Storage migration is not finished yet; process every account first.",
+  "error.invalidKeeperTipBps": "Keeper tip must be at most 5000 bps (half of the protocol fee).",
+  "error.invalidMerchantFeeBps": "Merchant fee must be within the configured protocol fee bounds.",
+  "error.subscriptionIdAlreadyExists": "Subscription ID is already in use.",
+  "error.unauthorized": "This action requires the contract admin or operator.",
+  "error.nonceAlreadyUsed": "This nonce has already been used.",
+  "error.invalidOperatorAddress": "Operator cannot be the contract address.",
+  "error.pauseExceedsMaxDuration": "Pause length exceeds the maximum the admin has configured.",
+  "error.invalidEndCondition": "Subscription end conditions must allow at least one future charge.",
   "error.archived": "Your subscription data has been archived by the Stellar network. Use Restore to recover it.",
   "error.requireAuth": "Wallet authorization required. Connect as the contract admin.",
 };

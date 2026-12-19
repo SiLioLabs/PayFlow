@@ -4,13 +4,14 @@
  * Plain-language Q&A for these messages: `docs/FAQ.md`
  * (every code below is reachable from an FAQ answer).
  *
- * CANONICAL SOURCE: `contract/src/errors.rs` — the `ContractError` enum is the
- * wire contract for every numeric code below. This map derives from it and is
+ * CANONICAL SOURCE: `contract/src/errors.rs` — `ContractError` and
+ * `ContractErrorExt` together are the wire contract for every numeric code
+ * below. This map derives from them and is
  * checked against it: `src/utils/errors.test.ts` parses `errors.rs` at test
  * time and fails if a code is missing here, duplicated here, or mapped to two
  * different messages. Change a variant there and that test fails here.
  *
- * Conformance table (code → `ContractError` variant):
+ * Conformance table (code → `ContractError` / `ContractErrorExt` variant):
  *
  *    1 AlreadyInitialized              17 SubscriptionPaused         33 InvalidVolumeCap
  *    2 AmountMustBePositive           18 ContractPaused             34 InvalidFeeBounds
@@ -25,30 +26,20 @@
  *   11 SelfReferral                   27 InvalidPauseExpiry         43 ResumeGraceLapsed
  *   12 InvalidTokenAddress            28 GlobalVolumeExceeded       44 AdminAlreadySet
  *   13 InvalidFeeBps                  29 InvalidBatchSize           45 NoPendingAdmin
- *   14 MetadataLabelTooLong           30 ContractPausedError (dep.) 31 Reserved31 (reserved)
- *   15 AmountExceedsMaximum           32 InvalidRecipient
- *   16 SubscriptionNotActive          —
- *   46 IntervalExceedsMaximum
- *   47 FreezeReasonTooLong
- *   48 TrialExtensionExceedsMaximum
- *   54 SkipCooldownActive
- *   50 NoLastChargeToRefund
- *   53 MigrationIncomplete
- *   51 TrialAlreadyUsed
- *   52 MigrationIncomplete
- *   53 InvalidKeeperTipBps
- *   54 InvalidAdminAddress
- *   48 MigrationIncomplete
- *   49 InvalidKeeperTipBps
- *   52 InvalidAdminAddress
- *   53 MigrationIncomplete            (ContractErrorExt)
- *   54 InvalidKeeperTipBps            (ContractErrorExt)
- *   55 InvalidMerchantFeeBps          (ContractErrorExt)
- *   56 PauseExceedsMaxDuration        (ContractErrorExt)
- *   57 InvalidEndCondition            (ContractErrorExt)
+ *   14 MetadataLabelTooLong           30 ContractPausedError (dep.) 46 IntervalExceedsMaximum
+ *   15 AmountExceedsMaximum           31 Reserved31 (reserved)      47 FreezeReasonTooLong
+ *   16 SubscriptionNotActive          32 InvalidRecipient           48 TrialExtensionExceedsMaximum
+ *   49 SkipCooldownActive              50 NoLastChargeToRefund       54 InvalidAdminAddress (base)
+ *   51 TrialAlreadyUsed (Ext)          52 MigrationIncomplete (Ext)  53 InvalidKeeperTipBps (Ext)
+ *   55 InvalidMerchantFeeBps (Ext)     56 SubscriptionIdAlreadyExists (Ext) 57 Unauthorized (Ext)
+ *   58 NonceAlreadyUsed (Ext)          59 InvalidOperatorAddress (Ext) 60 PauseExceedsMaxDuration (Ext)
+ *   61 InvalidEndCondition (Ext)
  *
- * Codes 51 and 53+ live in the `ContractErrorExt` enum because Soroban caps an
- * exported error enum at 50 cases; the numbering is one shared catalog.
+ * Codes 1–50 and 54 are `ContractError`; codes 51–53 and 55+ are
+ * `ContractErrorExt` because Soroban SDK 30 caps an exported error enum at 50
+ * cases. Numbering is one shared catalog: a client generated from one enum
+ * will not recognise a code owned by the other, so decode by numeric code.
+ * See docs/ERROR-CODES.md for the split and the wire-compatibility notes.
  *
  * Codes 30, 31 and 37 (deprecated / reserved) are documented
  * and mapped, not dropped — see the inline notes at those codes below.
