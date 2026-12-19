@@ -12771,3 +12771,73 @@ fn test_max_whitelist_batch_size_set_event_old_is_default_before_first_override(
     assert_eq!(old, 50u32);
     assert_eq!(new, 100u32);
 }
+
+// ─────────────────────────────────────────────────────────────
+// Merchant profile tests
+// ─────────────────────────────────────────────────────────────
+
+#[test]
+fn test_set_and_get_merchant_profile() {
+    let (env, contract_id, _token_addr, _user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+
+    let name = soroban_sdk::String::from_str(&env, "Acme Coffee");
+    let hash = soroban_sdk::String::from_str(&env, "sha256:9f86d081");
+    client.set_merchant_profile(&merchant, &name, &hash);
+
+    let profile = client.get_merchant_profile(&merchant).unwrap();
+    assert_eq!(profile.name, name);
+    assert_eq!(profile.metadata_hash, hash);
+}
+
+#[test]
+fn test_get_merchant_profile_unset_returns_none() {
+    let (env, contract_id, _token_addr, _user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+
+    assert!(client.get_merchant_profile(&merchant).is_none());
+}
+
+#[test]
+fn test_set_merchant_profile_emits_event() {
+    let (env, contract_id, _token_addr, _user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+
+    let name = soroban_sdk::String::from_str(&env, "Acme Coffee");
+    let hash = soroban_sdk::String::from_str(&env, "sha256:9f86d081");
+    client.set_merchant_profile(&merchant, &name, &hash);
+
+    let events = env.events().all();
+    let (_, topics, data) = events.get(events.len() - 1).unwrap();
+    let topic: Symbol = topics.get(0).unwrap().try_into_val(&env).unwrap();
+    let topic_merchant: Address = topics.get(1).unwrap().try_into_val(&env).unwrap();
+    let payload: events::MerchantProfileSetEventData = data.try_into_val(&env).unwrap();
+
+    assert_eq!(topic, Symbol::new(&env, "merchant_profile_set"));
+    assert_eq!(topic_merchant, merchant);
+    assert_eq!(payload.merchant, merchant);
+    assert_eq!(payload.name, name);
+    assert_eq!(payload.metadata_hash, hash);
+}
+
+#[test]
+#[should_panic]
+fn test_set_merchant_profile_name_too_long() {
+    let (env, contract_id, _token_addr, _user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+
+    let long_name = soroban_sdk::String::from_str(&env, &"a".repeat(65));
+    let hash = soroban_sdk::String::from_str(&env, "sha256:9f86d081");
+    client.set_merchant_profile(&merchant, &long_name, &hash);
+}
+
+#[test]
+#[should_panic]
+fn test_set_merchant_profile_hash_too_long() {
+    let (env, contract_id, _token_addr, _user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+
+    let name = soroban_sdk::String::from_str(&env, "Acme Coffee");
+    let long_hash = soroban_sdk::String::from_str(&env, &"a".repeat(129));
+    client.set_merchant_profile(&merchant, &name, &long_hash);
+}

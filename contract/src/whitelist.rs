@@ -2,8 +2,12 @@ use crate::errors::ContractError;
 use crate::events;
 use crate::merchant_stats;
 use crate::DataKey;
-use crate::{MAX_BATCH_SIZE_CEILING, MAX_WHITELIST_BATCH_SIZE};
-use soroban_sdk::{Address, Env, Vec};
+use crate::MerchantProfile;
+use crate::{
+    MAX_BATCH_SIZE_CEILING, MAX_MERCHANT_METADATA_HASH_LEN, MAX_MERCHANT_NAME_LEN,
+    MAX_WHITELIST_BATCH_SIZE, SUBSCRIPTION_TTL_LEDGERS,
+};
+use soroban_sdk::{Address, Env, String, Vec};
 
 // ─────────────────────────────────────────────────────────────
 // Whitelist batch limit
@@ -222,4 +226,65 @@ pub fn freeze(env: &Env, merchant: &Address, reason: Option<soroban_sdk::String>
 ///
 /// # Idempotency (Issue #820)
 ///
-/// If the merchant is n
+/// If the merchant is not currently frozen, this is a no-op: no storage is
+/// modified and no event is emitted. This prevents event spam when
+/// keepers or admin scripts retry unfreeze calls.
+pub fn unfreeze(env: &Env, merchant: &Address) {
+    if !is_frozen(env, merchant) {
+        return;
+    }
+
+    env.storage()
+        .persistent()
+        .remove(&DataKey::MerchantFrozen(merchant.clone()));
+    env.storage()
+        .persistent()
+        .remove(&DataKey::MerchantFreezeReason(merchant.clone()));
+    events::publish_merchant_unfrozen(env, merchant);
+}
+
+pub fn get_freeze_reason(env: &Env, merchant: &Address) -> Option<soroban_sdk::String> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::MerchantFreezeReason(merchant.clone()))
+}
+
+/// Sets or replaces the optional profile for `merchant`.
+///
+/// `name` is capped at `MAX_MERCHANT_NAME_LEN` (64 bytes) and `metadata_hash`
+/// at `MAX_MERCHANT_METADATA_HASH_LEN` (128 bytes). Callers must gate this on
+/// merchant auth.
+pub fn set_merchant_profile(
+    env: &Env,
+    merchant: &Address,
+    name: String,
+    metadata_hash: String,
+) {
+    if name.len() > MAX_MERCHANT_NAME_LEN {
+        env.panic_with_error(ContractError::MerchantNameTooLong);
+    }
+    if metadata_hash.len() > MAX_MERCHANT_METADATA_HASH_LEN {
+        env.panic_with_error(ContractError::MerchantMetadataHashTooLong);
+    }
+
+    let profile = MerchantProfile {
+        name: name.clone(),
+        metadata_hash: metadata_hash.clone(),
+    };
+    let key = DataKey::MerchantProfile(merchant.clone());
+    env.storage().persistent().set(&key, &profile);
+    env.storage().persistent().extend_ttl(
+        &key,
+        SUBSCRIPTION_TTL_LEDGERS,
+        SUBSCRIPTION_TTL_LEDGERS,
+    );
+
+    events::publish_merchant_profile_set(env, merchant, &name, &metadata_hash);
+}
+
+/// Returns the on-chain profile for `merchant`, or `None` when unset.
+pub fn get_merchant_profile(env: &Env, merchant: &Address) -> Option<MerchantProfile> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::MerchantProfile(merchant.clone()))
+}

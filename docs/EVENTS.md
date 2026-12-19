@@ -4,7 +4,7 @@ This document provides a complete reference for all events emitted by the FlowPa
 
 > **Building on these events?** This file is the payload/schema reference. For polling Soroban RPC, deduplication, reaction patterns (keeper / analytics / notifications / reconciliation), ordering, and reliability, see the companion cookbook: [`docs/EVENT-DRIVEN-GUIDE.md`](EVENT-DRIVEN-GUIDE.md). Reference scripts: [`scripts/watch-events.ts`](../scripts/watch-events.ts), [`scripts/replay-events.ts`](../scripts/replay-events.ts).
 
-> **Catalog version:** Synchronized with `contract/src/events.rs` as of 2026-08-27. All 40 `publish_*` helpers are documented below.
+> **Catalog version:** Synchronized with `contract/src/events.rs` as of 2026-12-19. All 41 `publish_*` helpers are documented below.
 
 ---
 
@@ -589,6 +589,32 @@ Events related to merchant management.
   {
     "topic": ["merchant_unfrozen", "GDEF...ABC"],
     "data": []
+  }
+  ```
+
+### merchant_profile_set
+
+- **Trigger**: `set_merchant_profile(merchant, name, metadata_hash)`
+- **Topic keys**: `["merchant_profile_set", merchant_address]`
+- **Payload schema**:
+  ```rust
+  {
+    merchant: Address,
+    name: String,          // display name, max 64 bytes
+    metadata_hash: String, // off-chain metadata pointer, max 128 bytes
+    ledger_sequence: u32
+  }
+  ```
+- **JSON example**:
+  ```json
+  {
+    "topic": ["merchant_profile_set", "GDEF...ABC"],
+    "data": {
+      "merchant": "GDEF...ABC",
+      "name": "Acme Coffee",
+      "metadata_hash": "sha256:9f86d081...",
+      "ledger_sequence": 12345
+    }
   }
   ```
 

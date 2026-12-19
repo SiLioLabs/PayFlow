@@ -108,4 +108,8 @@ pub enum ContractError {
     /// Replaces the previous untrappable host panic so callers and the
     /// frontend error map can handle the no-pending-transfer case gracefully.
     NoPendingAdmin = 45,
+    /// Returned when a merchant profile display name exceeds its length cap.
+    MerchantNameTooLong = 46,
+    /// Returned when a merchant profile metadata hash exceeds its length cap.
+    MerchantMetadataHashTooLong = 47,
 }

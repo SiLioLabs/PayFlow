@@ -68,6 +68,8 @@ pub enum DataKey {
     // Merchant freeze: blocks new subscriptions, independent of whitelist status
     MerchantFrozen(Address),
     MerchantFreezeReason(Address),
+    // Optional merchant profile (display name + metadata hash)
+    MerchantProfile(Address),
     // Protocol fee
     FeeCollector,
     FeeBps,
@@ -156,6 +158,8 @@ pub const GLOBAL_MAX_VOLUME_PER_HOUR: i128 = 50_000_000_000_000; // 50 trillion 
 pub const HOUR_IN_SECONDS: u64 = 3600;
 pub const MAX_AMOUNT: i128 = 100_000_000_000;
 pub const MAX_SUBSCRIPTION_AMOUNT: i128 = 100_000_000_000_000;
+pub const MAX_MERCHANT_NAME_LEN: u32 = 64;
+pub const MAX_MERCHANT_METADATA_HASH_LEN: u32 = 128;
 
 // ─────────────────────────────────────────────────────────────
 // Data types
@@ -215,6 +219,13 @@ pub struct HealthReport {
     pub global_volume_utilization_pct: u32,
     /// Number of merchants with unwithdrawn revenue > 0.
     pub pending_merchant_rev_count: u32,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MerchantProfile {
+    pub name: String,
+    pub metadata_hash: String,
 }
 
 #[contracttype]
@@ -1367,6 +1378,40 @@ impl FlowPay {
     /// Returns the reason a merchant was frozen, if any.
     pub fn get_merchant_freeze_reason(env: Env, merchant: Address) -> Option<String> {
         whitelist::get_freeze_reason(&env, &merchant)
+    }
+
+    /// Sets or replaces the optional on-chain profile for `merchant`.
+    ///
+    /// `name` is a display name (max 64 bytes). `metadata_hash` is a pointer
+    /// to off-chain metadata, for example a URL hash (max 128 bytes).
+    ///
+    /// # Auth
+    ///
+    /// Requires authorization from `merchant`. Only the merchant can set its
+    /// own profile.
+    ///
+    /// # Errors
+    ///
+    /// Panics with `MerchantNameTooLong` or `MerchantMetadataHashTooLong`
+    /// when a field exceeds its length cap.
+    ///
+    /// # Side Effects
+    ///
+    /// Stores the profile, refreshes its TTL, and emits `merchant_profile_set`.
+    pub fn set_merchant_profile(
+        env: Env,
+        merchant: Address,
+        name: String,
+        metadata_hash: String,
+    ) {
+        bump_instance_ttl(&env);
+        merchant.require_auth();
+        whitelist::set_merchant_profile(&env, &merchant, name, metadata_hash);
+    }
+
+    /// Returns the on-chain profile for `merchant`, or `None` if not set.
+    pub fn get_merchant_profile(env: Env, merchant: Address) -> Option<MerchantProfile> {
+        whitelist::get_merchant_profile(&env, &merchant)
     }
 
     /// Extends the TTL of a specific merchant daily revenue bucket.
