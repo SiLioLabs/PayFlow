@@ -142,6 +142,10 @@ pub enum DataKey {
     PayPerUseNonce(Address, u64),
     // Feature: per-merchant maximum pay_per_use amount
     MerchantMaxPerUse(Address),
+    // Contract-wide pause provenance (reason, actor, timestamp); instance storage
+    ContractPauseInfo,
+    // Ledger sequence at which a `PendingFee` proposal expires; instance storage
+    PendingFeeExpiresAt,
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -358,6 +362,23 @@ pub struct ProtocolStats {
     pub whitelist_enabled: bool,
     pub schema_version: u32,
     pub contract_paused: bool,
+}
+
+/// Provenance recorded when the contract is paused (issue #1616).
+///
+/// Stored in instance storage alongside the `ContractPaused` boolean and used
+/// as the `contract_paused` event payload. `reason` is optional and capped at
+/// [`crate::caps::MAX_PAUSE_REASON_BYTES`] bytes. The entry is removed on
+/// unpause; `get_pause_reason` returns `None` while the contract is unpaused.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContractPauseInfo {
+    /// Operator-supplied explanation, or `None` when the caller omitted one.
+    pub reason: Option<String>,
+    /// Admin (for `pause_contract`) or named actor (for `set_contract_paused_as`).
+    pub actor: Address,
+    /// Ledger timestamp at which the pause was applied.
+    pub paused_at: u64,
 }
 
 /// Full configuration snapshot returned by `get_contract_config`.

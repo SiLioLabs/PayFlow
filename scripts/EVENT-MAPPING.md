@@ -47,7 +47,9 @@ The indexer maintains the following indexes on `events`:
 ### Event schema versions
 
 Current contract events append the Soroban `Symbol("v2")` marker as the last
-topic. Existing topic positions and event payloads are unchanged. Historical
+topic. Existing topic positions are unchanged; `contract_paused` is the one
+payload exception: its v2 payload is now `ContractPauseInfo { reason, actor,
+paused_at }` rather than unit `()`, while topic filters stay the same. Historical
 events without that marker are schema v1; the indexer strips the trailing v2
 marker before parsing and persists `schema_version` as 1 or 2. This lets readers
 branch on the wire version while retaining old event rows and actor-address
@@ -104,7 +106,7 @@ event; the distinction is in the return value discriminant. See `docs/CANCEL-RES
 |-------|----------|----------|-------------|
 | merchant added | `merchant_added` | merchant | `event_name='merchant_added', address=merchant` |
 | merchant frozen | `merchant_frozen` | merchant | `event_name='merchant_frozen', address=merchant` |
-| contract paused | `contract_paused` | (none) | `event_name='contract_paused'` |
+| contract paused | `contract_paused` | (none) | `event_name='contract_paused', raw_data={reason, actor, paused_at}` |
 | contract unpaused | `contract_unpaused` | (none) | `event_name='contract_unpaused'` |
 | upgrade proposed | `upg_proposed` | (none) | `event_name='upg_proposed', raw_data={wasm_hash}` |
 | upgrade cancelled | `upg_cancelled` | (none) | `event_name='upg_cancelled'` |

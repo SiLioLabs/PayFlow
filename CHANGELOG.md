@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING** `contract_health_check` returns the optional `instance_bump_age_ledgers` field in place of `instance_ttl_ledgers`. Update consumers and submit a TTL maintenance call to initialize telemetry on idle upgraded deployments.
 - Schema v4 moves legacy subscriptions to ID zero through `migrate` and `finalize_migration`. Additional subscriptions have independent per-user IDs and token-specific settlement analytics.
 - Soroban SDK 30 requires Stellar CLI 30 or later to build deployable contract Wasm.
-- Emergency operators use `set_contract_paused_as`, `freeze_merchant_as`, and `unfreeze_merchant_as` with their address and signature. Admin entrypoints retain their argument lists.
+- Emergency operators use `set_contract_paused_as`, `freeze_merchant_as`, and `unfreeze_merchant_as` with their address and signature. Other admin entrypoints retain their argument lists.
 - **BREAKING** Disambiguate conflicting error codes. Migration incomplete is 53, skip cooldown is 54, and invalid merchant fee basis points is 55.
 
 ### Added
@@ -42,9 +42,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add deprecation aliases for environment variables: `KEEPER_SECRET` → `SECRET_KEY`, `NETWORK_PASSTHRASE` → `NETWORK_PASSPHRASE` (with fallback and warning).
 - Add config tests for environment variable normalization and alias resolution.
 - Document `batch_charge_skips` event as the canonical signal for charge failures (allowance_insufficient field).
+- Add `get_pause_reason()`, which returns the optional reason recorded for the current contract pause.
 
 ### Changed
 
+- Added `pause_contract_with_reason` and `set_paused_as_with_reason`, which accept an optional reason (max 128 bytes) while the existing no-reason entrypoints keep their signatures. The `contract_paused` event payload is now `ContractPauseInfo` (reason, actor, timestamp) instead of `()` while topics remain unchanged; event consumers must decode the new shape. `unpause_contract` clears the recorded provenance.
+- `commit_fee` returns `PendingProposalExpired` (63) after the `PENDING_PROPOSAL_TTL_LEDGERS` window elapses, distinct from `NoPendingProposal` (23). All pending two-step proposal TTLs now use the shared constant in `contract/src/caps.rs`.
 - Add pause validation checks in subscription and charge operations.
 - Improve error handling for metadata and volume limit violations.
 - **BREAKING (config):** `.env.example` now documents canonical env var names: `SECRET_KEY` and `NETWORK_PASSPHRASE`. Old names (`KEEPER_SECRET`, `NETWORK_PASSTHRASE`) are deprecated but supported for backwards compatibility.

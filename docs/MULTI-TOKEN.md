@@ -136,7 +136,7 @@ Deploy one FlowPay contract instance. Subscribers choose their own `token` per `
 **Cons:**
 
 - The admin, `fee_collector`, and every merchant must be prepared to receive and manage balances in however many distinct tokens their subscribers choose. There is no on-chain aggregation across tokens (see [Fee Implications](#fee-implications)).
-- A bug or pause (`pause_contract()`) affects subscribers across _all_ tokens simultaneously, since it's one instance.
+- A bug or pause (`pause_contract_with_reason(reason)`) affects subscribers across _all_ tokens simultaneously, since it's one instance.
 - Legacy per-token revenue can be reconstructed from events. Additional subscriptions expose a token-specific settled revenue query.
 
 ### Model B: Separate contract instance per base token
