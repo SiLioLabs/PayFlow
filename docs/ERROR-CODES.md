@@ -81,6 +81,7 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 59   | `InvalidOperatorAddress`    | Validation   | Operator cannot be the contract itself |
 | 60   | `PauseExceedsMaxDuration`   | Limit / timing | `pause_until` expiry is more than `max_pause_seconds` away |
 | 61   | `InvalidEndCondition`       | Validation   | `subscribe_with_end_conditions` with `max_cycles = 0` or `end_at` not in the future |
+| 62   | `AmountBelowMinimum`        | Validation   | Recurring or pay-per-use amount below the configured floor |
 
 > **Two enums, one catalog:** Soroban limits an exported error enum to 50 cases. Codes 1–50 and 54 are `ContractError`; codes 51–53 and 55+ are `ContractErrorExt`. Both are in the contract spec, and codes are unique across them. Earlier branches reused several of these numbers for different errors; the table above is the single resolved assignment and matches `contract/src/errors.rs`. See [ADR 0004](adr/0004-SPLIT-THE-ERROR-ENUM-AT-50-CASES.md).
 
@@ -1051,6 +1052,20 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 
 1. Use `max_cycles >= 1` and an `end_at` later than the current ledger time.
 2. Call `subscribe_with_end_conditions` again.
+
+---
+
+### 62 — `AmountBelowMinimum`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | A recurring amount or pay-per-use payment is below the configured `get_min_amount()` floor. |
+| **Immediate cause** | The amount is lower than the administrator-configured contract-wide minimum (default: 1 token base unit). |
+
+**Recovery steps**
+
+1. Read `get_min_amount()` and submit an amount at least that large.
+2. For an existing subscription, ask the admin to update its recurring amount if it should meet a newly raised floor.
 
 ---
 

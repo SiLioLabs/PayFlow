@@ -46,6 +46,7 @@
  *   55 InvalidMerchantFeeBps          (ContractErrorExt)
  *   56 PauseExceedsMaxDuration        (ContractErrorExt)
  *   57 InvalidEndCondition            (ContractErrorExt)
+ *   62 AmountBelowMinimum              (ContractErrorExt)
  *
  * Codes 51 and 53+ live in the `ContractErrorExt` enum because Soroban caps an
  * exported error enum at 50 cases; the numbering is one shared catalog.
@@ -138,6 +139,7 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   "error(contract, #59)": "Operator cannot be the contract address.",
   "error(contract, #60)": "Pause length exceeds the maximum the admin has configured.",
   "error(contract, #61)": "Subscription end conditions must allow at least one future charge.",
+  "error(contract, #62)": "Amount is below the contract's configured minimum.",
 
   // ── Bare-code aliases ──────────────────────────────────────────────────────
   // For transports that surface just the number ("#18", "ContractError #18").

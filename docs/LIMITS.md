@@ -42,7 +42,13 @@ deployed contract.  The authoritative values live in:
 |---|---|---|
 | `MAX_AMOUNT` | 100000000000 | Maximum single pay-per-use amount |
 | `MAX_SUBSCRIPTION_AMOUNT` | 100000000000000 | Maximum subscription charge amount |
+| `DEFAULT_MIN_AMOUNT` | 1 | Default contract-wide minimum recurring and pay-per-use amount |
 | `GLOBAL_MAX_VOLUME_PER_HOUR` | 50000000000000 | Global max volume per hour (all merchants) |
+
+`set_min_amount` can raise the minimum at runtime up to `MAX_AMOUNT`. It is
+measured in each token's base units and applies uniformly across supported
+tokens; the contract does not convert decimals or support per-token floors.
+Existing subscription amounts remain chargeable after the floor is raised.
 
 ## Token decimals
 

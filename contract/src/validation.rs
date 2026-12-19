@@ -74,6 +74,13 @@ pub fn require_valid_amount(env: &Env, new_amount: i128) {
     if new_amount > crate::MAX_SUBSCRIPTION_AMOUNT {
         env.panic_with_error(ContractError::AmountExceedsMaximum);
     }
+    require_minimum_amount(env, new_amount);
+}
+
+pub fn require_minimum_amount(env: &Env, amount: i128) {
+    if amount < crate::min_amount::get_min_amount(env) {
+        env.panic_with_error(crate::errors::ContractErrorExt::AmountBelowMinimum);
+    }
 }
 
 pub fn require_valid_interval(env: &Env, new_interval: u64) {

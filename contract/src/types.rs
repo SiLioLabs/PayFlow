@@ -142,6 +142,8 @@ pub enum DataKey {
     PayPerUseNonce(Address, u64),
     // Feature: per-merchant maximum pay_per_use amount
     MerchantMaxPerUse(Address),
+    // Feature: contract-wide minimum recurring and pay_per_use amount
+    MinAmount,
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -368,6 +370,7 @@ pub struct ContractConfig {
     pub fee_collector: Option<Address>,
     pub grace_period: u64,
     pub min_interval: u64,
+    pub min_amount: i128,
     pub max_batch_size: u32,
     pub global_volume_cap: i128,
     pub whitelist_enabled: bool,

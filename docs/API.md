@@ -56,6 +56,8 @@ This document tracks the current public contract surface in [contract/src/lib.rs
   - [set\_subscription\_interval](#set_subscription_interval)
   - [set\_min\_interval](#set_min_interval)
   - [get\_min\_interval](#get_min_interval)
+  - [set\_min\_amount](#set_min_amount)
+  - [get\_min\_amount](#get_min_amount)
   - [add\_merchant](#add_merchant)
   - [remove\_merchant](#remove_merchant)
   - [set\_whitelist\_enabled](#set_whitelist_enabled)
@@ -248,6 +250,7 @@ pub enum PayPerUseSimResult {
   SubscriptionPaused,
   AmountMustBePositive,
   AmountExceedsMaximum,
+  AmountBelowMinimum,
   DailyLimitExceeded,
   InvalidRecipient,
   MerchantNotWhitelisted,
@@ -263,6 +266,7 @@ pub enum PayPerUseSimResult {
 | `SubscriptionPaused` | Subscription is paused |
 | `AmountMustBePositive` | `amount <= 0` |
 | `AmountExceedsMaximum` | `amount > MAX_AMOUNT` (per-call cap) |
+| `AmountBelowMinimum` | `amount < get_min_amount()` |
 | `DailyLimitExceeded` | `daily_spent + amount > daily_limit` |
 | `InvalidRecipient` | `pay_per_use_to` recipient is the contract's own address |
 | `MerchantNotWhitelisted` | Whitelist enabled and `pay_per_use_to` recipient not whitelisted |
@@ -412,6 +416,7 @@ pub struct ContractConfig {
   pub fee_collector: Option<Address>,
   pub grace_period: u64,
   pub min_interval: u64,
+  pub min_amount: i128,
   pub max_batch_size: u32,
   pub global_volume_cap: i128,
   pub whitelist_enabled: bool,
@@ -427,6 +432,7 @@ pub struct ContractConfig {
 | `fee_collector`      | `Option<Address>` | Address receiving protocol fees, or `None` if fee not configured  |
 | `grace_period`       | `u64`             | Seconds after due time before subscription lapses                 |
 | `min_interval`       | `u64`             | Minimum allowed subscription interval (seconds)                   |
+| `min_amount`         | `i128`            | Minimum recurring and pay-per-use amount (token base units; default 1) |
 | `max_batch_size`     | `u32`             | Configured batch charge cap (default 50, ceiling 200)             |
 | `global_volume_cap`  | `i128`            | Effective hourly volume cap (override or default 50T stroops)     |
 | `whitelist_enabled`  | `bool`            | Whether merchant whitelist enforcement is active                  |
@@ -525,7 +531,7 @@ Auth: `user.require_auth()`.
 
 Returns: `()`.
 
-Errors: `ContractError::AmountMustBePositive`, `ContractError::IntervalMustBePositive`, `ContractError::MerchantNotWhitelisted`, `ContractError::ContractPausedError`, `ContractError::InvalidTokenAddress`, `ContractError::IntervalTooShort`, `ContractError::InsufficientAllowance`.
+Errors: `ContractError::AmountMustBePositive`, `ContractErrorExt::AmountBelowMinimum` (#62), `ContractError::IntervalMustBePositive`, `ContractError::MerchantNotWhitelisted`, `ContractError::ContractPausedError`, `ContractError::InvalidTokenAddress`, `ContractError::IntervalTooShort`, `ContractError::InsufficientAllowance`.
 
 CLI example:
 
@@ -783,7 +789,7 @@ Auth: `user.require_auth()`.
 
 Returns: `()`.
 
-Errors: `ContractError::AmountMustBePositive`, `ContractError::AmountExceedsMaximum`, `ContractError::NoSubscriptionFound`, `ContractError::SubscriptionNotActive`, `ContractError::SubscriptionPaused`.
+Errors: `ContractError::AmountMustBePositive`, `ContractErrorExt::AmountBelowMinimum` (#62), `ContractError::AmountExceedsMaximum`, `ContractError::NoSubscriptionFound`, `ContractError::SubscriptionNotActive`, `ContractError::SubscriptionPaused`.
 
 CLI example:
 
@@ -1370,7 +1376,7 @@ Auth: admin only.
 
 Returns: `()`.
 
-Errors: `ContractError::NoSubscriptionFound`, `ContractError::AmountMustBePositive`, `ContractError::AmountExceedsMaximum`, `ContractError::ContractPausedError`.
+Errors: `ContractError::NoSubscriptionFound`, `ContractError::AmountMustBePositive`, `ContractErrorExt::AmountBelowMinimum` (#62), `ContractError::AmountExceedsMaximum`, `ContractError::ContractPausedError`.
 
 CLI example:
 
@@ -1440,6 +1446,33 @@ soroban contract invoke \
   --network testnet \
   -- get_min_interval
 ```
+
+### `set_min_amount`
+
+Admin-only. Sets the contract-wide minimum recurring and pay-per-use amount in
+token base units. The configured value must be positive and no greater than
+`MAX_AMOUNT`, the pay-per-use ceiling. This one floor applies uniformly across
+tokens; token-specific decimals and minimums are not inferred.
+
+```
+set_min_amount(env: Env, amount: i128)
+```
+
+New or admin-updated recurring amounts and every pay-per-use amount below the
+floor fail with `AmountBelowMinimum` (#62). Existing subscriptions remain
+chargeable at their stored amount when the floor is raised; update or replace
+those subscriptions if they should comply with the new floor.
+
+### `get_min_amount`
+
+Read-only view. Returns the current minimum amount in token base units.
+Defaults to `1` when unset.
+
+```
+get_min_amount(env: Env) -> i128
+```
+
+**Auth:** None.
 
 ---
 
@@ -1567,7 +1600,7 @@ freeze_merchant(env: Env, merchant: Address)
 
 Auth: admin, or the configured operator when one is set.
 
-When an operator is configured with `set_operator`, the configured operator may also call `freeze_merchant`, `unfreeze_merchant`, `pause_contract`, and `unpause_contract`. Operator authority does not extend to upgrades, fee configuration, or other admin setters.
+When an operator is configured with `set_operator`, it may only stop activity through `freeze_merchant_as` and `set_contract_paused_as(..., true)`. Unfreezing and unpausing remain admin-only.
 
 Returns: `()`.
 
@@ -2491,7 +2524,7 @@ get_contract_config(env: Env) -> ContractConfig
 
 Auth: none.
 
-Returns: [`ContractConfig`](#contractconfig) — a snapshot of contract-wide configuration settings (token, admin, fee, grace period, min interval, whitelist mode, paused flag, schema version).
+Returns: [`ContractConfig`](#contractconfig) — a snapshot of contract-wide configuration settings, including the minimum payment amount, fee, grace period, interval floor, whitelist mode, pause flag, and schema version.
 
 CLI example:
 
@@ -3039,7 +3072,8 @@ Returns the configured merchant per-call maximum, or None when unset.
 freeze_merchant_as(env: Env, actor: Address, merchant: Address, reason: Option<String>)
 ```
 
-Returns the reason a merchant was frozen, if any.
+Allows the admin or designated emergency operator to freeze a merchant.
+Freezing blocks new subscriptions but leaves existing charges unaffected.
 
 ### `unfreeze_merchant_as`
 
@@ -3047,7 +3081,8 @@ Returns the reason a merchant was frozen, if any.
 unfreeze_merchant_as(env: Env, actor: Address, merchant: Address)
 ```
 
-See the contract source for behavior.
+Admin only. The emergency operator cannot unfreeze merchants; use this
+admin-only entrypoint to restore subscription access.
 
 ### `set_referral_reward_policy`
 
@@ -3079,7 +3114,9 @@ Withdraws accrued referral rewards for the supplied SAC token.
 set_contract_paused_as(env: Env, actor: Address, paused: bool)
 ```
 
-See the contract source for behavior.
+The admin or designated emergency operator may set `paused = true` to stop
+contract payments. Only the admin may set `paused = false`; use the
+admin-only `unpause_contract` entrypoint to resume the contract.
 
 ### `set_operator`
 
@@ -3173,7 +3210,7 @@ For the complete error codes reference with detailed recovery steps and preventi
 
 `set_merchant_fee_bps(env, merchant, bps: Option<u32>)` is admin-only. The configured rate must be within the current `MinFeeBps` / `MaxFeeBps`; pass `None` to clear the override and inherit the global rate. `get_merchant_fee_bps` returns the override and `get_effective_fee_bps` returns the applied rate. Successful `charged` event payloads include `fee_bps`.
 
-`set_operator(env, operator: Option<Address>)` is admin-only and emits `operator_changed`. The designated operator may call only the emergency controls `pause_contract`, `unpause_contract`, `freeze_merchant`, and `unfreeze_merchant`. Admin authority remains valid and all fee setters and upgrade methods remain admin-only.
+`set_operator(env, operator: Option<Address>)` is admin-only and emits `operator_changed`. The designated operator is stop-only: via the `_as` entrypoints, it may pause the contract and freeze merchants, but cannot unpause or unfreeze. Those reversal actions, all parameter changes, fee setters, and upgrade methods remain admin-only.
 
 ## Referral reward withdrawals
 

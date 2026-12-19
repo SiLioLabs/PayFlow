@@ -279,6 +279,8 @@ pub enum PayPerUseSimResult {
     InvalidRecipient,
     /// The whitelist is enabled and `pay_per_use_to` recipient is not whitelisted.
     MerchantNotWhitelisted,
+    /// `amount` is below the configured contract-wide minimum.
+    AmountBelowMinimum,
 }
 
 /// Simulates a `pay_per_use` / `pay_per_use_to` call without making any state
@@ -299,6 +301,9 @@ pub fn simulate_pay_per_use(
     }
     if amount > MAX_AMOUNT {
         return PayPerUseSimResult::AmountExceedsMaximum;
+    }
+    if amount < crate::min_amount::get_min_amount(env) {
+        return PayPerUseSimResult::AmountBelowMinimum;
     }
 
     let key = storage::subscription_key(env, &user);

@@ -456,6 +456,21 @@ pub fn publish_min_interval_set(env: &Env, old: u64, new: u64) {
 
 #[soroban_sdk::contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MinAmountSetEventData {
+    pub old: i128,
+    pub new: i128,
+}
+
+pub fn publish_min_amount_set(env: &Env, old: i128, new: i128) {
+    publish_versioned(
+        env,
+        (Symbol::new(env, "min_amount_set"),),
+        MinAmountSetEventData { old, new },
+    );
+}
+
+#[soroban_sdk::contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MaxBatchSizeSetEventData {
     pub old: u32,
     pub new: u32,
