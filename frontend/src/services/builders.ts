@@ -246,3 +246,31 @@ export async function buildExtendSubscriptionTtlTx(
 ): Promise<string> {
   return buildTx(callerPublicKey, "extend_subscription_ttl", [addressVal(subscriberAddress)]);
 }
+
+/**
+ * Builds a transaction that calls `set_merchant_fee_recipient(merchant, recipient)`
+ * on the contract. Merchant-only.
+ */
+export async function buildSetMerchantFeeRecipientTx(
+  merchant: string,
+  recipient: string
+): Promise<string> {
+  return buildTx(merchant, "set_merchant_fee_recipient", [
+    addressVal(merchant),
+    addressVal(recipient),
+  ]);
+}
+
+/**
+ * Builds a transaction that calls `set_merchant_max_per_use(merchant, max_per_use)`
+ * on the contract. Merchant-only.
+ */
+export async function buildSetMerchantMaxPerUseTx(
+  merchant: string,
+  maxPerUse: bigint
+): Promise<string> {
+  return buildTx(merchant, "set_merchant_max_per_use", [
+    addressVal(merchant),
+    nativeToScVal(maxPerUse, { type: "i128" }),
+  ]);
+}

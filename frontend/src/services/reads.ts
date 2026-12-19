@@ -1303,3 +1303,75 @@ export function getReferrer(user: string): Promise<string | null> {
     }
   });
 }
+
+export function getMerchantFeeRecipient(merchant: string): Promise<string | null> {
+  return dedupedCall(`getMerchantFeeRecipient:${merchant}`, async () => {
+    try {
+      const s = getServer();
+      const contract = new Contract(CONTRACT_ID);
+      const account = await s.getAccount(merchant);
+
+      const tx = new TransactionBuilder(account, {
+        fee: BASE_FEE,
+        networkPassphrase: NETWORK_PASSPHRASE,
+      })
+        .addOperation(contract.call("get_merchant_fee_recipient", addressVal(merchant)))
+        .setTimeout(30)
+        .build();
+
+      const result = await s.simulateTransaction(tx);
+      if ("error" in result) return null;
+
+      const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
+      if (!retval || retval.switch().name === "scvVoid") return null;
+
+      try {
+        return ScValDecoder.decodeOption(retval, ScValDecoder.decodeAddress);
+      } catch {
+        try {
+          return ScValDecoder.decodeAddress(retval);
+        } catch {
+          return null;
+        }
+      }
+    } catch {
+      return null;
+    }
+  });
+}
+
+export function getMerchantMaxPerUse(merchant: string): Promise<bigint | null> {
+  return dedupedCall(`getMerchantMaxPerUse:${merchant}`, async () => {
+    try {
+      const s = getServer();
+      const contract = new Contract(CONTRACT_ID);
+      const account = await s.getAccount(merchant);
+
+      const tx = new TransactionBuilder(account, {
+        fee: BASE_FEE,
+        networkPassphrase: NETWORK_PASSPHRASE,
+      })
+        .addOperation(contract.call("get_merchant_max_per_use", addressVal(merchant)))
+        .setTimeout(30)
+        .build();
+
+      const result = await s.simulateTransaction(tx);
+      if ("error" in result) return null;
+
+      const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
+      if (!retval || retval.switch().name === "scvVoid") return null;
+
+      try {
+        return ScValDecoder.decodeOption(retval, ScValDecoder.decodeI128);
+      } catch {
+        try {
+          return ScValDecoder.decodeI128(retval);
+        } catch {
+          return null;
+        }
+      }
+    } catch {
+      return null;
+    }
+  });
+}
