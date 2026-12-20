@@ -348,6 +348,7 @@ pub enum DataKey {
   ContractPaused,
   MinInterval,
   MerchantRevenueHistory(Address),
+  MerchantRevenueAggregate(Address),
   SubscriberIndex(u64),
   SubscriberIndexSize,
   MerchantSubCount(Address),
@@ -2849,7 +2850,7 @@ The following contract methods are smaller configuration, lookup, maintenance, o
 | `extend_subscriber_index_ttl` | Admin | Extends storage TTLs for the subscriber index. |
 | `extend_merchant_state_ttl` | Admin | Extends storage TTLs for indexed merchant state. |
 | `withdraw_merchant_revenue` | Merchant | Transfers the merchant's available revenue to its account. |
-| `get_merchant_revenue_summary` | None | Returns the merchant's aggregate revenue summary. |
+| `get_merchant_revenue_summary` | None | Returns the merchant's running aggregate revenue summary in O(1) time. Legacy merchants without an aggregate are lazily backfilled on the first read. |
 | `get_subscription_health` | None | Returns health indicators for a subscriber's subscription. |
 | `get_merchant_sub_counts` | None | Returns subscriber counts for multiple merchants. |
 | `get_referral` | None | Compatibility alias for `get_referrer`. |

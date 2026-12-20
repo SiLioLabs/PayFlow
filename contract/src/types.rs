@@ -151,6 +151,8 @@ pub enum DataKey {
     // contract that already holds v4 markers can still migrate to v5.
     MigratedToV5(Address),
     MigratedToV5Count,
+    // Feature: running merchant revenue aggregates for O(1) summary reads (issue #1595)
+    MerchantRevenueAggregate(Address),
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -280,6 +282,21 @@ pub struct ChargeRecord {
 pub struct MerchantProfile {
     pub name: String,
     pub metadata_hash: String,
+}
+
+/// Running aggregate for a merchant's retained revenue history (issue #1595).
+///
+/// `total` is all-time cumulative revenue; `count`, `min` and `max` cover the
+/// retained history window (at most `MAX_REVENUE_HISTORY` entries). Maintained
+/// on every revenue write so `get_merchant_revenue_summary` reads one key in
+/// constant time. Legacy merchants without this key are backfilled lazily.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MerchantRevenueAggregate {
+    pub total: i128,
+    pub count: u32,
+    pub min: i128,
+    pub max: i128,
 }
 
 /// One per-subscriber storage key in the rent footprint returned by

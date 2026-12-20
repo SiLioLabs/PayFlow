@@ -30,3 +30,4 @@ include!("test/upgrade.rs");
 include!("test/whitelist.rs");
 include!("test/multi_subscription.rs");
 include!("test/reentrancy.rs");
+include!("test/merchant_revenue_aggregates.rs");
