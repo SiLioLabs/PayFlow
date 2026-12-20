@@ -219,6 +219,49 @@ export function queryEventsKeysetSqlite(db: DatabaseSync, opts: KeysetQueryOptio
 
   return page;
 }
+/**
+ * Optional capability for stores that can persist webhook dead-letter queue
+ * entries (#1652). Kept separate from `IndexerStore` so existing backends and
+ * callers stay backward compatible.
+ */
+export interface DlqCapableStore {
+  /** Append a failed delivery record; returns its row id. */
+  appendDlq(entry: DlqEntry): Promise<number>;
+  /** List entries, newest first. */
+  listDlq(options?: { limit?: number; includeHandled?: boolean }): Promise<DlqEntry[]>;
+  /** Mark an entry as handled (replayed); returns true if a row changed. */
+  markDlqHandled(id: number): Promise<boolean>;
+}
+
+export interface DlqEntry {
+  id?: number;
+  event_id: string;
+  url: string;
+  payload: string;
+  error: string;
+  attempts: number;
+  created_at: string;
+  handled_at?: string | null;
+}
+
+export function isDlqCapable(store: IndexerStore): store is IndexerStore & DlqCapableStore {
+  const s = store as unknown as Partial<DlqCapableStore>;
+  return typeof s.appendDlq === "function" && typeof s.listDlq === "function" && typeof s.markDlqHandled === "function";
+}
+
+const SQLITE_DLQ_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS webhook_dlq (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id   TEXT    NOT NULL,
+    url        TEXT    NOT NULL,
+    payload    TEXT    NOT NULL,
+    error      TEXT    NOT NULL,
+    attempts   INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT    NOT NULL,
+    handled_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_webhook_dlq_created_at ON webhook_dlq(created_at);
+`;
 
 // ── SQLite ────────────────────────────────────────────────────────────────────
 
@@ -232,6 +275,7 @@ export class SqliteStore implements IndexerStore {
 
   async init(): Promise<void> {
     initSchema(this.db);
+    this.db.exec(SQLITE_DLQ_SCHEMA_SQL);
   }
   /** Keyset-paginated events query (see {@link queryEventsKeysetSqlite}). */
   queryEventsKeyset(opts: KeysetQueryOptions): KeysetPage {
@@ -248,6 +292,48 @@ export class SqliteStore implements IndexerStore {
   }
   async close(): Promise<void> {
     this.db.close();
+  }
+
+  // ── DLQ (#1652) ────────────────────────────────────────────────────────────
+
+  async appendDlq(entry: DlqEntry): Promise<number> {
+    this.db.exec(SQLITE_DLQ_SCHEMA_SQL);
+    const stmt = this.db.prepare(
+      `INSERT INTO webhook_dlq(event_id, url, payload, error, attempts, created_at, handled_at)
+       VALUES(?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const res = stmt.run(
+      entry.event_id,
+      entry.url,
+      entry.payload,
+      entry.error,
+      entry.attempts,
+      entry.created_at,
+      entry.handled_at ?? null,
+    );
+    return Number(res.lastInsertRowid);
+  }
+
+  async listDlq(options: { limit?: number; includeHandled?: boolean } = {}): Promise<DlqEntry[]> {
+    this.db.exec(SQLITE_DLQ_SCHEMA_SQL);
+    const limit = options.limit ?? 100;
+    const where = options.includeHandled ? "" : "WHERE handled_at IS NULL";
+    const stmt = this.db.prepare(
+      `SELECT id, event_id, url, payload, error, attempts, created_at, handled_at
+       FROM webhook_dlq ${where}
+       ORDER BY created_at DESC, id DESC
+       LIMIT ?`,
+    );
+    return stmt.all(limit) as unknown as DlqEntry[];
+  }
+
+  async markDlqHandled(id: number): Promise<boolean> {
+    this.db.exec(SQLITE_DLQ_SCHEMA_SQL);
+    const stmt = this.db.prepare(
+      `UPDATE webhook_dlq SET handled_at = ? WHERE id = ? AND handled_at IS NULL`,
+    );
+    const res = stmt.run(new Date().toISOString(), id);
+    return Number(res.changes) > 0;
   }
 }
 
@@ -285,6 +371,17 @@ const PG_SCHEMA_SQL = `
   CREATE INDEX IF NOT EXISTS idx_events_ledger     ON events(ledger);
   CREATE INDEX IF NOT EXISTS idx_events_timestamp  ON events(timestamp);
   CREATE INDEX IF NOT EXISTS idx_events_ledger_id  ON events(ledger DESC, id DESC);
+  CREATE TABLE IF NOT EXISTS webhook_dlq (
+    id         BIGSERIAL PRIMARY KEY,
+    event_id   TEXT    NOT NULL,
+    url        TEXT    NOT NULL,
+    payload    TEXT    NOT NULL,
+    error      TEXT    NOT NULL,
+    attempts   INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT    NOT NULL,
+    handled_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_webhook_dlq_created_at ON webhook_dlq(created_at);
 `;
 
 /**
@@ -495,6 +592,44 @@ export class PostgresStore implements IndexerStore {
 
   async close(): Promise<void> {
     await this.pool.end();
+  }
+
+  // ── DLQ (#1652) ────────────────────────────────────────────────────────────
+
+  async appendDlq(entry: DlqEntry): Promise<number> {
+    return this.tx(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `INSERT INTO webhook_dlq(event_id, url, payload, error, attempts, created_at, handled_at)
+         VALUES($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+        [entry.event_id, entry.url, entry.payload, entry.error, entry.attempts, entry.created_at, entry.handled_at ?? null],
+      );
+      return Number(r.rows[0]?.id);
+    });
+  }
+
+  async listDlq(options: { limit?: number; includeHandled?: boolean } = {}): Promise<DlqEntry[]> {
+    const limit = options.limit ?? 100;
+    const where = options.includeHandled ? "" : "WHERE handled_at IS NULL";
+    return this.tx(async (c) => {
+      const r = await c.query<DlqEntry>(
+        `SELECT id, event_id, url, payload, error, attempts, created_at, handled_at
+         FROM webhook_dlq ${where}
+         ORDER BY created_at DESC, id DESC
+         LIMIT $1`,
+        [limit],
+      );
+      return r.rows;
+    });
+  }
+
+  async markDlqHandled(id: number): Promise<boolean> {
+    return this.tx(async (c) => {
+      const r = await c.query(
+        `UPDATE webhook_dlq SET handled_at = $1 WHERE id = $2 AND handled_at IS NULL`,
+        [new Date().toISOString(), id],
+      );
+      return (r.rowCount ?? 0) > 0;
+    });
   }
 }
 

@@ -11,6 +11,7 @@ import { AlbedoAdapter } from "../services/wallets/AlbedoAdapter";
 import { RabetAdapter } from "../services/wallets/RabetAdapter";
 import { WalletConnectAdapter } from "../services/wallets/WalletConnectAdapter";
 import { useWalletStatus } from "./useWalletStatus";
+import { useI18n } from "../i18n";
 
 const STORAGE_KEY_PK = "pf_wallet_pk";
 const STORAGE_KEY_ID = "pf_wallet_id";
@@ -26,6 +27,7 @@ export const AVAILABLE_WALLETS = [
 ];
 
 export function useWallet() {
+  const { t } = useI18n();
   const [publicKey, setPublicKey] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [activeAdapterId, setActiveAdapterId] = useState<string | null>(null);
@@ -134,7 +136,12 @@ export function useWallet() {
       try {
         const isInstalled = await adapter.isInstalled();
         if (!isInstalled) {
-          throw new Error(`${adapter.name} wallet not found. Please install it.`);
+          throw new Error(
+            t("wallet.notFound", {
+              name: adapter.name,
+              defaultValue: `${adapter.name} wallet not found. Please install it.`,
+            })
+          );
         }
 
         const key = await adapter.connect();
@@ -144,26 +151,39 @@ export function useWallet() {
         setActiveAdapterId(adapter.id);
         setConnected();
       } catch (e: unknown) {
-        const errorMsg = e instanceof Error ? e.message : "Failed to connect wallet";
+        const errorMsg =
+          e instanceof Error
+            ? e.message
+            : t("errors.walletConnectFailed", {
+                defaultValue: "Failed to connect wallet",
+              });
         setError(errorMsg);
       }
     },
-    [setConnecting, setConnected, setError]
+    [setConnecting, setConnected, setError, t]
   );
 
   const signAndSubmit = useCallback(
     async (xdr: string): Promise<string> => {
-      if (!activeAdapter) throw new Error("No wallet connected");
+      if (!activeAdapter) {
+        throw new Error(
+          t("errors.noWalletConnected", { defaultValue: "No wallet connected" })
+        );
+      }
       // Defense-in-depth mainnet gate for direct sign paths (e.g., SubscribeForm that bypasses useTransaction)
       if (!ensureMainnetConfirmed()) {
-        throw new Error("Mainnet transaction cancelled");
+        throw new Error(
+          t("errors.mainnetTransactionCancelled", {
+            defaultValue: "Mainnet transaction cancelled",
+          })
+        );
       }
       const signed = await activeAdapter.signTransaction(xdr, NETWORK_PASSPHRASE);
       const tx = new Transaction(signed, NETWORK_PASSPHRASE);
       const result = await server.sendTransaction(tx);
       return result.hash;
     },
-    [activeAdapter]
+    [activeAdapter, t]
   );
 
   const disconnect = useCallback(async () => {

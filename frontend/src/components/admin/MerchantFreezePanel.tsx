@@ -10,6 +10,7 @@ import {
 } from "../../stellar";
 import { isValidStellarAddress } from "../../utils/addressValidation";
 import { friendlyError } from "../../utils/errors";
+import { useI18n } from "../../i18n";
 
 interface Props {
   adminKey: string;
@@ -18,6 +19,7 @@ interface Props {
 }
 
 export default function MerchantFreezePanel({ adminKey, onSign, isAdmin }: Props) {
+  const { t } = useI18n();
   const [merchantAddress, setMerchantAddress] = useState("");
   const [freezeReason, setFreezeReason] = useState("");
   const [actionPending, setActionPending] = useState(false);
@@ -28,12 +30,12 @@ export default function MerchantFreezePanel({ adminKey, onSign, isAdmin }: Props
 
   const handleFreeze = async () => {
     if (!merchantAddress.trim() || !isValidStellarAddress(merchantAddress.trim())) {
-      setActionStatus("Error: Invalid merchant address");
+      setActionStatus(t("admin.freeze.invalidAddressError"));
       return;
     }
 
     if (freezeReason.trim() && new TextEncoder().encode(freezeReason.trim()).length > 128) {
-      setActionStatus("Error: Freeze reason must be 128 bytes or fewer");
+      setActionStatus(t("admin.freeze.reasonTooLongError"));
       return;
     }
 
@@ -46,11 +48,13 @@ export default function MerchantFreezePanel({ adminKey, onSign, isAdmin }: Props
         freezeReason.trim() || null
       );
       const hash = await onSign(xdr);
-      setActionStatus(`Merchant frozen! tx: ${hash.slice(0, 12)}…`);
+      setActionStatus(t("admin.freeze.frozenSuccess", { hash: hash.slice(0, 12) }));
       setMerchantAddress("");
       setFreezeReason("");
     } catch (err) {
-      const msg = `Error: ${friendlyError(err instanceof Error ? err.message : String(err))}`;
+      const msg = t("admin.freeze.errorPrefix", {
+        message: friendlyError(err instanceof Error ? err.message : String(err)),
+      });
       setActionStatus(msg);
     } finally {
       setActionPending(false);
@@ -59,7 +63,7 @@ export default function MerchantFreezePanel({ adminKey, onSign, isAdmin }: Props
 
   const handleUnfreeze = async () => {
     if (!merchantAddress.trim() || !isValidStellarAddress(merchantAddress.trim())) {
-      setActionStatus("Error: Invalid merchant address");
+      setActionStatus(t("admin.freeze.invalidAddressError"));
       return;
     }
 
@@ -68,10 +72,12 @@ export default function MerchantFreezePanel({ adminKey, onSign, isAdmin }: Props
     try {
       const xdr = await buildUnfreezeMerchantTx(adminKey, merchantAddress.trim());
       const hash = await onSign(xdr);
-      setActionStatus(`Merchant unfrozen! tx: ${hash.slice(0, 12)}…`);
+      setActionStatus(t("admin.freeze.unfrozenSuccess", { hash: hash.slice(0, 12) }));
       setMerchantAddress("");
     } catch (err) {
-      const msg = `Error: ${friendlyError(err instanceof Error ? err.message : String(err))}`;
+      const msg = t("admin.freeze.errorPrefix", {
+        message: friendlyError(err instanceof Error ? err.message : String(err)),
+      });
       setActionStatus(msg);
     } finally {
       setActionPending(false);
@@ -80,7 +86,7 @@ export default function MerchantFreezePanel({ adminKey, onSign, isAdmin }: Props
 
   const handleCheckReason = async () => {
     if (!checkReason.trim() || !isValidStellarAddress(checkReason.trim())) {
-      setDisplayReason("Invalid merchant address");
+      setDisplayReason(t("admin.freeze.invalidAddress"));
       return;
     }
 
@@ -88,9 +94,13 @@ export default function MerchantFreezePanel({ adminKey, onSign, isAdmin }: Props
     setDisplayReason(null);
     try {
       const reason = await getMerchantFreezeReason(adminKey, checkReason.trim());
-      setDisplayReason(reason || "Merchant is not frozen");
+      setDisplayReason(reason || t("admin.freeze.notFrozen"));
     } catch (err) {
-      setDisplayReason(`Error: ${friendlyError(err instanceof Error ? err.message : String(err))}`);
+      setDisplayReason(
+        t("admin.freeze.errorPrefix", {
+          message: friendlyError(err instanceof Error ? err.message : String(err)),
+        })
+      );
     } finally {
       setCheckingReason(false);
     }
@@ -98,40 +108,42 @@ export default function MerchantFreezePanel({ adminKey, onSign, isAdmin }: Props
 
   return (
     <div className="merchant-freeze-panel" data-testid="merchant-freeze-panel">
-      <h3 className="text-lg font-semibold mb-4">Merchant Freeze Controls</h3>
+      <h3 className="text-lg font-semibold mb-4">{t("admin.freeze.title")}</h3>
 
       {!isAdmin && (
         <div className="network-warning mb-4" role="alert">
           <span>🔒</span>
-          <span>Admin access required to freeze/unfreeze merchants.</span>
+          <span>{t("admin.freeze.adminRequired")}</span>
         </div>
       )}
 
       <div className="form-group">
-        <label className="form-label">Merchant Address</label>
+        <label className="form-label">{t("admin.freeze.merchantAddressLabel")}</label>
         <input
           type="text"
           className="input"
           value={merchantAddress}
           onChange={(e) => setMerchantAddress(e.target.value)}
-          placeholder="G…"
+          placeholder={t("admin.freeze.merchantAddressPlaceholder")}
           disabled={!isAdmin || actionPending}
         />
       </div>
 
       <div className="form-group">
-        <label className="form-label">Freeze Reason (optional, max 128 bytes)</label>
+        <label className="form-label">{t("admin.freeze.reasonLabel")}</label>
         <input
           type="text"
           className="input"
           value={freezeReason}
           onChange={(e) => setFreezeReason(e.target.value)}
-          placeholder="e.g., Terms of service violation"
+          placeholder={t("admin.freeze.reasonPlaceholder")}
           disabled={!isAdmin || actionPending}
           maxLength={128}
         />
         <span className="text-xs text-muted">
-          {new TextEncoder().encode(freezeReason).length} / 128 bytes
+          {t("admin.freeze.reasonByteCounter", {
+            count: new TextEncoder().encode(freezeReason).length,
+          })}
         </span>
       </div>
 
@@ -141,14 +153,14 @@ export default function MerchantFreezePanel({ adminKey, onSign, isAdmin }: Props
           onClick={handleFreeze}
           disabled={!isAdmin || actionPending}
         >
-          {actionPending ? "Processing…" : "Freeze Merchant"}
+          {actionPending ? t("admin.freeze.processing") : t("admin.freeze.freezeButton")}
         </button>
         <button
           className="btn-secondary"
           onClick={handleUnfreeze}
           disabled={!isAdmin || actionPending}
         >
-          Unfreeze Merchant
+          {t("admin.freeze.unfreezeButton")}
         </button>
       </div>
 
@@ -160,14 +172,14 @@ export default function MerchantFreezePanel({ adminKey, onSign, isAdmin }: Props
 
       <hr className="my-6" />
 
-      <h4 className="text-md font-semibold mb-3">Check Freeze Reason</h4>
+      <h4 className="text-md font-semibold mb-3">{t("admin.freeze.checkReasonTitle")}</h4>
       <div className="form-group">
         <input
           type="text"
           className="input"
           value={checkReason}
           onChange={(e) => setCheckReason(e.target.value)}
-          placeholder="Merchant address to check"
+          placeholder={t("admin.freeze.checkReasonPlaceholder")}
         />
       </div>
       <button
@@ -175,7 +187,7 @@ export default function MerchantFreezePanel({ adminKey, onSign, isAdmin }: Props
         onClick={handleCheckReason}
         disabled={checkingReason}
       >
-        {checkingReason ? "Checking…" : "Check Reason"}
+        {checkingReason ? t("admin.freeze.checking") : t("admin.freeze.checkReasonButton")}
       </button>
 
       {displayReason && (
