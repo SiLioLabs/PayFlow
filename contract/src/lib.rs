@@ -1704,6 +1704,40 @@ impl FlowPay {
         whitelist::get_freeze_reason(&env, &merchant)
     }
 
+    /// Sets or replaces the optional on-chain profile for `merchant`.
+    ///
+    /// `name` is a display name (max 64 bytes). `metadata_hash` is a pointer
+    /// to off-chain metadata, for example a URL hash (max 128 bytes).
+    ///
+    /// # Auth
+    ///
+    /// Requires authorization from `merchant`. Only the merchant can set its
+    /// own profile.
+    ///
+    /// # Errors
+    ///
+    /// Panics with `MerchantNameTooLong` or `MerchantMetadataHashTooLong`
+    /// when a field exceeds its length cap.
+    ///
+    /// # Side Effects
+    ///
+    /// Stores the profile, refreshes its TTL, and emits `merchant_profile_set`.
+    pub fn set_merchant_profile(
+        env: Env,
+        merchant: Address,
+        name: String,
+        metadata_hash: String,
+    ) {
+        bump_instance_ttl(&env);
+        merchant.require_auth();
+        whitelist::set_merchant_profile(&env, &merchant, name, metadata_hash);
+    }
+
+    /// Returns the on-chain profile for `merchant`, or `None` if not set.
+    pub fn get_merchant_profile(env: Env, merchant: Address) -> Option<MerchantProfile> {
+        whitelist::get_merchant_profile(&env, &merchant)
+    }
+
     /// Extends the TTL of a specific merchant daily revenue bucket.
     pub fn bump_merchant_revenue_day(env: Env, merchant: Address, day: u64) {
         merchant_stats::bump_merchant_revenue_day(&env, &merchant, day);
