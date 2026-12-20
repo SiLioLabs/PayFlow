@@ -26,6 +26,199 @@ export interface IndexerStore {
   close(): Promise<void>;
 }
 
+// ── Keyset (cursor) pagination ────────────────────────────────────────────────
+
+/**
+ * Stable ordering key for events: (ledger, index). `index` is the position of
+ * the event within its ledger (0-based). Ordering is descending on both, so
+ * newer events come first and the key is unique per event.
+ */
+export interface EventKey {
+  ledger: number;
+  index: number;
+}
+
+/** Optional direction tag carried in the cursor. */
+export type CursorDirection = "desc" | "asc";
+
+export interface DecodedCursor extends EventKey {
+  direction: CursorDirection;
+}
+
+/**
+ * Encode an event key as an opaque base64url cursor. The payload is
+ * `<ledger>:<index>:<direction>`; the direction tag defaults to "desc".
+ */
+export function encodeCursor(key: EventKey, direction: CursorDirection = "desc"): string {
+  if (!Number.isFinite(key.ledger) || !Number.isInteger(key.ledger) || key.ledger < 0) {
+    throw new Error(`Invalid cursor ledger: ${key.ledger}`);
+  }
+  if (!Number.isFinite(key.index) || !Number.isInteger(key.index) || key.index < 0) {
+    throw new Error(`Invalid cursor index: ${key.index}`);
+  }
+  if (direction !== "desc" && direction !== "asc") {
+    throw new Error(`Invalid cursor direction: ${direction}`);
+  }
+  return Buffer.from(`${key.ledger}:${key.index}:${direction}`, "utf8").toString("base64url");
+}
+
+/**
+ * Decode and validate a cursor produced by {@link encodeCursor}. Throws on
+ * malformed input (bad base64, wrong shape, non-integer or negative parts).
+ */
+export function decodeCursor(cursor: string): DecodedCursor {
+  if (typeof cursor !== "string" || cursor.length === 0) {
+    throw new Error("Invalid cursor: empty");
+  }
+  if (!/^[A-Za-z0-9_-]+$/.test(cursor)) {
+    throw new Error("Invalid cursor: not base64url");
+  }
+  const raw = Buffer.from(cursor, "base64url").toString("utf8");
+  const parts = raw.split(":");
+  if (parts.length !== 3) {
+    throw new Error("Invalid cursor: expected ledger:index:direction");
+  }
+  const [ledgerStr, indexStr, direction] = parts;
+  if (!/^\d+$/.test(ledgerStr) || !/^\d+$/.test(indexStr)) {
+    throw new Error("Invalid cursor: ledger and index must be non-negative integers");
+  }
+  const ledger = Number(ledgerStr);
+  const index = Number(indexStr);
+  if (!Number.isSafeInteger(ledger) || !Number.isSafeInteger(index)) {
+    throw new Error("Invalid cursor: ledger or index out of range");
+  }
+  if (direction !== "desc" && direction !== "asc") {
+    throw new Error(`Invalid cursor direction: ${direction}`);
+  }
+  return { ledger, index, direction };
+}
+
+/** Row shape returned by the keyset helpers (mirrors the events table). */
+export interface EventRow {
+  id: string;
+  event_name: string;
+  schema_version: number;
+  address: string;
+  amount: string | null;
+  ledger: number;
+  timestamp: number;
+  tx_hash: string;
+  raw_data: string;
+  merchant: string | null;
+  fee_amount: string | null;
+  token: string | null;
+  result_code: string | null;
+  /** Position of the event within its ledger, derived from the row order. */
+  index: number;
+}
+
+export interface KeysetQueryOptions {
+  /** Existing WHERE predicate (without the leading `WHERE`), e.g. `address = ?`. */
+  where?: string;
+  /** Values bound to `where`, in order. */
+  params?: unknown[];
+  /** Optional event_name filter, ANDed with `where`. */
+  eventName?: string;
+  /** Opaque cursor from a previous page. */
+  cursor?: string;
+  /** Page size (rows returned). */
+  limit: number;
+  /** Only run COUNT(*) when the caller explicitly asks for a total. */
+  includeTotal?: boolean;
+}
+
+export interface KeysetPage {
+  rows: EventRow[];
+  has_more: boolean;
+  next_cursor: string | null;
+  /** Present only when `includeTotal` was requested. */
+  total?: number;
+}
+
+const EVENT_COLUMNS =
+  "id, event_name, schema_version, address, amount, ledger, timestamp, tx_hash, raw_data, merchant, fee_amount, token, result_code";
+
+/**
+ * Keyset-paginated query against the events table on a SQLite connection.
+ *
+ * Orders by `ledger DESC, index DESC` (index derived from the row's position
+ * within its ledger via `rowid`), applies a lexicographic `(ledger, index)`
+ * comparison for the cursor, and fetches `limit + 1` rows to derive `has_more`
+ * and `next_cursor` without any COUNT. A COUNT(*) is only executed when
+ * `includeTotal` is true.
+ */
+export function queryEventsKeysetSqlite(db: DatabaseSync, opts: KeysetQueryOptions): KeysetPage {
+  const limit = Math.max(1, Math.floor(opts.limit));
+  const clauses: string[] = [];
+  const params: unknown[] = [];
+
+  if (opts.where && opts.where.trim().length > 0) {
+    clauses.push(`(${opts.where})`);
+    if (opts.params) params.push(...opts.params);
+  }
+  if (opts.eventName !== undefined) {
+    clauses.push("event_name = ?");
+    params.push(opts.eventName);
+  }
+
+  let cursor: DecodedCursor | null = null;
+  if (opts.cursor !== undefined && opts.cursor !== "") {
+    cursor = decodeCursor(opts.cursor);
+    if (cursor.direction === "desc") {
+      clauses.push("(ledger < ? OR (ledger = ? AND rowid < ?))");
+    } else {
+      clauses.push("(ledger > ? OR (ledger = ? AND rowid > ?))");
+    }
+    params.push(cursor.ledger, cursor.ledger, cursor.index);
+  }
+
+  const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+  const orderSql = cursor && cursor.direction === "asc" ? "ORDER BY ledger ASC, rowid ASC" : "ORDER BY ledger DESC, rowid DESC";
+  const sql = `SELECT ${EVENT_COLUMNS}, rowid AS rowid FROM events ${whereSql} ${orderSql} LIMIT ?`;
+
+  const stmt = db.prepare(sql);
+  const rawRows = stmt.all(...(params as never[]), limit + 1) as Array<Record<string, unknown>>;
+
+  const has_more = rawRows.length > limit;
+  const pageRows = has_more ? rawRows.slice(0, limit) : rawRows;
+
+  const rows: EventRow[] = pageRows.map((r) => ({
+    id: String(r.id),
+    event_name: String(r.event_name),
+    schema_version: Number(r.schema_version ?? 1),
+    address: String(r.address),
+    amount: r.amount === null || r.amount === undefined ? null : String(r.amount),
+    ledger: Number(r.ledger),
+    timestamp: Number(r.timestamp),
+    tx_hash: String(r.tx_hash),
+    raw_data: String(r.raw_data),
+    merchant: r.merchant === null || r.merchant === undefined ? null : String(r.merchant),
+    fee_amount: r.fee_amount === null || r.fee_amount === undefined ? null : String(r.fee_amount),
+    token: r.token === null || r.token === undefined ? null : String(r.token),
+    result_code: r.result_code === null || r.result_code === undefined ? null : String(r.result_code),
+    index: Number(r.rowid),
+  }));
+
+  let next_cursor: string | null = null;
+  if (has_more && rows.length > 0) {
+    const last = rows[rows.length - 1];
+    next_cursor = encodeCursor({ ledger: last.ledger, index: last.index }, cursor?.direction ?? "desc");
+  }
+
+  const page: KeysetPage = { rows, has_more, next_cursor };
+
+  if (opts.includeTotal) {
+    const countClauses = clauses.filter((c) => !c.startsWith("(ledger <") && !c.startsWith("(ledger >"));
+    const countParams = params.slice(0, params.length - (cursor ? 3 : 0));
+    const countWhere = countClauses.length > 0 ? `WHERE ${countClauses.join(" AND ")}` : "";
+    const countRow = db.prepare(`SELECT COUNT(*) AS n FROM events ${countWhere}`).get(...(countParams as never[])) as
+      | { n: number }
+      | undefined;
+    page.total = Number(countRow?.n ?? 0);
+  }
+
+  return page;
+}
 /**
  * Optional capability for stores that can persist webhook dead-letter queue
  * entries (#1652). Kept separate from `IndexerStore` so existing backends and
@@ -84,6 +277,10 @@ export class SqliteStore implements IndexerStore {
     initSchema(this.db);
     this.db.exec(SQLITE_DLQ_SCHEMA_SQL);
   }
+  /** Keyset-paginated events query (see {@link queryEventsKeysetSqlite}). */
+  queryEventsKeyset(opts: KeysetQueryOptions): KeysetPage {
+    return queryEventsKeysetSqlite(this.db, opts);
+  }
   async getMeta(key: string): Promise<string | null> {
     return getMeta(this.db, key);
   }
@@ -140,6 +337,9 @@ export class SqliteStore implements IndexerStore {
   }
 }
 
+/** Alias kept for callers that import the SQLite-specific helper directly. */
+export const queryEventsKeysetOnSqlite = queryEventsKeysetSqlite;
+
 // ── PostgreSQL ────────────────────────────────────────────────────────────────
 
 /**
@@ -170,6 +370,7 @@ const PG_SCHEMA_SQL = `
   CREATE INDEX IF NOT EXISTS idx_events_event_name ON events(event_name);
   CREATE INDEX IF NOT EXISTS idx_events_ledger     ON events(ledger);
   CREATE INDEX IF NOT EXISTS idx_events_timestamp  ON events(timestamp);
+  CREATE INDEX IF NOT EXISTS idx_events_ledger_id  ON events(ledger DESC, id DESC);
   CREATE TABLE IF NOT EXISTS webhook_dlq (
     id         BIGSERIAL PRIMARY KEY,
     event_id   TEXT    NOT NULL,
@@ -308,6 +509,87 @@ export class PostgresStore implements IndexerStore {
     return events.length;
   }
 
+  /**
+   * Keyset-paginated query against the events table on PostgreSQL. Mirrors
+   * {@link queryEventsKeyset}: orders by `ledger DESC, id DESC`, applies a
+   * lexicographic `(ledger, id)` comparison for the cursor, and fetches
+   * `limit + 1` rows to derive `has_more` / `next_cursor` without a COUNT.
+   * A COUNT(*) runs only when `includeTotal` is requested.
+   */
+  async queryEventsKeyset(opts: KeysetQueryOptions): Promise<KeysetPage> {
+    const limit = Math.max(1, Math.floor(opts.limit));
+    const clauses: string[] = [];
+    const params: unknown[] = [];
+    let p = 1;
+
+    if (opts.where && opts.where.trim().length > 0) {
+      // Callers pass `?` placeholders; translate them to Postgres `$n`.
+      let translated = opts.where.replace(/\?/g, () => `$${p++}`);
+      clauses.push(`(${translated})`);
+      if (opts.params) params.push(...opts.params);
+    }
+    if (opts.eventName !== undefined) {
+      clauses.push(`event_name = $${p++}`);
+      params.push(opts.eventName);
+    }
+
+    let cursor: DecodedCursor | null = null;
+    if (opts.cursor !== undefined && opts.cursor !== "") {
+      cursor = decodeCursor(opts.cursor);
+      if (cursor.direction === "desc") {
+        clauses.push(`(ledger < $${p} OR (ledger = $${p + 1} AND id < $${p + 2}))`);
+      } else {
+        clauses.push(`(ledger > $${p} OR (ledger = $${p + 1} AND id > $${p + 2}))`);
+      }
+      params.push(cursor.ledger, cursor.ledger, String(cursor.index));
+      p += 3;
+    }
+
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    const orderSql = cursor && cursor.direction === "asc" ? "ORDER BY ledger ASC, id ASC" : "ORDER BY ledger DESC, id DESC";
+    const sql = `SELECT ${EVENT_COLUMNS} FROM events ${whereSql} ${orderSql} LIMIT $${p}`;
+
+    const result = await this.tx((c) => c.query(sql, [...params, limit + 1]));
+    const rawRows = result.rows as Array<Record<string, unknown>>;
+    const has_more = rawRows.length > limit;
+    const pageRows = has_more ? rawRows.slice(0, limit) : rawRows;
+
+    const rows: EventRow[] = pageRows.map((r) => ({
+      id: String(r.id),
+      event_name: String(r.event_name),
+      schema_version: Number(r.schema_version ?? 1),
+      address: String(r.address),
+      amount: r.amount === null || r.amount === undefined ? null : String(r.amount),
+      ledger: Number(r.ledger),
+      timestamp: Number(r.timestamp),
+      tx_hash: String(r.tx_hash),
+      raw_data: String(r.raw_data),
+      merchant: r.merchant === null || r.merchant === undefined ? null : String(r.merchant),
+      fee_amount: r.fee_amount === null || r.fee_amount === undefined ? null : String(r.fee_amount),
+      token: r.token === null || r.token === undefined ? null : String(r.token),
+      result_code: r.result_code === null || r.result_code === undefined ? null : String(r.result_code),
+      index: Number(r.id),
+    }));
+
+    let next_cursor: string | null = null;
+    if (has_more && rows.length > 0) {
+      const last = rows[rows.length - 1];
+      next_cursor = encodeCursor({ ledger: last.ledger, index: last.index }, cursor?.direction ?? "desc");
+    }
+
+    const page: KeysetPage = { rows, has_more, next_cursor };
+
+    if (opts.includeTotal) {
+      const countClauses = clauses.filter((c) => !c.startsWith("(ledger <") && !c.startsWith("(ledger >"));
+      const countParams = params.slice(0, params.length - (cursor ? 3 : 0));
+      const countWhere = countClauses.length > 0 ? `WHERE ${countClauses.join(" AND ")}` : "";
+      const countRow = await this.tx((c) => c.query(`SELECT COUNT(*) AS n FROM events ${countWhere}`, countParams));
+      page.total = Number(countRow.rows[0]?.n ?? 0);
+    }
+
+    return page;
+  }
+
   async close(): Promise<void> {
     await this.pool.end();
   }
@@ -380,4 +662,25 @@ export async function openIndexerStore(
     throw new Error("DATABASE_URL must be a postgres:// or postgresql:// URL (unset it to use SQLite)");
   }
   return isPostgresUrl(databaseUrl) ? PostgresStore.connect(databaseUrl) : SqliteStore.open(sqliteFile);
+}
+
+/**
+ * Keyset-paginated query against the events table on either backend. Accepts a
+ * SQLite `DatabaseSync` (as used by the read-only API connection) or a
+ * `PostgresStore`.
+ */
+export function queryEventsKeyset(
+  db: DatabaseSync,
+  opts: KeysetQueryOptions,
+): KeysetPage;
+export function queryEventsKeyset(
+  store: PostgresStore,
+  opts: KeysetQueryOptions,
+): Promise<KeysetPage>;
+export function queryEventsKeyset(
+  target: DatabaseSync | PostgresStore,
+  opts: KeysetQueryOptions,
+): KeysetPage | Promise<KeysetPage> {
+  if (target instanceof PostgresStore) return target.queryEventsKeyset(opts);
+  return queryEventsKeysetSqlite(target, opts);
 }
