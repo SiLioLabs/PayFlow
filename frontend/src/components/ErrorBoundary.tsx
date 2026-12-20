@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { useI18n } from "../i18n";
 import { useTranslation } from "react-i18next";
 
 // ── Error reporter type ───────────────────────────────────────────────────────
@@ -191,9 +192,47 @@ export default class ErrorBoundary extends Component<Props, State> {
         return this.props.fallback;
       }
 
+      return (
+        <div className="error-boundary">
+          <div className="card error-boundary__card">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="48"
+              height="48"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="var(--color-danger)"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="error-boundary__icon"
+              aria-hidden="true"
+            >
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+              <line x1="12" y1="9" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+            <ErrorBoundaryFallback />
+          </div>
+        </div>
+      );
       return <BoundaryFallback label={this.props.label} onRetry={this.reset} />;
     }
 
     return <div key={this.state.resetKey}>{this.props.children}</div>;
   }
+}
+
+function ErrorBoundaryFallback() {
+  const { t } = useI18n();
+
+  return (
+    <>
+      <h2 className="text-xl font-semibold mb-2">{t("errors.boundary.title")}</h2>
+      <p className="text-muted text-sm mb-6">{t("errors.boundary.description")}</p>
+      <button className="btn-primary" onClick={() => window.location.reload()}>
+        {t("errors.boundary.reload")}
+      </button>
+    </>
+  );
 }

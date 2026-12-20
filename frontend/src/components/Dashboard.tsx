@@ -41,6 +41,7 @@ import { useRpcHealth } from "../hooks/useRpcHealth";
 import { useTransaction } from "../hooks/useTransaction";
 import { useResponsive } from "../hooks/useResponsive";
 import { useRegisterShortcuts } from "../context/ShortcutRegistry";
+import { useI18n } from "../i18n";
 
 interface Props {
   userKey: string;
@@ -64,6 +65,7 @@ export default function Dashboard({
   isPaused = false,
   isOffline = false,
 }: Props) {
+  const { t } = useI18n();
   const { subscription: sub, loading, error, refresh } = useSubscriptionSync(userKey, refreshTrigger);
   const { toasts, addToast, removeToast, pauseToast, resumeToast } = useToast();
   const { status: rpcStatus, latencyMs: rpcLatency, error: rpcError } = useRpcHealth();
@@ -120,7 +122,7 @@ export default function Dashboard({
       ? [
           {
             key: "p",
-            description: "Focus pay-per-use amount input",
+            description: t("dashboard.shortcuts.focusPayPerUse"),
             action: () => {
               ppuInputRef.current?.focus();
             },
@@ -132,10 +134,10 @@ export default function Dashboard({
   const handlePayPerUse = useCallback(
     async (stroops: bigint, recipient?: string) => {
       if (isOffline) {
-        announce("You're offline. Wallet actions are unavailable.");
+        announce(t("dashboard.offlineWalletActions"));
         return;
       }
-      announce("Transaction submitted");
+      announce(t("dashboard.transactionSubmitted"));
       try {
         const hash = await ppuTx.submit(async () => {
           const xdr = recipient
@@ -143,16 +145,18 @@ export default function Dashboard({
             : await buildPayPerUseTx(userKey, stroops);
           return onSign(xdr);
         });
-        addToast("Paid!", "success", hash);
-        announce("Transaction confirmed");
+        addToast(t("dashboard.paid"), "success", hash);
+        announce(t("dashboard.transactionConfirmed"));
         onPayPerUse?.(stroops);
       } catch (e: unknown) {
-        const msg = `Error: ${friendlyError(e instanceof Error ? e.message : String(e))}`;
+        const msg = t("common.errorWithMessage", {
+          message: friendlyError(e instanceof Error ? e.message : String(e)),
+        });
         addToast(msg, "error");
         announce(msg);
       }
     },
-    [userKey, onSign, announce, addToast, onPayPerUse, ppuTx, isOffline]
+    [userKey, onSign, announce, addToast, onPayPerUse, ppuTx, isOffline, t]
   );
 
   if (loading)
@@ -161,13 +165,13 @@ export default function Dashboard({
         {rpcStatus === "degraded" && (
           <div className="network-warning network-warning--degraded" role="alert">
             <span>⚠️</span>
-            <span>RPC connection degraded: Latency is high ({rpcLatency}ms)</span>
+            <span>{t("dashboard.rpcDegraded", { latency: rpcLatency })}</span>
           </div>
         )}
         {rpcStatus === "unreachable" && rpcError && (
           <div className="network-warning" role="alert">
             <span>⚠️</span>
-            <span>RPC endpoint unreachable: {rpcError}</span>
+            <span>{t("dashboard.rpcUnreachable", { error: rpcError })}</span>
           </div>
         )}
         <SubscriptionCardSkeleton />
@@ -180,7 +184,7 @@ export default function Dashboard({
     <div className={`dashboard${isMobile ? " dashboard--mobile" : ""}`}>
       <div className="flex-between mb-4">
         <div>
-          <h2 className="text-xl font-bold">Subscriber Dashboard</h2>
+          <h2 className="text-xl font-bold">{t("dashboard.title")}</h2>
         </div>
         <LastUpdated 
           timestamp={getCacheUpdatedAt(`getSubscription:${userKey}`)} 
@@ -191,13 +195,13 @@ export default function Dashboard({
       {rpcStatus === "degraded" && (
         <div className="network-warning network-warning--degraded" role="alert">
           <span>⚠️</span>
-          <span>RPC connection degraded: Latency is high ({rpcLatency}ms)</span>
+          <span>{t("dashboard.rpcDegraded", { latency: rpcLatency })}</span>
         </div>
       )}
       {rpcStatus === "unreachable" && rpcError && (
         <div className="network-warning" role="alert">
           <span>⚠️</span>
-          <span>RPC endpoint unreachable: {rpcError}</span>
+          <span>{t("dashboard.rpcUnreachable", { error: rpcError })}</span>
         </div>
       )}
       {!sub ? (
@@ -218,15 +222,15 @@ export default function Dashboard({
               style={{ borderColor: "var(--color-danger)" }}
             >
               <p className="text-sm text-error mb-2">
-                Couldn&apos;t load your subscription: {friendlyError(error)}
+                {t("dashboard.loadError", { message: friendlyError(error) })}
               </p>
               <button type="button" className="btn-secondary" onClick={() => void refresh()}>
-                Retry
+                {t("common.retry")}
               </button>
             </div>
           ) : (
             <div className="card">
-              <p className="no-sub-text">No active subscription found.</p>
+              <p className="no-sub-text">{t("dashboard.noSubscription")}</p>
             </div>
           )}
         </>
@@ -255,7 +259,7 @@ export default function Dashboard({
                     refreshTrigger={allowanceRefresh}
                   />
                   <button className="btn-secondary" onClick={() => setShowIncreaseAllowance(true)}>
-                    Increase Allowance
+                    {t("dashboard.increaseAllowance")}
                   </button>
                 </div>
                 <DailyLimitCard
@@ -272,6 +276,12 @@ export default function Dashboard({
               </ErrorBoundary>
 
               {/* Real-time contract event feed (Issue #46) */}
+              <EventFeed
+                address={userKey}
+                eventName="charged"
+                title={t("dashboard.recentCharges")}
+                maxEvents={25}
+              />
               <ErrorBoundary section="Event Feed">
                 <EventFeed
                   address={userKey}
@@ -290,9 +300,9 @@ export default function Dashboard({
                 <div className="card">
                   <div className="flex-between mb-4">
                     <div>
-                      <h3 className="text-lg font-semibold">Export Subscription Data</h3>
+                      <h3 className="text-lg font-semibold">{t("dashboard.exportTitle")}</h3>
                       <p className="text-sm text-muted">
-                        Download your subscription details for accounting or reporting.
+                        {t("dashboard.exportDescription")}
                       </p>
                     </div>
                   </div>
@@ -311,7 +321,7 @@ export default function Dashboard({
                       },
                     ]}
                     filename={`subscription-${userKey.slice(0, 8)}`}
-                    label="Export Subscription"
+                    label={t("dashboard.exportButton")}
                   />
                 </div>
               )}
@@ -328,7 +338,7 @@ export default function Dashboard({
                 }
                 disabledReason={
                   isOffline
-                    ? "You're offline. Wallet actions are unavailable."
+                    ? t("dashboard.offlineWalletActions")
                     : (payBlockedReason(subHealth, simResult) ?? undefined)
                 }
                 warningReason={payWarningReason(subHealth, simResult) ?? undefined}
@@ -338,7 +348,7 @@ export default function Dashboard({
                 isLimitLoading={dailyLimitLoading}
               />
               {ppuPending && (
-                <p className="status-text status-text--pending">Confirming payment…</p>
+                <p className="status-text status-text--pending">{t("dashboard.confirmingPayment")}</p>
               )}
               <ErrorRecovery
                 error={ppuTx.error}

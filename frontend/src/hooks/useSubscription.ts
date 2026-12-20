@@ -28,8 +28,10 @@ import { getSubscription } from "../stellar";
 import type { Subscription } from "../types";
 import { useRpcHealthContext } from "../context/RpcHealthContext";
 import { useVisibilityRefresh } from "./useVisibilityRefresh";
+import { useI18n } from "../i18n";
 
 export function useSubscription(userKey: string, refreshTrigger?: number) {
+  const { t } = useI18n();
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +47,7 @@ export function useSubscription(userKey: string, refreshTrigger?: number) {
 
   const refresh = useCallback(async () => {
     if (circuitOpen) {
-      setError("RPC unavailable");
+      setError(t("errors.rpcUnavailable"));
       setLoading(false);
       return;
     }
@@ -60,7 +62,7 @@ export function useSubscription(userKey: string, refreshTrigger?: number) {
     } finally {
       setLoading(false);
     }
-  }, [userKey, circuitOpen]);
+  }, [userKey, circuitOpen, t]);
 
   // Re-read contract state when the user returns to the tab, throttled by
   // the default 5s cooldown to avoid RPC bursts on rapid alt-tab.
