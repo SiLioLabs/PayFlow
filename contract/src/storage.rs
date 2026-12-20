@@ -319,6 +319,19 @@ fn temporary_ttl(_env: &Env, _key: &DataKey) -> u32 {
 /// (test builds only) remaining TTL, so clients can estimate rent without
 /// guessing which keys exist.
 pub fn get_storage_footprint(env: &Env, user: &Address) -> StorageFootprint {
+    let key = subscription_key(env, user);
+    get_storage_footprint_for_key(env, user, &key)
+}
+
+/// Shared implementation for `get_storage_footprint` and
+/// `get_storage_footprint_by_id`. The `subscription` entry reports `sub_key`
+/// (so by-id callers see that record's presence and TTL); the remaining
+/// entries stay user-scoped keys.
+pub fn get_storage_footprint_for_key(
+    env: &Env,
+    user: &Address,
+    sub_key: &DataKey,
+) -> StorageFootprint {
     let mut entries = Vec::new(env);
 
     let mut push_persistent = |name: &str, key: DataKey| {
@@ -328,7 +341,7 @@ pub fn get_storage_footprint(env: &Env, user: &Address) -> StorageFootprint {
             ttl_ledgers: persistent_ttl(env, &key),
         });
     };
-    push_persistent("subscription", subscription_key(env, user));
+    push_persistent("subscription", sub_key.clone());
     push_persistent("referral", DataKey::Referral(user.clone()));
     push_persistent("metadata", DataKey::SubscriptionMeta(user.clone()));
     push_persistent("charge_history", DataKey::ChargeHistory(user.clone()));

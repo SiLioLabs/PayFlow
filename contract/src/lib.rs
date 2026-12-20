@@ -519,6 +519,14 @@ impl FlowPay {
         charge_exec::simulate_charge(&env, user)
     }
 
+    /// Dry-run simulation for the subscription at `(user, id)`, including
+    /// additional subscriptions created by `subscribe_additional`. ID zero
+    /// matches `simulate_charge`. Performs no state writes.
+    pub fn simulate_charge_by_id(env: Env, user: Address, id: u64) -> ChargeSimResult {
+        let key = multi_subscription::key(&env, &user, id);
+        charge_exec::simulate_charge_for_key(&env, &user, &key)
+    }
+
     /// Dry-run simulation of a `pay_per_use` call. Returns a PayPerUseSimResult
     /// variant indicating whether the pay-per-use would succeed or the reason it
     /// would fail (contract paused, invalid/inactive/paused subscription, daily
@@ -888,6 +896,14 @@ impl FlowPay {
     // returns `0` because Soroban does not expose `get_ttl()` on-chain.
     pub fn get_storage_footprint(env: Env, user: Address) -> StorageFootprint {
         storage::get_storage_footprint(&env, &user)
+    }
+
+    /// Returns the storage footprint for the subscription at `(user, id)`.
+    /// The `subscription` entry reports that record's presence and TTL; other
+    /// entries remain user-scoped. ID zero matches `get_storage_footprint`.
+    pub fn get_storage_footprint_by_id(env: Env, user: Address, id: u64) -> StorageFootprint {
+        let key = multi_subscription::key(&env, &user, id);
+        storage::get_storage_footprint_for_key(&env, &user, &key)
     }
 
     /// Pauses `user`'s subscription without cancelling it.
@@ -1282,11 +1298,16 @@ impl FlowPay {
     // Matches the exact validation logic in `charge` and `validation::has_sufficient_allowance`:
     // allowance must cover the gross subscription amount per cycle.
     pub fn get_required_allowance(env: Env, user: Address, cycles: u32) -> i128 {
-        let sub = storage::get_subscription(&env, &user);
-        match sub {
-            Some(s) => s.amount.saturating_mul(cycles as i128),
-            None => 0,
-        }
+        let key = storage::subscription_key(&env, &user);
+        required_allowance_for_key(&env, &key, cycles)
+    }
+
+    /// Returns the gross SAC allowance required for `cycles` billing cycles of
+    /// the subscription at `(user, id)`. Returns 0 when no such record exists.
+    /// ID zero matches `get_required_allowance`.
+    pub fn get_required_allowance_by_id(env: Env, user: Address, id: u64, cycles: u32) -> i128 {
+        let key = multi_subscription::key(&env, &user, id);
+        required_allowance_for_key(&env, &key, cycles)
     }
 
     /// Returns subscriptions for multiple users in a single call, preserving
@@ -2111,6 +2132,18 @@ impl FlowPay {
     /// Returns a composite health report for a user's subscription.
     pub fn get_subscription_health(env: Env, user: Address) -> SubscriptionHealth {
         views::get_subscription_health(&env, &user)
+    }
+
+    /// Returns a composite health report for the subscription at `(user, id)`,
+    /// including additional subscriptions created by `subscribe_additional`.
+    /// ID zero matches `get_subscription_health`.
+    pub fn get_subscription_health_by_id(
+        env: Env,
+        user: Address,
+        id: u64,
+    ) -> SubscriptionHealth {
+        let key = multi_subscription::key(&env, &user, id);
+        views::get_subscription_health_for_key(&env, &user, &key)
     }
 
     /// Clears the merchant's revenue history Vec from persistent storage.
@@ -3140,6 +3173,16 @@ fn charge_inner(env: Env, user: Address, keeper: Option<Address>, id: u64) {
     } else {
         multi_subscription::settle(&env, &user, id, &mut sub, now);
     }
+}
+
+/// Shared allowance calculator for `get_required_allowance` and
+/// `get_required_allowance_by_id`.
+fn required_allowance_for_key(env: &Env, key: &DataKey, cycles: u32) -> i128 {
+    env.storage()
+        .persistent()
+        .get::<_, Subscription>(key)
+        .map(|s| s.amount.saturating_mul(cycles as i128))
+        .unwrap_or(0)
 }
 
 fn ensure_contract_not_paused(env: &Env) {

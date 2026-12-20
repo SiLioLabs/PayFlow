@@ -703,6 +703,8 @@ CLI example:
 soroban contract invoke --id <CONTRACT_ID> --network testnet -- simulate_charge --user <USER_ADDRESS>
 ```
 
+For an additional subscription created by `subscribe_additional`, call [`simulate_charge_by_id`](#simulate_charge_by_id) with `(user, id)`.
+
 ### `simulate_pay_per_use`
 
 Dry-run of a single `pay_per_use()` for `user` and `amount`. **No storage writes** and **no token transfer**. Outcomes are [`PayPerUseSimResult`](#payperusesimresult) variants, not panics.
@@ -925,7 +927,7 @@ Returns every per-subscriber storage key the contract can create, with presence 
 get_storage_footprint(env: Env, user: Address) -> StorageFootprint
 ```
 
-Each entry is `{ key: Symbol, present: bool, ttl_ledgers: u32 }`. Keys reported: `subscription`, `referral`, `metadata`, `charge_history`, `index_slot`, `pause_expiry`, `last_charge`, `last_skip`, `daily_limit`, `daily_spent`, `day_start`. The full key/TTL mapping lives in [architecture/STORAGE-AND-TTL.md](./architecture/STORAGE-AND-TTL.md).
+Each entry is `{ key: Symbol, present: bool, ttl_ledgers: u32 }`. Keys reported: `subscription`, `referral`, `metadata`, `charge_history`, `index_slot`, `pause_expiry`, `terms`, `last_charge`, `last_skip`, `daily_limit`, `daily_spent`, `day_start`. The full key/TTL mapping lives in [architecture/STORAGE-AND-TTL.md](./architecture/STORAGE-AND-TTL.md). For an additional subscription, use [`get_storage_footprint_by_id`](#get_storage_footprint_by_id) to read that record's presence and TTL.
 
 **Auth:** none. `ttl_ledgers` is `0` in production (Soroban does not expose `get_ttl()` on-chain); `0` must not be interpreted as expired. Tests report real TTLs.
 
@@ -2475,7 +2477,7 @@ get_subscription_health(env: Env, user: Address) -> SubscriptionHealth
 
 Auth: none.
 
-Returns: [`SubscriptionHealth`](#subscriptionhealth) — a composite snapshot of the subscription's current state for frontend display.
+Returns: [`SubscriptionHealth`](#subscriptionhealth) — a composite snapshot of the subscription's current state for frontend display. For an additional subscription, use [`get_subscription_health_by_id`](#get_subscription_health_by_id).
 
 CLI example:
 
@@ -2900,6 +2902,50 @@ next_charge_at_by_id(env: Env, user: Address, id: u64) -> Option<u64>
 
 See the contract source for behavior.
 
+### `simulate_charge_by_id`
+
+```
+simulate_charge_by_id(env: Env, user: Address, id: u64) -> ChargeSimResult
+```
+
+Dry-run simulation for the subscription at `(user, id)`, including additional
+subscriptions created by `subscribe_additional`. ID zero matches
+`simulate_charge`. Performs no state writes. Outcomes are
+[`ChargeSimResult`](#chargesimresult) variants, not panics. Virtual pause
+auto-resume applies only to ID zero, matching live charging.
+
+### `get_subscription_health_by_id`
+
+```
+get_subscription_health_by_id(env: Env, user: Address, id: u64) -> SubscriptionHealth
+```
+
+Returns the same [`SubscriptionHealth`](#subscriptionhealth) snapshot as
+`get_subscription_health`, read from the record at `(user, id)`. Missing records
+return an all-false snapshot with `remaining_cycles: None`. ID zero matches
+`get_subscription_health`. Auth: none.
+
+### `get_required_allowance_by_id`
+
+```
+get_required_allowance_by_id(env: Env, user: Address, id: u64, cycles: u32) -> i128
+```
+
+Returns the gross SAC allowance required for `cycles` billing cycles of the
+subscription at `(user, id)` (`amount.saturating_mul(cycles)`), or `0` when no
+record exists. ID zero matches `get_required_allowance`.
+
+### `get_storage_footprint_by_id`
+
+```
+get_storage_footprint_by_id(env: Env, user: Address, id: u64) -> StorageFootprint
+```
+
+Returns the same per-user footprint as `get_storage_footprint`, except the
+`subscription` entry reports the record at `(user, id)` (presence and TTL).
+Other entries remain user-scoped keys. ID zero matches
+`get_storage_footprint`.
+
 ### `bump_subscription_by_id`
 
 ```
@@ -2976,7 +3022,8 @@ get_required_allowance(env: Env, user: Address, cycles: u32) -> i128
 Returns the gross SAC allowance required for `cycles` billing cycles of `user`'s subscription.
 
 Matches the exact validation logic in `charge` and `validation::has_sufficient_allowance`:
-allowance must cover the gross subscription amount per cycle.
+allowance must cover the gross subscription amount per cycle. For an additional
+subscription, use [`get_required_allowance_by_id`](#get_required_allowance_by_id).
 
 ### `get_subscriptions`
 

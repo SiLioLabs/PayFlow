@@ -26,8 +26,8 @@ use crate::validation;
 use crate::whitelist;
 use crate::{
     effective_global_volume_cap, get_max_pause_seconds, is_contract_paused, ContractConfig,
-    DailyLimitStatus, DataKey, GlobalVolumeWindow, HealthReport, ProtocolStats, SubscriptionHealth,
-    SUBSCRIBER_PAGE_SIZE,
+    DailyLimitStatus, DataKey, GlobalVolumeWindow, HealthReport, ProtocolStats, Subscription,
+    SubscriptionHealth, SUBSCRIBER_PAGE_SIZE,
 };
 
 /// Returns the full configuration snapshot for the contract.
@@ -51,9 +51,23 @@ pub fn get_contract_config(env: &Env) -> ContractConfig {
     }
 }
 
-/// Returns a composite health report for a user's subscription.
+/// Returns a composite health report for a user's primary subscription.
 pub fn get_subscription_health(env: &Env, user: &Address) -> SubscriptionHealth {
-    let sub = match storage::get_subscription(env, user) {
+    let key = storage::subscription_key(env, user);
+    get_subscription_health_for_key(env, user, &key)
+}
+
+/// Shared implementation for `get_subscription_health` and
+/// `get_subscription_health_by_id`: reads the subscription record from `key`.
+/// User-scoped flags (`trial_active`, `daily_limit_set`, `remaining_cycles`)
+/// mirror the primary-only rules documented for by-id subscriptions.
+pub fn get_subscription_health_for_key(
+    env: &Env,
+    user: &Address,
+    key: &DataKey,
+) -> SubscriptionHealth {
+    let sub: Option<Subscription> = env.storage().persistent().get(key);
+    let sub = match sub {
         Some(s) => s,
         None => {
             return SubscriptionHealth {
@@ -71,7 +85,7 @@ pub fn get_subscription_health(env: &Env, user: &Address) -> SubscriptionHealth 
 
     let active = sub.active;
     let is_paused = sub.paused;
-    let charge_due = is_charge_due(env, user);
+    let charge_due = is_charge_due_for_key(env, key);
 
     let next_charge = charge_exec::compute_next_charge_at(&sub);
     let now = env.ledger().timestamp();
@@ -91,7 +105,7 @@ pub fn get_subscription_health(env: &Env, user: &Address) -> SubscriptionHealth 
     let has_sufficient_allowance =
         validation::has_sufficient_allowance(env, user, &sub.token, sub.amount);
 
-    let trial_active = trial::get_trial_end(env.clone(), user.clone()).is_some();
+    let trial_active = trial::get_trial_end_for_sub(env, &sub).is_some();
     let daily_limit_set = spending_limit::get_daily_limit(env, user).is_some();
 
     // Remaining cycles for fixed-term subscriptions (issue #1400).
@@ -185,7 +199,14 @@ pub fn get_daily_limit_status(env: &Env, user: &Address) -> DailyLimitStatus {
 
 /// Returns `true` when a charge is due now and still inside the grace window.
 pub fn is_charge_due(env: &Env, user: &Address) -> bool {
-    let sub = match storage::get_subscription(env, user) {
+    let key = storage::subscription_key(env, user);
+    is_charge_due_for_key(env, &key)
+}
+
+/// Shared implementation for `is_charge_due` over a subscription storage key.
+pub fn is_charge_due_for_key(env: &Env, key: &DataKey) -> bool {
+    let sub: Option<Subscription> = env.storage().persistent().get(key);
+    let sub = match sub {
         Some(s) => s,
         None => return false,
     };

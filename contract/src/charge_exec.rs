@@ -168,6 +168,7 @@ pub(crate) fn dry_run_skip_precheck(
     user: &Address,
     sub_opt: Option<Subscription>,
     check_contract_paused: bool,
+    allow_auto_resume: bool,
 ) -> (DryRunSkipOutcome, Option<Subscription>) {
     if check_contract_paused && storage::is_contract_paused(env) {
         return (DryRunSkipOutcome::ContractPaused, None);
@@ -182,11 +183,13 @@ pub(crate) fn dry_run_skip_precheck(
 
     if sub.paused {
         let mut auto_resumed = false;
-        if let Some(expiry_ts) = storage::get_pause_expiry(env, user) {
-            if now >= expiry_ts {
-                sub.paused = false;
-                sub.active = true;
-                auto_resumed = true;
+        if allow_auto_resume {
+            if let Some(expiry_ts) = storage::get_pause_expiry(env, user) {
+                if now >= expiry_ts {
+                    sub.paused = false;
+                    sub.active = true;
+                    auto_resumed = true;
+                }
             }
         }
         if !auto_resumed {
@@ -248,13 +251,26 @@ pub enum ChargeSimResult {
 ///     (mapped to `Inactive`) rather than an abort.
 pub fn simulate_charge(env: &Env, user: Address) -> ChargeSimResult {
     let key = storage::subscription_key(env, &user);
-    let sub_opt: Option<Subscription> = env.storage().persistent().get(&key);
+    simulate_charge_for_key(env, &user, &key)
+}
 
-    let (outcome, sub_after_precheck) = dry_run_skip_precheck(env, &user, sub_opt, true);
+/// Shared implementation for `simulate_charge` and `simulate_charge_by_id`.
+/// Loads the subscription record from `key` and runs the same dry-run precheck.
+/// Virtual pause auto-resume only applies to the primary slot, matching the
+/// live `charge` / `charge_subscription` paths.
+pub fn simulate_charge_for_key(env: &Env, user: &Address, key: &DataKey) -> ChargeSimResult {
+    let sub_opt: Option<Subscription> = env.storage().persistent().get(key);
+    let allow_auto_resume = matches!(
+        key,
+        DataKey::Subscription(_) | DataKey::SubscriptionById(_, 0)
+    );
+
+    let (outcome, sub_after_precheck) =
+        dry_run_skip_precheck(env, user, sub_opt, true, allow_auto_resume);
 
     match outcome {
         DryRunSkipOutcome::ProceedToAllowance => {
-            charge_result_from_precheck(env, &user, sub_after_precheck).into_sim_result()
+            charge_result_from_precheck(env, user, sub_after_precheck).into_sim_result()
         }
         other => other.into_sim_result(),
     }

@@ -1,5 +1,5 @@
 use crate::storage;
-use crate::{DataKey, SUBSCRIPTION_TTL_LEDGERS};
+use crate::{DataKey, Subscription, SUBSCRIPTION_TTL_LEDGERS};
 use soroban_sdk::{Address, Env};
 
 /// Maximum seconds that a single `extend_trial` call may add.
@@ -14,9 +14,13 @@ pub const MAX_TOTAL_TRIAL: u64 = 365 * 24 * 60 * 60; // 365 days
 /// A trial is active if the last_charged timestamp is set in the future.
 pub fn get_trial_end(env: Env, user: Address) -> Option<u64> {
     let sub = storage::get_subscription(&env, &user)?;
-    let now = env.ledger().timestamp();
+    get_trial_end_for_sub(&env, &sub)
+}
 
-    if sub.last_charged > now {
+/// Trial end for an already-loaded subscription record. Shared by primary and
+/// by-id reads so neither has to re-read the legacy slot.
+pub fn get_trial_end_for_sub(env: &Env, sub: &Subscription) -> Option<u64> {
+    if sub.last_charged > env.ledger().timestamp() {
         Some(sub.last_charged)
     } else {
         None

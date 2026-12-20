@@ -131,6 +131,310 @@ fn test_additional_only_user_is_in_subscriber_index_for_keeper_discovery() {
 }
 
 #[test]
+fn test_by_id_simulate_charge_reads_selected_subscription() {
+    let (env, contract_id, primary_token, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &1),
+        ChargeSimResult::Inactive
+    );
+
+    let interval = 86_400;
+    client.subscribe(
+        &user,
+        &merchant,
+        &1_000_000,
+        &interval,
+        &primary_token,
+        &None,
+        &None,
+    );
+    let second_token = setup_second_token(&env, &contract_id, &user);
+    let id = client.subscribe_additional(
+        &user,
+        &merchant,
+        &2_000_000,
+        &(interval * 2),
+        &second_token,
+        &None,
+    );
+
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &id),
+        ChargeSimResult::NotDue
+    );
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &0),
+        client.simulate_charge(&user)
+    );
+
+    env.ledger().set_timestamp(interval + 1);
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &0),
+        ChargeSimResult::WouldSucceed
+    );
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &id),
+        ChargeSimResult::NotDue
+    );
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &99),
+        ChargeSimResult::Inactive
+    );
+
+    let next = client.next_charge_at_by_id(&user, &id).unwrap();
+    env.ledger().set_timestamp(next);
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &id),
+        ChargeSimResult::WouldSucceed
+    );
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &0),
+        ChargeSimResult::WouldSucceed
+    );
+
+    TokenClient::new(&env, &second_token).approve(&user, &contract_id, &0, &200);
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &id),
+        ChargeSimResult::InsufficientAllowance
+    );
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &0),
+        ChargeSimResult::WouldSucceed
+    );
+
+    TokenClient::new(&env, &second_token).approve(&user, &contract_id, &10_000_0000000, &200);
+    env.as_contract(&contract_id, || {
+        env.storage().instance().set(&DataKey::GracePeriod, &3600u64);
+        storage::set_contract_paused(&env, true);
+    });
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &id),
+        ChargeSimResult::ContractPaused
+    );
+    env.as_contract(&contract_id, || {
+        storage::set_contract_paused(&env, false);
+    });
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &id),
+        ChargeSimResult::WouldSucceed
+    );
+
+    env.ledger().set_timestamp(next + 3601);
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &id),
+        ChargeSimResult::GracePeriodElapsed
+    );
+}
+
+#[test]
+fn test_by_id_health_reads_selected_subscription() {
+    let (env, contract_id, primary_token, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+
+    let missing = client.get_subscription_health_by_id(&user, &1);
+    assert_eq!(
+        missing,
+        SubscriptionHealth {
+            active: false,
+            charge_due: false,
+            within_grace: false,
+            has_sufficient_allowance: false,
+            is_paused: false,
+            trial_active: false,
+            daily_limit_set: false,
+            remaining_cycles: None,
+        }
+    );
+
+    let interval = 86_400;
+    client.subscribe(
+        &user,
+        &merchant,
+        &1_000_000,
+        &interval,
+        &primary_token,
+        &None,
+        &None,
+    );
+    let second_token = setup_second_token(&env, &contract_id, &user);
+    let id = client.subscribe_additional(
+        &user,
+        &merchant,
+        &2_000_000,
+        &(interval * 2),
+        &second_token,
+        &Some(interval + 3_600),
+    );
+
+    assert_eq!(
+        client.get_subscription_health_by_id(&user, &0),
+        client.get_subscription_health(&user)
+    );
+
+    let primary = client.get_subscription_health_by_id(&user, &0);
+    assert!(primary.active);
+    assert!(!primary.charge_due);
+    assert!(!primary.trial_active);
+    assert!(primary.has_sufficient_allowance);
+
+    let additional = client.get_subscription_health_by_id(&user, &id);
+    assert!(additional.active);
+    assert!(!additional.charge_due);
+    assert!(additional.trial_active);
+    assert!(additional.has_sufficient_allowance);
+
+    env.ledger().set_timestamp(interval + 1);
+    let primary = client.get_subscription_health_by_id(&user, &0);
+    assert!(primary.charge_due);
+    assert!(primary.within_grace);
+    let additional = client.get_subscription_health_by_id(&user, &id);
+    assert!(!additional.charge_due);
+    assert!(!additional.within_grace);
+    assert!(additional.trial_active);
+
+    TokenClient::new(&env, &second_token).approve(&user, &contract_id, &0, &200);
+    assert!(
+        !client
+            .get_subscription_health_by_id(&user, &id)
+            .has_sufficient_allowance
+    );
+    assert!(
+        client
+            .get_subscription_health_by_id(&user, &0)
+            .has_sufficient_allowance
+    );
+}
+
+#[test]
+fn test_by_id_required_allowance_reads_selected_subscription() {
+    let (env, contract_id, primary_token, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+
+    assert_eq!(client.get_required_allowance_by_id(&user, &1, &3), 0);
+
+    let second_token = setup_second_token(&env, &contract_id, &user);
+    let additional_amount = 2_000_000;
+    let id = client.subscribe_additional(
+        &user,
+        &merchant,
+        &additional_amount,
+        &86_400,
+        &second_token,
+        &None,
+    );
+
+    assert_eq!(client.get_required_allowance_by_id(&user, &id, &0), 0);
+    assert_eq!(
+        client.get_required_allowance_by_id(&user, &id, &1),
+        additional_amount
+    );
+    assert_eq!(
+        client.get_required_allowance_by_id(&user, &id, &3),
+        additional_amount * 3
+    );
+    assert_eq!(client.get_required_allowance_by_id(&user, &0, &3), 0);
+    assert_eq!(client.get_required_allowance(&user, &3), 0);
+
+    let primary_amount = 1_000_000;
+    client.subscribe(
+        &user,
+        &merchant,
+        &primary_amount,
+        &86_400,
+        &primary_token,
+        &None,
+        &None,
+    );
+    assert_eq!(
+        client.get_required_allowance_by_id(&user, &0, &3),
+        primary_amount * 3
+    );
+    assert_eq!(
+        client.get_required_allowance_by_id(&user, &0, &3),
+        client.get_required_allowance(&user, &3)
+    );
+    assert_eq!(
+        client.get_required_allowance_by_id(&user, &id, &3),
+        additional_amount * 3
+    );
+}
+
+#[test]
+fn test_by_id_storage_footprint_reports_selected_record() {
+    let (env, contract_id, primary_token, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+
+    let second_token = setup_second_token(&env, &contract_id, &user);
+    let id = client.subscribe_additional(
+        &user,
+        &merchant,
+        &1_000_000,
+        &86_400,
+        &second_token,
+        &None,
+    );
+
+    let footprint = client.get_storage_footprint_by_id(&user, &id);
+    assert_eq!(footprint.entries.len(), storage::PER_USER_STORAGE_KEY_COUNT);
+    let subscription = footprint.entries.get(0).unwrap();
+    assert_eq!(subscription.key, Symbol::new(&env, "subscription"));
+    assert!(subscription.present);
+    assert!(subscription.ttl_ledgers > 0);
+
+    assert_eq!(
+        client.get_storage_footprint_by_id(&user, &0),
+        client.get_storage_footprint(&user)
+    );
+    assert!(
+        !client
+            .get_storage_footprint(&user)
+            .entries
+            .get(0)
+            .unwrap()
+            .present
+    );
+
+    let missing = client.get_storage_footprint_by_id(&user, &99);
+    let missing_sub = missing.entries.get(0).unwrap();
+    assert!(!missing_sub.present);
+    assert_eq!(missing_sub.ttl_ledgers, 0);
+
+    client.subscribe(
+        &user,
+        &merchant,
+        &1_000_000,
+        &86_400,
+        &primary_token,
+        &None,
+        &None,
+    );
+    assert!(
+        client
+            .get_storage_footprint(&user)
+            .entries
+            .get(0)
+            .unwrap()
+            .present
+    );
+    assert!(
+        client
+            .get_storage_footprint_by_id(&user, &id)
+            .entries
+            .get(0)
+            .unwrap()
+            .present
+    );
+    assert!(!client
+        .get_storage_footprint_by_id(&user, &99)
+        .entries
+        .get(0)
+        .unwrap()
+        .present);
+}
+
+#[test]
 fn test_migration_moves_v3_subscription_to_primary_id_once() {
     let (env, contract_id, token_addr, user, merchant) = setup();
     let client = FlowPayClient::new(&env, &contract_id);

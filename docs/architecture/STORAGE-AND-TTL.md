@@ -6,7 +6,7 @@ Stellar's Soroban platform archives unused state to limit ledger growth. Contrib
 
 Source of truth: `DataKey` in [`contract/src/lib.rs`](../../contract/src/lib.rs). Cross-check public entry points in [API.md](../API.md).
 
-Rent estimation: [`get_storage_footprint(user)`](../API.md#get_storage_footprint) enumerates every per-subscriber key below (subscription, referral, metadata, charge history, subscriber-index slot, pause expiry, fixed-term terms, last charge, last skip, and the temporary daily-limit keys) with presence flags. `storage::PER_USER_STORAGE_KEY_COUNT` and `test_storage_footprint_covers_every_per_user_key` fail the suite when a new per-user key is added without extending the footprint.
+Rent estimation: [`get_storage_footprint(user)`](../API.md#get_storage_footprint) enumerates every per-subscriber key below (subscription, referral, metadata, charge history, subscriber-index slot, pause expiry, fixed-term terms, last charge, last skip, and the temporary daily-limit keys) with presence flags. `get_storage_footprint_by_id(user, id)` shares the same logic but reports the subscription record at `(user, id)` in the `subscription` entry, so callers can read the presence and TTL of an additional subscription (`SubscriptionById(user, id)`). `storage::PER_USER_STORAGE_KEY_COUNT` and `test_storage_footprint_covers_every_per_user_key` fail the suite when a new per-user key is added without extending the footprint.
 
 ---
 
