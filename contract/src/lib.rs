@@ -26,6 +26,7 @@ mod merchant_stats;
 mod migration;
 mod min_interval;
 mod multi_subscription;
+mod plans;
 mod referral;
 #[cfg(test)]
 mod scenario;
@@ -42,6 +43,8 @@ mod test_keeper;
 mod test_migration;
 #[cfg(test)]
 mod test_pause_matrix;
+#[cfg(test)]
+mod test_plans;
 #[cfg(test)]
 mod test_subscription_limits;
 mod trial;
@@ -365,6 +368,95 @@ impl FlowPay {
             max_cycles,
             end_at,
         );
+    }
+
+    /// Publishes a fixed subscription plan for `merchant` under `plan_id`.
+    ///
+    /// # Auth
+    ///
+    /// Requires authorization from `merchant`.
+    pub fn create_plan(
+        env: Env,
+        merchant: Address,
+        plan_id: u64,
+        amount: i128,
+        interval: u64,
+        token: Address,
+    ) -> SubscriptionPlan {
+        plans::create_plan(&env, merchant, plan_id, amount, interval, token)
+    }
+
+    /// Replaces an active plan's terms and increments its version. Existing
+    /// subscribers keep the terms and version they subscribed under.
+    ///
+    /// # Auth
+    ///
+    /// Requires authorization from `merchant`.
+    pub fn update_plan(
+        env: Env,
+        merchant: Address,
+        plan_id: u64,
+        amount: i128,
+        interval: u64,
+        token: Address,
+    ) -> SubscriptionPlan {
+        plans::update_plan(&env, merchant, plan_id, amount, interval, token)
+    }
+
+    /// Stops new subscribers from joining a plan. Existing subscriptions stay
+    /// active and chargeable. A deprecated plan cannot be updated.
+    ///
+    /// # Auth
+    ///
+    /// Requires authorization from `merchant`.
+    pub fn deprecate_plan(env: Env, merchant: Address, plan_id: u64) {
+        plans::deprecate_plan(&env, merchant, plan_id);
+    }
+
+    /// Returns a published plan, or `None` when `(merchant, plan_id)` has no
+    /// record. Read-only.
+    pub fn get_plan(env: Env, merchant: Address, plan_id: u64) -> Option<SubscriptionPlan> {
+        plans::get_plan(&env, &merchant, plan_id)
+    }
+
+    /// Returns the plan version bound to `user`'s primary subscription, or
+    /// `None` for a subscription created by `subscribe`.
+    pub fn get_subscription_plan(env: Env, user: Address) -> Option<PlanBinding> {
+        plans::get_binding(&env, &user)
+    }
+
+    /// Subscribes `user` to a merchant's plan using the contract's stored
+    /// terms. Later plan updates do not change this subscription.
+    ///
+    /// # Auth
+    ///
+    /// Requires authorization from `user`.
+    pub fn subscribe_to_plan(env: Env, user: Address, merchant: Address, plan_id: u64) {
+        let plan = plans::get_plan_for_subscribe(&env, &merchant, plan_id);
+        if plan.deprecated {
+            env.panic_with_error(crate::errors::ContractErrorExt::PlanDeprecated);
+        }
+        let sub = prepare_subscription(
+            &env,
+            &user,
+            merchant,
+            plan.amount,
+            plan.interval,
+            plan.token.clone(),
+            None,
+            None,
+        );
+        store_subscription(&env, &user, sub, None, None, None);
+        plans::set_binding(
+            &env,
+            &user,
+            &PlanBinding {
+                merchant: plan.merchant.clone(),
+                plan_id: plan.plan_id,
+                version: plan.version,
+            },
+        );
+        plans::publish_plan_subscribed(&env, &user, &plan);
     }
 
     /// Charges the next due recurring payment for `user`.
@@ -2543,6 +2635,15 @@ impl FlowPay {
             None => storage::remove_subscription_terms(&env, &new_user),
         }
 
+        // The plan binding follows the subscription the same way.
+        match plans::get_binding(&env, &user) {
+            Some(binding) => {
+                plans::set_binding(&env, &new_user, &binding);
+                plans::clear_binding(&env, &user);
+            }
+            None => plans::clear_binding(&env, &new_user),
+        }
+
         subscription_count::transfer_subscriber_index(&env, &user, &new_user);
         extend_subscription_ttl(&env, &new_user);
 
@@ -2717,7 +2818,7 @@ impl FlowPay {
 }
 
 /// Requests an instance TTL extension and records the maintenance ledger.
-fn bump_instance_ttl(env: &Env) {
+pub(crate) fn bump_instance_ttl(env: &Env) {
     maintain_instance_ttl(env, SUBSCRIPTION_TTL_LEDGERS / 2);
 }
 
@@ -2835,7 +2936,7 @@ fn subscribe_inner(
         merchant,
         amount,
         interval,
-        token.clone(),
+        token,
         trial_period,
         referrer.clone(),
     );
@@ -2845,23 +2946,38 @@ fn subscribe_inner(
     // preflight). Repeating them here re-ran `require_auth` in the same frame,
     // which the host rejects with `Error(Auth, ExistingValue)`, and duplicated
     // both the token allowance call and the auth check.
+    store_subscription(env, &user, sub, referrer, max_cycles, end_at);
+}
+
+/// Persists a prepared subscription in the primary (ID 0) slot and updates
+/// all derived counters and indexes. Shared by `subscribe*` and
+/// `subscribe_to_plan`.
+///
+/// Any previous plan binding is cleared here: a direct subscribe replaces the
+/// plan's terms, and `subscribe_to_plan` writes its new binding afterwards.
+fn store_subscription(
+    env: &Env,
+    user: &Address,
+    sub: Subscription,
+    referrer: Option<Address>,
+    max_cycles: Option<u32>,
+    end_at: Option<u64>,
+) {
     let merchant = &sub.merchant;
 
     let now = env.ledger().timestamp();
     if max_cycles == Some(0) || end_at.is_some_and(|end| end <= now) {
         env.panic_with_error(crate::errors::ContractErrorExt::InvalidEndCondition);
     }
-    let trial_duration = trial_period.unwrap_or(0);
-    if trial_duration > 0 {
+    if sub.trial_duration > 0 {
         // Marked used here, at grant time — not on trial completion — so a
         // cancel followed by re-subscribing with a new trial_period cannot
         // reset eligibility and grant unlimited free trials.
-        trial::require_trial_unused(env, &user, merchant);
-        trial::mark_trial_used(env, &user, merchant);
+        trial::require_trial_unused(env, user, merchant);
+        trial::mark_trial_used(env, user, merchant);
     }
-    let _last_charged = now + trial_duration;
 
-    let existing = storage::get_subscription(env, &user);
+    let existing = storage::get_subscription(env, user);
     // sub.active required here: paused subscriptions must not be charged/acted upon —
     // only count/index a new subscription when re-subscribing from a cancelled state.
     let should_increment = existing.as_ref().is_none_or(|s| !s.active);
@@ -2881,21 +2997,22 @@ fn subscribe_inner(
             merchant_stats::decrement_subscriber_count_with_user(
                 env,
                 &existing_sub.merchant,
-                &user,
+                user,
             );
         }
     }
 
     env.storage()
         .persistent()
-        .set(&storage::subscription_key(env, &user), &sub);
+        .set(&storage::subscription_key(env, user), &sub);
+    plans::clear_binding(env, user);
 
     // Every subscribe replaces the end conditions: a plain `subscribe` after a
     // fixed-term one must not inherit the old cycle count or end date.
     if max_cycles.is_some() || end_at.is_some() {
         storage::set_subscription_terms(
             env,
-            &user,
+            user,
             &SubscriptionTerms {
                 max_cycles,
                 end_at,
@@ -2903,44 +3020,28 @@ fn subscribe_inner(
             },
         );
     } else {
-        storage::remove_subscription_terms(env, &user);
+        storage::remove_subscription_terms(env, user);
     }
 
-    // Every subscribe replaces the end conditions: a plain `subscribe` after a
-    // fixed-term one must not inherit the old cycle count or end date.
-    if max_cycles.is_some() || end_at.is_some() {
-        storage::set_subscription_terms(
-            env,
-            &user,
-            &SubscriptionTerms {
-                max_cycles,
-                end_at,
-                charges_made: 0,
-            },
-        );
-    } else {
-        storage::remove_subscription_terms(env, &user);
-    }
-
-    extend_subscription_ttl(env, &user);
+    extend_subscription_ttl(env, user);
 
     if should_increment {
         subscription_count::increment(env);
-        subscription_count::append_subscriber_index(env, &user);
+        subscription_count::append_subscriber_index(env, user);
     }
-    referral::store_referral(env, &user, &referrer);
+    referral::store_referral(env, user, &referrer);
     // Mirrors the decrement above: increment for a brand-new (or previously
     // inactive) subscription, or when the user switched merchants. A
     // same-merchant re-subscribe of an active subscription is skipped so
     // `MerchantSubCount` cannot be inflated.
     if should_increment || merchant_changed {
-        merchant_stats::increment_subscriber_count_with_user(env, &sub.merchant, &user);
+        merchant_stats::increment_subscriber_count_with_user(env, &sub.merchant, user);
     }
-    events::publish_subscribed(env, &user, &sub);
+    events::publish_subscribed(env, user, &sub);
 }
 
 #[allow(clippy::too_many_arguments)]
-fn prepare_subscription(
+pub(crate) fn prepare_subscription(
     env: &Env,
     user: &Address,
     merchant: Address,

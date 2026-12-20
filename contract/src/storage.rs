@@ -13,7 +13,7 @@ use crate::{
 /// per-user `DataKey` without extending the footprint (and this count) fails
 /// the suite. Update `docs/architecture/STORAGE-AND-TTL.md` in the same change.
 #[cfg(test)]
-pub const PER_USER_STORAGE_KEY_COUNT: u32 = 12;
+pub const PER_USER_STORAGE_KEY_COUNT: u32 = 13;
 
 /// Resolves ID zero across deployments that are partway through migration.
 pub(crate) fn subscription_key(env: &Env, user: &Address) -> DataKey {
@@ -87,6 +87,16 @@ pub fn extend_subscription_ttl(env: &Env, user: &Address) {
     if env.storage().persistent().has(&terms_key) {
         env.storage().persistent().extend_ttl(
             &terms_key,
+            SUBSCRIPTION_TTL_LEDGERS / 2,
+            SUBSCRIPTION_TTL_LEDGERS,
+        );
+    }
+    // The plan binding is cached metadata for the subscription; keep it alive
+    // alongside the subscription it describes.
+    let binding_key = DataKey::SubscriptionPlanRef(user.clone());
+    if env.storage().persistent().has(&binding_key) {
+        env.storage().persistent().extend_ttl(
+            &binding_key,
             SUBSCRIPTION_TTL_LEDGERS / 2,
             SUBSCRIPTION_TTL_LEDGERS,
         );
@@ -335,6 +345,7 @@ pub fn get_storage_footprint(env: &Env, user: &Address) -> StorageFootprint {
     push_persistent("index_slot", DataKey::SubscriberIndexSlot(user.clone()));
     push_persistent("pause_expiry", DataKey::PauseExpiry(user.clone()));
     push_persistent("terms", DataKey::SubscriptionTerms(user.clone()));
+    push_persistent("plan_binding", DataKey::SubscriptionPlanRef(user.clone()));
 
     // `last_charge` and `last_skip` share one underlying `BillingState` key, so
     // their presence flags read the inner options while reporting that key's

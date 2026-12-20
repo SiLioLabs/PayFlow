@@ -591,6 +591,66 @@ All other parameters match `subscribe`.
 
 **Errors:** everything `subscribe` returns, plus `InvalidEndCondition` (61) when `max_cycles == Some(0)` or `end_at <= now`.
 
+### `create_plan`
+
+Publishes a merchant-defined subscription plan (issue #1600). See [PLAN-SUBSCRIPTIONS.md](architecture/PLAN-SUBSCRIPTIONS.md).
+
+```
+create_plan(env: Env, merchant: Address, plan_id: u64, amount: i128, interval: u64, token: Address) -> SubscriptionPlan
+```
+
+`SubscriptionPlan` has `merchant`, `plan_id`, `amount`, `interval`, `token`, `version` (1 at creation), `deprecated`, `created_at`, and `updated_at`.
+
+**Auth:** `merchant.require_auth()`.
+
+**Errors:** `PlanAlreadyExists` (63) if `(merchant, plan_id)` exists; otherwise the same term checks as `subscribe` (`AmountMustBePositive`, `AmountExceedsMaximum`, `IntervalMustBePositive`, `IntervalTooShort`, `IntervalExceedsMaximum`, `InvalidTokenAddress`, `MerchantNotWhitelisted`, `MerchantFrozen`, `ContractPaused`, `InvalidRecipient`). Emits `plan_created`.
+
+### `update_plan`
+
+```
+update_plan(env: Env, merchant: Address, plan_id: u64, amount: i128, interval: u64, token: Address) -> SubscriptionPlan
+```
+
+Replaces the plan's terms and increments `version`. Existing subscribers keep the terms and version they subscribed under. Deprecated plans cannot be updated.
+
+**Auth:** `merchant.require_auth()`. **Errors:** `PlanNotFound` (62), `PlanDeprecated` (64), and the same term checks as `create_plan`. Emits `plan_updated`.
+
+### `deprecate_plan`
+
+```
+deprecate_plan(env: Env, merchant: Address, plan_id: u64)
+```
+
+Blocks new subscribers and further updates. Existing subscriptions stay active and chargeable. Terminal and idempotent; emits `plan_deprecated` only on the first call.
+
+**Auth:** `merchant.require_auth()`. **Errors:** `PlanNotFound` (62).
+
+### `subscribe_to_plan`
+
+```
+subscribe_to_plan(env: Env, user: Address, merchant: Address, plan_id: u64)
+```
+
+Subscribes `user` using the plan's current `amount`, `interval`, and `token` from storage. The subscriber cannot pass different terms. Validations and side effects match `subscribe`, and the contract stores a `PlanBinding { merchant, plan_id, version }` readable with `get_subscription_plan`. Later plan updates do not change this subscription.
+
+**Auth:** `user.require_auth()`. **Errors:** `PlanNotFound` (62), `PlanDeprecated` (64), plus the `subscribe` validation and allowance errors. Emits `subscribed` and `plan_subscribed`.
+
+### `get_plan`
+
+```
+get_plan(env: Env, merchant: Address, plan_id: u64) -> Option<SubscriptionPlan>
+```
+
+Read-only lookup. No auth.
+
+### `get_subscription_plan`
+
+```
+get_subscription_plan(env: Env, user: Address) -> Option<PlanBinding>
+```
+
+Returns the plan version bound to `user`'s primary subscription, or `None` for a subscription created by `subscribe` or a user with no plan binding. No auth.
+
 ### `get_subscription_terms`
 
 ```

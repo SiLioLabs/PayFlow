@@ -6,7 +6,7 @@ Stellar's Soroban platform archives unused state to limit ledger growth. Contrib
 
 Source of truth: `DataKey` in [`contract/src/lib.rs`](../../contract/src/lib.rs). Cross-check public entry points in [API.md](../API.md).
 
-Rent estimation: [`get_storage_footprint(user)`](../API.md#get_storage_footprint) enumerates every per-subscriber key below (subscription, referral, metadata, charge history, subscriber-index slot, pause expiry, fixed-term terms, last charge, last skip, and the temporary daily-limit keys) with presence flags. `storage::PER_USER_STORAGE_KEY_COUNT` and `test_storage_footprint_covers_every_per_user_key` fail the suite when a new per-user key is added without extending the footprint.
+Rent estimation: [`get_storage_footprint(user)`](../API.md#get_storage_footprint) enumerates every per-subscriber key below (subscription, referral, metadata, charge history, subscriber-index slot, pause expiry, fixed-term terms, plan binding, last charge, last skip, and the temporary daily-limit keys) with presence flags. `storage::PER_USER_STORAGE_KEY_COUNT` and `test_storage_footprint_covers_every_per_user_key` fail the suite when a new per-user key is added without extending the footprint.
 
 ---
 
@@ -105,6 +105,8 @@ Every variant declared in the `DataKey` enum in `contract/src/lib.rs` is listed 
 | `PauseExpiry(Address)`             | `u64`                                                             | persistent   | Co-bumped ~½→1 year alongside `Subscription` key via `storage::extend_subscription_ttl` (called on `charge`, `batch_charge`, `resume`, and the public `extend_subscription_ttl` entrypoint). Write paths (`pause`, `pause_until`) do NOT call `extend_ttl` — the key is kept alive by the first subsequent charge or explicit TTL extension. If `PauseExpiry` archives while the subscription survives, bounded-pause auto-resume silently breaks. See `storage::extend_subscription_ttl` source comment and [Pause Lifecycle](PAUSE-LIFECYCLE.md). | `pause` (`u64::MAX`), `pause_until`; removed by `resume` / auto-resume in charge                                                                                                                                          | `charge` / `batch_charge` → `try_auto_resume` (no public getter). See [Pause Lifecycle](PAUSE-LIFECYCLE.md) for full expiry semantics. |
 | `SubscriptionTerms(Address)` | `SubscriptionTerms { max_cycles: Option<u32>, end_at: Option<u64>, charges_made: u32 }` | persistent | Co-bumped ~½→1 year with `Subscription` via `storage::extend_subscription_ttl` | `subscribe_with_end_conditions` (set); plain `subscribe*` (removed); each charge increments `charges_made` | every charge path and dry run (`charge_exec::end_condition_reached`), `get_subscription_terms`, `get_subscription_health`, `get_storage_footprint` (`terms`) |
 | `MaxPauseSeconds` | `u64` | instance | instance TTL | `set_max_pause_seconds` | `pause`, `pause_until`, `get_max_pause_seconds`, `get_contract_config` |
+| `Plan(Address, u64)` | `SubscriptionPlan { merchant, plan_id, amount, interval, token, version, deprecated, created_at, updated_at }` | persistent | `extend_ttl` ~½→1 year on create/update/deprecate and on `subscribe_to_plan` read | `create_plan`, `update_plan`, `deprecate_plan` | `get_plan`, `subscribe_to_plan` (`plans::get_plan_for_subscribe`) |
+| `SubscriptionPlanRef(Address)` | `PlanBinding { merchant, plan_id, version }` | persistent | `extend_ttl` ~½→1 year on set; co-bumped with `Subscription` via `storage::extend_subscription_ttl`; moved by `transfer_subscription` | `subscribe_to_plan` → `plans::set_binding`; cleared by `store_subscription` and moved by `transfer_subscription` | `get_subscription_plan`, `get_storage_footprint` (`plan_binding`) |
 
 ```mermaid
 graph TD
@@ -159,6 +161,8 @@ graph TD
         SubscriberIndexRemoved
         MerchantFeeRecipient
         PauseExpiry
+        Plan
+        SubscriptionPlanRef
     end
 
     subgraph Temporary

@@ -1385,6 +1385,7 @@ fn test_storage_footprint_covers_every_per_user_key() {
         "index_slot",
         "pause_expiry",
         "terms",
+        "plan_binding",
         "last_charge",
         "last_skip",
         "daily_limit",
