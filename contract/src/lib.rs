@@ -37,6 +37,8 @@ mod subscription_history;
 mod subscription_metadata;
 mod test;
 #[cfg(test)]
+mod test_freeze_matrix;
+#[cfg(test)]
 mod test_keeper;
 #[cfg(test)]
 mod test_migration;

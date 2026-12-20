@@ -296,7 +296,7 @@ Source: `contract/src/min_interval.rs`, `DataKey::MinInterval`.
 
 ### Merchant
 
-The receiving party for subscription payments and protocol-fee splits. Merchants are typically whitelisted (optional) and can be frozen to block charges. Revenue accounting is tracked per merchant.
+The receiving party for subscription payments and protocol-fee splits. Merchants are typically whitelisted (optional) and can be frozen to block new subscriptions (existing subscribers keep charging and paying). Revenue accounting is tracked per merchant.
 
 Source: `contract/src/whitelist.rs`, `contract/src/merchant_stats.rs`.
 
@@ -312,7 +312,7 @@ See also: [Fee Collector](#fee-collector), [Protocol Fee](#protocol-fee).
 
 ### Merchant Frozen
 
-A merchant-level state that prevents charges to a frozen merchant. This is independent of the global contract pause. When enabled, attempts to charge such merchants fail with merchant freeze related errors/panics.
+A merchant-level state that blocks new subscriptions to a frozen merchant. This is independent of the global contract pause. New subscription entrypoints panic with `MerchantFrozen` (22); existing subscribers keep charging, paying per use, pausing, cancelling, and refunding, and the merchant can still withdraw revenue. See [`docs/architecture/MERCHANT-FREEZE.md`](./architecture/MERCHANT-FREEZE.md).
 
 Source: `contract/src/whitelist.rs`, `DataKey::MerchantFrozen(merchant)`.
 
