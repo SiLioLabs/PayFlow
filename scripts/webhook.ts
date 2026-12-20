@@ -54,6 +54,7 @@ import { fetchWithTimeout } from "./utils/fetchWithTimeout.js";
 import { logger } from "./logger.js";
 import { createDlqStore, type DlqStore } from "./dlq-store.js";
 import { z } from "zod";
+import { decodeEvent } from "./generated/contract-events.js";
 
 // ── Configuration ────────────────────────────────────────────────────────────
 
@@ -643,6 +644,45 @@ export async function dispatchWebhookEvent(
       }).catch((err) => logger.error(`Webhook endpoint "${ep.id}" failed: ${err}`)),
     ),
   );
+}
+
+// ── Typed contract event dispatch (#1651) ────────────────────────────────────
+
+/** Raw contract event shape as emitted by Soroban RPC / the indexer. */
+export interface RawContractEvent {
+  /** Event name / type, when known (e.g. "charged"). */
+  type?: string;
+  /** XDR-decoded topic values. */
+  topics?: unknown[];
+  /** XDR-decoded event data value. */
+  value?: unknown;
+}
+
+/**
+ * Decode an incoming contract event with the generated `decodeEvent`
+ * dispatcher and deliver the typed payload to subscribed endpoints.
+ *
+ * Known events are dispatched using the typed decoded payload. Unknown events
+ * are logged with structured context (raw topics/value plus the event type if
+ * available) and are never silently dropped.
+ */
+export async function dispatchContractEvent(
+  raw: RawContractEvent,
+  endpoints: WebhookEndpoint[],
+  dlqFile: string,
+): Promise<void> {
+  const decoded = decodeEvent(raw);
+
+  if (decoded.kind === "unknown") {
+    logger.warn("Unknown contract event received", {
+      eventType: raw.type ?? decoded.type ?? "unknown",
+      topics: raw.topics ?? [],
+      value: raw.value ?? null,
+    });
+    return;
+  }
+
+  await dispatchWebhookEvent(decoded.type, decoded.payload, endpoints, dlqFile);
 }
 
 // Exported for overriding in tests
