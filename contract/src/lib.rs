@@ -2859,7 +2859,6 @@ fn subscribe_inner(
         trial::require_trial_unused(env, &user, merchant);
         trial::mark_trial_used(env, &user, merchant);
     }
-    let _last_charged = now + trial_duration;
 
     let existing = storage::get_subscription(env, &user);
     // sub.active required here: paused subscriptions must not be charged/acted upon —
