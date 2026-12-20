@@ -1,3 +1,4 @@
+use soroban_sdk::unwrap::UnwrapOptimized;
 use soroban_sdk::{Address, Env, Vec};
 
 use crate::{ChargeRecord, DataKey, SUBSCRIPTION_TTL_LEDGERS};
@@ -79,7 +80,8 @@ pub fn record_charge(env: &Env, user: &Address, timestamp: u64, amount: i128, fe
         // Remove the oldest entry (index 0)
         let mut trimmed: Vec<ChargeRecord> = Vec::new(env);
         for i in 1..history.len() {
-            trimmed.push_back(history.get(i).unwrap());
+            // Safety: `i < history.len()` by the loop range.
+            trimmed.push_back(history.get(i).unwrap_optimized());
         }
         history = trimmed;
     }
@@ -194,7 +196,9 @@ pub fn get_charge_history_page(
         let mut i = total;
         while i > 0 {
             i -= 1;
-            ordered_history.push_back(history.get(i).unwrap());
+            // Safety: `i` starts below `total == history.len()` and only
+            // decreases while non-negative, so it is a valid index.
+            ordered_history.push_back(history.get(i).unwrap_optimized());
         }
     } else {
         ordered_history = history;
@@ -217,7 +221,10 @@ pub fn get_charge_history_page(
     let end = (start + u64::from(effective_limit)).min(u64::from(total_ordered));
     let mut index = start;
     while index < end {
-        page.push_back(ordered_history.get(index as u32).unwrap());
+        // Safety: `offset < total_ordered` was checked above and
+        // `end <= total_ordered`, so `index` is in range and fits in u32
+        // because it is bounded by the vector length.
+        page.push_back(ordered_history.get(index as u32).unwrap_optimized());
         index += 1;
     }
 

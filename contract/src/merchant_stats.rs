@@ -1,3 +1,4 @@
+use soroban_sdk::unwrap::UnwrapOptimized;
 use soroban_sdk::{Address, Env, Vec};
 
 use crate::caps::{
@@ -189,7 +190,8 @@ pub fn increment_revenue_with_daily(env: &Env, merchant: &Address, amount: i128)
         .unwrap_or_else(|| Vec::new(env));
     let len = history.len();
     let dropped = if len >= MAX_REVENUE_HISTORY {
-        let oldest = history.get(0).unwrap();
+        // Safety: `len >= MAX_REVENUE_HISTORY` (100), so index 0 is in range.
+        let oldest = history.get(0).unwrap_optimized();
         history = history.slice(len - (MAX_REVENUE_HISTORY - 1)..len);
         Some(oldest)
     } else {
@@ -392,12 +394,17 @@ pub fn get_top_merchants_by_subs(env: &Env, limit: u32) -> Vec<(Address, u32)> {
             let item = (merchant, count);
 
             let s_len = sorted.len();
-            if s_len < limit || (s_len > 0 && count > sorted.get(s_len - 1).unwrap().1) {
+            // Safety: the right operand only runs when `s_len > 0`, and
+            // `s_len == sorted.len()`, so `s_len - 1` is a valid index.
+            if s_len < limit
+                || (s_len > 0 && count > sorted.get(s_len - 1).unwrap_optimized().1)
+            {
                 let mut new_sorted: Vec<(Address, u32)> = Vec::new(env);
                 let mut inserted = false;
 
                 for j in 0..s_len {
-                    let existing: (Address, u32) = sorted.get(j).unwrap();
+                    // Safety: `j < s_len == sorted.len()`.
+                    let existing: (Address, u32) = sorted.get(j).unwrap_optimized();
                     if !inserted && count > existing.1 {
                         new_sorted.push_back(item.clone());
                         inserted = true;
@@ -585,7 +592,8 @@ pub fn prune_merchant_revenue_days(env: &Env, merchant: &Address, days: Vec<u64>
         let start = compacted.len() - cap;
         let mut capped: Vec<u64> = Vec::new(env);
         for i in start..compacted.len() {
-            capped.push_back(compacted.get(i).unwrap());
+            // Safety: `i < compacted.len()` by the loop range.
+            capped.push_back(compacted.get(i).unwrap_optimized());
         }
         capped
     } else {
@@ -653,10 +661,12 @@ fn aggregate_from_history(history: &Vec<i128>, total: i128) -> MerchantRevenueAg
         };
     }
 
-    let mut min_charge = history.get(0).unwrap();
+    // Safety: the `count == 0` case returned above, so index 0 exists.
+    let mut min_charge = history.get(0).unwrap_optimized();
     let mut max_charge = min_charge;
     for i in 1..count {
-        let val = history.get(i).unwrap();
+        // Safety: `i < count == history.len()` by the loop range.
+        let val = history.get(i).unwrap_optimized();
         if val < min_charge {
             min_charge = val;
         }
@@ -744,7 +754,9 @@ pub fn get_merchant_revenue_day_page(
     let mut out: Vec<(u64, i128)> = Vec::new(env);
     let end = (offset + limit).min(len);
     for i in offset..end {
-        let day = index.get(i).unwrap();
+        // Safety: `offset < len` was checked above and `end <= len`, so every
+        // index in the loop range is valid.
+        let day = index.get(i).unwrap_optimized();
         let day_key = DataKey::MerchantRevenueDay(merchant.clone(), day);
         let amount: i128 = env.storage().persistent().get(&day_key).unwrap_or(0);
         out.push_back((day, amount));
