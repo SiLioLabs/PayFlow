@@ -9,10 +9,21 @@
  * saved. Quota errors (`QuotaExceededError`) and other storage failures are
  * surfaced through the boolean return.
  *
- * @template T
+ * @template T - Type of the stored value (must be JSON-serializable)
  * @param {string} key - localStorage key under which the value is stored
  * @param {T} initialValue - Default value used when no stored value exists
- * @returns {[T, (value: T) => boolean]} State tuple mirroring `useState`
+ * @returns {[T, (value: T) => boolean]} State tuple mirroring `useState`:
+ *   the current value and a setter that returns `true` when the value was
+ *   serialized and persisted, or `false` otherwise.
+ *
+ * @remarks
+ * Side effects:
+ * - Reads `window.localStorage.getItem(key)` once on mount (lazy initializer)
+ *   and JSON-parses it; falls back to `initialValue` on missing/invalid data.
+ * - On each setter call, JSON-serializes the value and writes it to
+ *   `window.localStorage.setItem(key, ...)` before updating React state.
+ * - Never throws: serialization and storage errors are reported via the
+ *   setter's boolean return value.
  *
  * @example
  * const [theme, setTheme] = useLocalStorage<"dark" | "light">("flowpay_theme", "dark");

@@ -26,6 +26,43 @@ export const AVAILABLE_WALLETS = [
   new WalletConnectAdapter(),
 ];
 
+/**
+ * Manages wallet adapter discovery, connection, persistence, and account synchronization.
+ *
+ * On mount, revalidates any previously persisted wallet from `localStorage` by checking
+ * installation and reconnecting quietly. While connected, polls the active adapter's
+ * `getCurrentAccount` every 3 seconds to keep the public key in sync and disconnect if
+ * the account is no longer available.
+ *
+ * Side effects:
+ * - Reads/writes `localStorage` keys `pf_wallet_pk` and `pf_wallet_id`.
+ * - Calls adapter methods (`isInstalled`, `connect`, `disconnect`, `getCurrentAccount`, `signTransaction`).
+ * - Sets up a 3-second polling interval for account synchronization.
+ * - Calls `ensureMainnetConfirmed()` before signing/submitting transactions.
+ * - Updates shared wallet status via `useWalletStatus`.
+ *
+ * @returns An object containing the current wallet state and actions:
+ * - `publicKey`: The connected account's public key, or `null`.
+ * - `connect`: Connects to a given `WalletAdapter`.
+ * - `signAndSubmit`: Signs an XDR transaction and submits it to the network, returning the tx hash.
+ * - `disconnect`: Disconnects the active wallet and clears persisted state.
+ * - `error`: The current wallet error message, if any.
+ * - `connecting`: Whether a connection attempt is in progress.
+ * - `connectionStatus`: The current wallet connection status.
+ * - `ready`: Whether initial wallet revalidation has completed.
+ * - `activeAdapter`: The currently active `WalletAdapter`, or `null`.
+ *
+ * @example
+ * ```tsx
+ * function WalletButton() {
+ *   const { publicKey, connect, disconnect, activeAdapter } = useWallet();
+ *   if (publicKey) {
+ *     return <button onClick={disconnect}>Disconnect {publicKey.slice(0, 4)}…</button>;
+ *   }
+ *   return <button onClick={() => connect(AVAILABLE_WALLETS[0])}>Connect</button>;
+ * }
+ * ```
+ */
 export function useWallet() {
   const { t } = useI18n();
   const [publicKey, setPublicKey] = useState<string | null>(null);
