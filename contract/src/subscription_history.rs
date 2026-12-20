@@ -2,29 +2,49 @@ use soroban_sdk::{Address, Env, Vec};
 
 use crate::{ChargeRecord, DataKey, SUBSCRIPTION_TTL_LEDGERS};
 
-/// Maximum number of charge records retained per subscriber.
+/// Maximum number of charge entries retained per subscriber.
 const MAX_HISTORY: u32 = 12;
 
-/// Returns the detailed charge records for a subscriber (oldest → newest).
-///
-/// Reads the v4 `ChargeHistoryV2` key when present. When only the legacy
-/// timestamp-only `ChargeHistory` key exists (pre-v4 storage or an unmigrated
-/// slot), each timestamp is returned as a record with `amount = 0` and
-/// `fee = 0` so callers keep working before `migrate()` runs.
-pub fn get_charge_history_detailed(env: &Env, user: &Address) -> Vec<ChargeRecord> {
-    let v2_key = DataKey::ChargeHistoryV2(user.clone());
-    if let Some(records) = env
-        .storage()
+/// Reads the legacy timestamp-only history, if present.
+fn get_legacy_history(env: &Env, user: &Address) -> Option<Vec<u64>> {
+    env.storage()
         .persistent()
-        .get::<_, Vec<ChargeRecord>>(&v2_key)
-    {
+        .get(&DataKey::ChargeHistory(user.clone()))
+}
+
+/// Reads the detailed history, if the subscriber has been written or migrated
+/// to the v5 schema.
+fn get_detailed_raw(env: &Env, user: &Address) -> Option<Vec<ChargeRecord>> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::ChargeHistoryV2(user.clone()))
+}
+
+/// Returns the stored charge timestamps for a subscriber (oldest -> newest).
+///
+/// Compatibility getter: reads the v5 detailed records when present and falls
+/// back to the legacy timestamp vector for unmigrated subscribers.
+pub fn get_charge_history(env: &Env, user: &Address) -> Vec<u64> {
+    if let Some(records) = get_detailed_raw(env, user) {
+        let mut timestamps = Vec::new(env);
+        for record in records.iter() {
+            timestamps.push_back(record.timestamp);
+        }
+        return timestamps;
+    }
+    get_legacy_history(env, user).unwrap_or_else(|| Vec::new(env))
+}
+
+/// Returns the detailed charge records for a subscriber (oldest -> newest).
+///
+/// Legacy timestamp-only entries are returned with `amount = 0, fee = 0` until
+/// the v4 -> v5 migration converts them.
+pub fn get_charge_history_detailed(env: &Env, user: &Address) -> Vec<ChargeRecord> {
+    if let Some(records) = get_detailed_raw(env, user) {
         return records;
     }
-
-    let legacy_key = DataKey::ChargeHistory(user.clone());
-    let legacy: Option<Vec<u64>> = env.storage().persistent().get(&legacy_key);
-    let mut records: Vec<ChargeRecord> = Vec::new(env);
-    if let Some(timestamps) = legacy {
+    let mut records = Vec::new(env);
+    if let Some(timestamps) = get_legacy_history(env, user) {
         for timestamp in timestamps.iter() {
             records.push_back(ChargeRecord {
                 timestamp,
@@ -36,26 +56,22 @@ pub fn get_charge_history_detailed(env: &Env, user: &Address) -> Vec<ChargeRecor
     records
 }
 
-/// Returns the stored charge timestamps for a subscriber (oldest → newest).
-pub fn get_charge_history(env: &Env, user: &Address) -> Vec<u64> {
-    let records = get_charge_history_detailed(env, user);
-    let mut timestamps: Vec<u64> = Vec::new(env);
-    for record in records.iter() {
-        timestamps.push_back(record.timestamp);
-    }
-    timestamps
-}
-
 /// Returns the count of stored charge entries for a subscriber.
 pub fn get_charge_history_count(env: &Env, user: &Address) -> u32 {
-    get_charge_history_detailed(env, user).len()
+    if let Some(records) = get_detailed_raw(env, user) {
+        return records.len();
+    }
+    match get_legacy_history(env, user) {
+        Some(history) => history.len(),
+        None => 0,
+    }
 }
 
-/// Appends a charge record to the subscriber's charge history.
+/// Appends a charge record to the subscriber's history.
 /// Drops the oldest entry when the buffer exceeds `MAX_HISTORY`.
 ///
-/// Any legacy timestamp-only entry is folded into the new v4 buffer and the
-/// legacy key is removed, so one charge never leaves two history keys behind.
+/// Writes to `DataKey::ChargeHistoryV2` and removes the legacy timestamp key,
+/// so a subscriber never holds both shapes after a new charge.
 pub fn record_charge(env: &Env, user: &Address, timestamp: u64, amount: i128, fee: i128) {
     let mut history = get_charge_history_detailed(env, user);
 
@@ -81,38 +97,31 @@ pub fn record_charge(env: &Env, user: &Address, timestamp: u64, amount: i128, fe
         SUBSCRIPTION_TTL_LEDGERS / 2,
         SUBSCRIPTION_TTL_LEDGERS,
     );
-
-    let legacy_key = DataKey::ChargeHistory(user.clone());
-    if env.storage().persistent().has(&legacy_key) {
-        env.storage().persistent().remove(&legacy_key);
-    }
+    env.storage()
+        .persistent()
+        .remove(&DataKey::ChargeHistory(user.clone()));
 }
 
-/// Converts a subscriber's legacy timestamp-only charge history into the v4
-/// detailed format during `migrate()`. Legacy timestamps are kept as-is with
-/// `amount = 0` and `fee = 0` because those values were never stored.
+/// Converts a legacy timestamp-only history entry to the v5 detailed shape.
 ///
-/// Returns `true` when a legacy entry was converted. Already-migrated or
-/// history-less users return `false`, so repeated calls are safe.
+/// Idempotent: does nothing when `ChargeHistoryV2` already exists or when the
+/// subscriber has no legacy history. Returns `true` when a legacy entry was
+/// converted.
 pub fn migrate_charge_history(env: &Env, user: &Address) -> bool {
-    let v2_key = DataKey::ChargeHistoryV2(user.clone());
-    if env.storage().persistent().has(&v2_key) {
+    let detailed_key = DataKey::ChargeHistoryV2(user.clone());
+    if env.storage().persistent().has(&detailed_key) {
         return false;
     }
-
     let legacy_key = DataKey::ChargeHistory(user.clone());
-    let legacy: Option<Vec<u64>> = env.storage().persistent().get(&legacy_key);
-    let timestamps = match legacy {
-        Some(timestamps) => timestamps,
-        None => return false,
+    let Some(timestamps) = env
+        .storage()
+        .persistent()
+        .get::<_, Vec<u64>>(&legacy_key)
+    else {
+        return false;
     };
 
-    if timestamps.len() == 0 {
-        env.storage().persistent().remove(&legacy_key);
-        return false;
-    }
-
-    let mut records: Vec<ChargeRecord> = Vec::new(env);
+    let mut records = Vec::new(env);
     for timestamp in timestamps.iter() {
         records.push_back(ChargeRecord {
             timestamp,
@@ -120,42 +129,37 @@ pub fn migrate_charge_history(env: &Env, user: &Address) -> bool {
             fee: 0,
         });
     }
-
-    env.storage().persistent().set(&v2_key, &records);
-    env.storage().persistent().extend_ttl(
-        &v2_key,
-        SUBSCRIPTION_TTL_LEDGERS / 2,
-        SUBSCRIPTION_TTL_LEDGERS,
-    );
+    if !records.is_empty() {
+        env.storage().persistent().set(&detailed_key, &records);
+        env.storage().persistent().extend_ttl(
+            &detailed_key,
+            SUBSCRIPTION_TTL_LEDGERS / 2,
+            SUBSCRIPTION_TTL_LEDGERS,
+        );
+    }
     env.storage().persistent().remove(&legacy_key);
     true
 }
 
-/// Removes the ChargeHistory entries for a subscriber entirely.
-pub fn prune_charge_history(env: &Env, user: &Address) {
-    env.storage()
-        .persistent()
-        .remove(&DataKey::ChargeHistory(user.clone()));
-    env.storage()
-        .persistent()
-        .remove(&DataKey::ChargeHistoryV2(user.clone()));
-}
-
-/// Returns the current TTL (in ledgers) of the active ChargeHistory entry, or 0 if absent.
+/// ChargeHistory TTL helper.
+///
+/// - Test/testutils: real persistent TTL of the present key (`ChargeHistoryV2`
+///   first, then legacy `ChargeHistory`), or `0` if neither exists.
+/// - Production: always `0`. Soroban does not expose `get_ttl()` on-chain;
+///   callers must not treat `0` as “expired” or as a measured remaining TTL.
 pub fn get_charge_history_ttl(_env: &Env, _user: &Address) -> u32 {
     #[cfg(any(test, feature = "testutils"))]
     {
         use soroban_sdk::testutils::storage::Persistent;
-        let v2_key = DataKey::ChargeHistoryV2(_user.clone());
-        if _env.storage().persistent().has(&v2_key) {
-            return _env.storage().persistent().get_ttl(&v2_key);
+        let detailed_key = DataKey::ChargeHistoryV2(_user.clone());
+        if _env.storage().persistent().has(&detailed_key) {
+            return _env.storage().persistent().get_ttl(&detailed_key);
         }
-        let key = DataKey::ChargeHistory(_user.clone());
-        if _env.storage().persistent().has(&key) {
-            _env.storage().persistent().get_ttl(&key)
-        } else {
-            0
+        let legacy_key = DataKey::ChargeHistory(_user.clone());
+        if _env.storage().persistent().has(&legacy_key) {
+            return _env.storage().persistent().get_ttl(&legacy_key);
         }
+        0
     }
     #[cfg(not(any(test, feature = "testutils")))]
     {
@@ -163,14 +167,14 @@ pub fn get_charge_history_ttl(_env: &Env, _user: &Address) -> u32 {
     }
 }
 
-/// Clears the stored charge history for a subscriber.
+/// Clears the stored charge history for a subscriber (both key shapes).
 pub fn clear_charge_history(env: &Env, user: &Address) {
     env.storage()
         .persistent()
-        .remove(&DataKey::ChargeHistory(user.clone()));
+        .remove(&DataKey::ChargeHistoryV2(user.clone()));
     env.storage()
         .persistent()
-        .remove(&DataKey::ChargeHistoryV2(user.clone()));
+        .remove(&DataKey::ChargeHistory(user.clone()));
 }
 
 /// Returns a paginated slice of charge timestamps for a subscriber.
@@ -209,15 +213,51 @@ pub fn get_charge_history_page(
         return page;
     }
 
-    let end = if offset + effective_limit > total_ordered {
-        total_ordered
-    } else {
-        offset + effective_limit
-    };
-
-    for i in offset..end {
-        page.push_back(ordered_history.get(i).unwrap());
+    let start = u64::from(offset);
+    let end = (start + u64::from(effective_limit)).min(u64::from(total_ordered));
+    let mut index = start;
+    while index < end {
+        page.push_back(ordered_history.get(index as u32).unwrap());
+        index += 1;
     }
 
     page
+}
+
+/// Transfers the charge history from one subscriber to another.
+/// Moves the detailed entry when present, otherwise the legacy entry, clears
+/// the old address's keys, and extends TTL.
+pub fn transfer_charge_history(env: &Env, old_user: &Address, new_user: &Address) {
+    let old_detailed = DataKey::ChargeHistoryV2(old_user.clone());
+    let new_detailed = DataKey::ChargeHistoryV2(new_user.clone());
+    let old_legacy = DataKey::ChargeHistory(old_user.clone());
+    let new_legacy = DataKey::ChargeHistory(new_user.clone());
+
+    if let Some(records) = env
+        .storage()
+        .persistent()
+        .get::<DataKey, Vec<ChargeRecord>>(&old_detailed)
+    {
+        env.storage().persistent().set(&new_detailed, &records);
+        env.storage().persistent().extend_ttl(
+            &new_detailed,
+            SUBSCRIPTION_TTL_LEDGERS / 2,
+            SUBSCRIPTION_TTL_LEDGERS,
+        );
+    } else if let Some(history) = env
+        .storage()
+        .persistent()
+        .get::<DataKey, Vec<u64>>(&old_legacy)
+    {
+        env.storage().persistent().set(&new_legacy, &history);
+        env.storage().persistent().extend_ttl(
+            &new_legacy,
+            SUBSCRIPTION_TTL_LEDGERS / 2,
+            SUBSCRIPTION_TTL_LEDGERS,
+        );
+    }
+
+    // Clear the old address's history
+    env.storage().persistent().remove(&old_detailed);
+    env.storage().persistent().remove(&old_legacy);
 }

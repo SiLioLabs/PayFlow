@@ -1,6 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { writeFileSync } from "node:fs";
-import { fetchEventsFromRpc, ParsedRpcEvent } from "./rpc-client.js";
+import { fileURLToPath } from "node:url";
+import { fetchEventsFromRpc } from "./rpc-client.js";
+import { getFlag } from "./lib/cli.js";
 
 // ── Interface Definitions ───────────────────────────────────────────────────
 
@@ -74,25 +76,14 @@ class CommandLineArgs {
   outPath?: string;
   resubscriptionLogic: "new" | "retention" = "new";
 
-  constructor() {
-    const args = process.argv.slice(2);
-    for (let i = 0; i < args.length; i++) {
-      if (args[i] === "--format" && args[i + 1]) {
-        const f = args[++i].toLowerCase();
-        if (f === "json" || f === "csv") {
-          this.format = f;
-        }
-      } else if (args[i] === "--db" && args[i + 1]) {
-        this.dbPath = args[++i];
-      } else if (args[i] === "--out" && args[i + 1]) {
-        this.outPath = args[++i];
-      } else if (args[i] === "--resubscription-logic" && args[i + 1]) {
-        const r = args[++i].toLowerCase();
-        if (r === "new" || r === "retention") {
-          this.resubscriptionLogic = r;
-        }
-      }
-    }
+  constructor(argv: readonly string[] = process.argv.slice(2)) {
+    // Lenient on purpose (unchanged behaviour): unknown --format / logic values keep the defaults.
+    const f = getFlag(argv, "--format")?.toLowerCase();
+    if (f === "json" || f === "csv") this.format = f;
+    this.dbPath = getFlag(argv, "--db");
+    this.outPath = getFlag(argv, "--out");
+    const r = getFlag(argv, "--resubscription-logic")?.toLowerCase();
+    if (r === "new" || r === "retention") this.resubscriptionLogic = r;
   }
 }
 
@@ -391,7 +382,7 @@ export function calculateChurnAnalysis(
     }
   } else {
     // A user is active if their latest event <= referenceTime is "subscribed"
-    for (const [user, history] of userEvents.entries()) {
+    for (const [, history] of userEvents.entries()) {
       const eventsBeforeRef = history
         .filter((h) => h.timestamp <= referenceTime)
         .sort((a, b) => a.timestamp - b.timestamp);
@@ -424,14 +415,10 @@ export function calculateChurnAnalysis(
 // ── Main CLI Execution ────────────────────────────────────────────────────────
 
 async function main() {
-  // Only execute CLI parsing and output if called directly
-  const isMain =
-    process.argv[1]?.endsWith("/churn-analysis.ts") ||
-    process.argv[1]?.endsWith("\\churn-analysis.ts") ||
-    process.argv[1]?.endsWith("/churn-analysis.js") ||
-    process.argv[1]?.endsWith("\\churn-analysis.js") ||
-    process.argv[1]?.endsWith("scripts/churn-analysis.ts") ||
-    process.argv[1]?.endsWith("scripts/churn-analysis.js");
+  // Only execute CLI parsing and output if called directly — ESM entrypoint
+  // guard: `process.argv[1]` matches this file's path only on direct execution
+  // (`tsx churn-analysis.ts`), not when imported by tests/reports.
+  const isMain = process.argv[1] === fileURLToPath(import.meta.url);
   if (!isMain) return;
 
   const cli = new CommandLineArgs();
@@ -460,13 +447,13 @@ async function main() {
       hasSqlite = true;
       const rows = db
         .prepare(
-          `SELECT event_name, data, timestamp FROM events
+          `SELECT event_name, raw_data, timestamp FROM events
            WHERE event_name IN ('subscribed', 'cancelled', 'cancelled_with_refund')
            ORDER BY timestamp ASC`,
         )
         .all() as Array<{
         event_name: string;
-        data: string;
+        raw_data: string;
         timestamp: number;
       }>;
 

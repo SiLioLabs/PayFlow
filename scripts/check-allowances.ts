@@ -8,6 +8,8 @@
  * amount.  Checks run concurrently under a configurable cap; transient RPC
  * errors are retried with exponential backoff.
  *
+ * Rate-limit and retry defaults are imported from allowance-utils.ts (issue #1301).
+ *
  * Usage:
  *   tsx check-allowances.ts [options] [addresses...]
  *
@@ -39,12 +41,12 @@ import {
   xdr,
   Account,
 } from "@stellar/stellar-sdk";
+import { STROOPS_PER_XLM } from "./lib/contract-limits.js";
 import { MultiEndpointServer } from "./rpc-client.js";
 import { logger } from "./logger.js";
 import {
   withRetry,
   runConcurrent,
-  isTransientError,
   DefinitiveError,
   type AuditResult,
   type AllowanceCheckReport,
@@ -79,8 +81,14 @@ const FlowPayAddress = Address.fromString(CONTRACT_ID);
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function stroopsToXlm(stroops: string): string {
-  return (Number(stroops) / 10_000_000).toFixed(7);
+/**
+ * Convert stroops to XLM using STROOPS_PER_XLM from contract-limits.ts.
+ * NOTE: Only valid for XLM and XLM-derived SAC tokens.
+ * For other tokens query the token's decimals() entry-point instead.
+ */
+function stroopsToXlm(stroops: string | bigint): string {
+  const value = typeof stroops === "bigint" ? Number(stroops) : Number(stroops);
+  return (value / STROOPS_PER_XLM).toFixed(7);
 }
 
 function addressVal(addr: string): xdr.ScVal {

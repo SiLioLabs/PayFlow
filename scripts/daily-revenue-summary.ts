@@ -21,6 +21,7 @@
  */
 
 import { DatabaseSync } from "node:sqlite";
+import { getFlag, parseCommonFlags } from "./lib/cli.js";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { logger } from "./logger";
@@ -58,10 +59,7 @@ interface RevenueWebhookPayload {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function getArg(flag: string): string | undefined {
-  const idx = process.argv.indexOf(flag);
-  return idx !== -1 ? process.argv[idx + 1] : undefined;
-}
+const getArg = (flag: string): string | undefined => getFlag(process.argv.slice(2), flag);
 
 function utcDayBounds(dateStr: string): { startMs: number; endMs: number } {
   const startMs = new Date(`${dateStr}T00:00:00Z`).getTime();
@@ -164,7 +162,7 @@ async function sendWebhook(
 // ── Main ─────────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
-  const dbPath = getArg("--db") ?? process.env.INDEXER_DB ?? "indexer.db";
+  const dbPath = parseCommonFlags(process.argv.slice(2), { dbEnv: "INDEXER_DB", dbDefault: "indexer.db" }).db!;
   const dateArg = getArg("--date");
   const targetDate = dateArg ?? previousUtcDay();
   const webhookUrl = getArg("--webhook") ?? process.env.WEBHOOK_URL;
