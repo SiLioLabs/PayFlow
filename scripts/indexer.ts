@@ -103,6 +103,7 @@ import { checkForGap, refreshOpenGapMetric } from "./ledger-gaps.js";
 import { runMigrations, readSchemaVersion } from "./db/migrate.js";
 import { SCHEMA_VERSION } from "./db/migrations/index.js";
 import { SqliteStore, openIndexerStore, isPostgresUrl, redactDatabaseUrl, type IndexerStore } from "./db/store.js";
+import { decodeEvent } from "./generated/events.js";
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 
@@ -282,8 +283,12 @@ export function stableEventKey(raw: Record<string, unknown>): string | null {
 }
 
 /**
- * Convert a raw RPC event object into an IndexedEvent.
- * Returns null if the event cannot be meaningfully parsed (malformed topic).
+ * Convert a raw RPC event object into an IndexedEvent using the generated
+ * typed event decoders (see scripts/generated/events.ts).
+ *
+ * Returns null if the event cannot be meaningfully parsed (malformed topic or
+ * missing stable id). Unknown event names are NOT dropped here: they are
+ * decoded to the `unknown` variant and logged by the caller (parseAndDedup).
  */
 export function parseEvent(raw: Record<string, unknown>): IndexedEvent | null {
   const topic = raw["topic"] as unknown[] | undefined;
@@ -297,19 +302,46 @@ export function parseEvent(raw: Record<string, unknown>): IndexedEvent | null {
   const event_name = eventTopics[0]?.toString() ?? "";
   if (!event_name) return null;
 
-  const address = eventTopics[1]?.toString() ?? "";
+  const id = stableEventKey(raw);
+  if (!id) return null;
+
   const ledger = typeof raw["ledger"] === "number" ? raw["ledger"] : 0;
   const tx_hash = raw["txHash"] as string;
   const timestamp = parseTimestamp(raw);
-  const amount = extractAmount(raw["value"]);
 
-  const merchant = extractField(raw["value"], ["merchant", "merchant_id"]);
-  const fee_amount = extractField(raw["value"], ["fee_amount", "fee"]);
-  const token = extractField(raw["value"], ["token", "asset"]);
-  const result_code = extractField(raw["value"], ["result_code", "error", "error_code", "status"]);
+  const decoded = decodeEvent(eventTopics, raw["value"]);
 
-  const id = stableEventKey(raw);
-  if (!id) return null;
+  let address = eventTopics[1]?.toString() ?? "";
+  let amount: string | null = null;
+  let merchant: string | null = null;
+  let fee_amount: string | null = null;
+  let token: string | null = null;
+  let result_code: string | null = null;
+
+  if (decoded.kind !== "unknown") {
+    const data = decoded.data as Record<string, unknown>;
+    const pick = (fields: string[]): string | null => {
+      for (const field of fields) {
+        const candidate = data[field];
+        if (candidate !== undefined && candidate !== null) return String(candidate);
+      }
+      return null;
+    };
+    address = pick(["address", "user", "subscriber", "actor"]) ?? address;
+    amount = pick(["amount", "gross", "net", "fee"]);
+    merchant = pick(["merchant", "merchant_id"]);
+    fee_amount = pick(["fee_amount", "fee"]);
+    token = pick(["token", "asset"]);
+    result_code = pick(["result_code", "error", "error_code", "status"]);
+  } else {
+    // Unknown event: fall back to best-effort field extraction so the row is
+    // still persisted and observable rather than silently dropped.
+    amount = extractAmount(raw["value"]);
+    merchant = extractField(raw["value"], ["merchant", "merchant_id"]);
+    fee_amount = extractField(raw["value"], ["fee_amount", "fee"]);
+    token = extractField(raw["value"], ["token", "asset"]);
+    result_code = extractField(raw["value"], ["result_code", "error", "error_code", "status"]);
+  }
 
   let raw_data: string;
   try {
@@ -466,6 +498,26 @@ function parseAndDedup(
     if (!event) {
       unparsed++;
       continue;
+    }
+
+    // Log unknown events (decoder returned the `unknown` variant) so new or
+    // renamed contract events are observable instead of silently dropped.
+    const topic = raw["topic"] as unknown[] | undefined;
+    if (Array.isArray(topic) && topic.length > 0) {
+      const hasV2Marker = topic[topic.length - 1]?.toString() === "v2";
+      const eventTopics = hasV2Marker ? topic.slice(0, -1) : topic;
+      const decoded = decodeEvent(eventTopics, raw["value"]);
+      if (decoded.kind === "unknown") {
+        unparsed++;
+        logger.warn("Unknown contract event", {
+          event_name: event.event_name,
+          topics: topic,
+          value: raw["value"],
+          tx_hash: raw["txHash"],
+          ledger: raw["ledger"],
+          event_id: raw["id"],
+        });
+      }
     }
 
     // checkAndRecord returns true when this event (keyed by its stable id)

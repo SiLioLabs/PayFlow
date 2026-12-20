@@ -3,7 +3,7 @@ import { useWallet, AVAILABLE_WALLETS } from "./hooks/useWallet";
 import { useAccessibility } from "./hooks/useAccessibility";
 import { useRpcHealthContext } from "./context/RpcHealthContext";
 import { ToastProvider } from "./context/ToastContext";
-import { I18nProvider } from "./i18n";
+import { I18nProvider, useI18n } from "./i18n";
 import { useToast } from "./hooks/useToast";
 import SubscribeForm from "./components/SubscribeForm";
 import Dashboard from "./components/Dashboard";
@@ -33,8 +33,9 @@ const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 
 /** Accessible loading fallback used while a lazy route chunk is resolving. */
 function RouteFallback({ label }: { label: string }) {
+  const { t } = useI18n();
   return (
-    <div role="status" aria-live="polite" aria-label={`Loading ${label}`}>
+    <div role="status" aria-live="polite" aria-label={t("common.loadingLabel", { label })}>
       <div className="card" style={{ padding: "var(--space-6)" }}>
         <SkeletonBlock width="40%" height="var(--space-5)" style={{ marginBottom: "var(--space-4)" }} />
         <SkeletonBlock width="80%" height="var(--space-4)" style={{ marginBottom: "var(--space-3)" }} />
@@ -47,6 +48,7 @@ function RouteFallback({ label }: { label: string }) {
 type Tab = "dashboard" | "subscribe" | "merchant" | "admin";
 
 function AppInner() {
+  const { t } = useI18n();
   const {
     publicKey,
     connect,
@@ -101,10 +103,10 @@ function AppInner() {
     wasOnline.current = isOnline;
     announce(
       isOnline
-        ? "Back online. Wallet actions are available again."
-        : "You are offline. Wallet actions are unavailable."
+        ? t("common.backOnline")
+        : t("common.offlineUnavailable")
     );
-  }, [isOnline, announce]);
+  }, [isOnline, announce, t]);
 
   // Combine configuration and network validation into a single actionable gate
   let gatePassed = true;
@@ -115,14 +117,17 @@ function AppInner() {
     gateError = contractIdError;
   } else if (publicKey && !networkMatch) {
     gatePassed = false;
-    gateError = `Wallet is on "${walletNetwork}" — app expects a different network. Please switch your wallet network to match "${import.meta.env.VITE_NETWORK_PASSPHRASE || "testnet"}".`;
+    gateError = t("errors.networkMismatch", {
+      walletNetwork,
+      expectedNetwork: import.meta.env.VITE_NETWORK_PASSPHRASE || "testnet",
+    });
   }
 
   useEffect(() => {
     if (gateError) {
-      announce?.(`Configuration Warning: ${gateError}`);
+      announce?.(t("common.configurationWarning", { error: gateError }));
     }
-  }, [gateError, announce]);
+  }, [gateError, announce, t]);
 
   async function handleSelectWallet(adapter: WalletAdapter) {
     setShowWalletModal(false);
@@ -149,9 +154,9 @@ function AppInner() {
 
       {/* Header — NetworkBadge is persistent in shell so users always see Testnet/Mainnet */}
       <div style={{ marginBottom: 32, textAlign: "center" }}>
-        <h1 style={{ fontSize: 28, fontWeight: 800, color: "#a78bfa" }}>⚡ PayFlow</h1>
+        <h1 style={{ fontSize: 28, fontWeight: 800, color: "#a78bfa" }}>{t("common.appTitle")}</h1>
         <p style={{ color: "#64748b", marginTop: 6, fontSize: 14 }}>
-          Decentralized recurring payments on Stellar
+          {t("common.appTagline")}
         </p>
         <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
           <NetworkBadge />
@@ -166,7 +171,7 @@ function AppInner() {
           data-testid="gate-warning"
         >
           <p style={{ color: "var(--color-danger-text)", fontSize: 13 }}>
-            ⚠ <strong>Configuration/Network Gate Warning:</strong> {gateError}
+            ⚠ <strong>{t("common.gateWarningTitle")}</strong> {gateError}
           </p>
         </div>
       )}
@@ -190,16 +195,16 @@ function AppInner() {
           }}
         >
           <span style={{ fontSize: 13 }}>
-            ⚠️ RPC endpoint is unreachable. Try a different endpoint.
+            {t("errors.rpcUnreachable")}
           </span>
           <button
             className="btn-secondary"
             onClick={() => setShowRpcSettings(true)}
             data-testid="rpc-failure-banner-change-btn"
-            aria-label="Try a different RPC endpoint"
+            aria-label={t("common.tryDifferentRpcAria")}
             style={{ fontSize: 12, padding: "4px 8px", whiteSpace: "nowrap" }}
           >
-            Try a different endpoint
+            {t("common.tryDifferentEndpoint")}
           </button>
         </div>
       )}
@@ -215,8 +220,7 @@ function AppInner() {
           }}
         >
           <p style={{ color: "var(--color-warning-text)", fontSize: 13, fontWeight: 600 }}>
-            ⚠ Mainnet mode — real funds at risk. Please confirm you intend to use Mainnet before
-            continuing.
+            {t("common.mainnetWarning")}
           </p>
           <button
             onClick={confirmMainnet}
@@ -224,7 +228,7 @@ function AppInner() {
             style={{ marginTop: 12 }}
             data-testid="confirm-mainnet-btn"
           >
-            I understand, continue on Mainnet
+            {t("common.confirmMainnet")}
           </button>
         </div>
       )}
@@ -261,8 +265,8 @@ function AppInner() {
             <button
               type="button"
               className="btn-secondary"
-              aria-label="Show keyboard shortcuts"
-              title="Keyboard shortcuts"
+              aria-label={t("common.showKeyboardShortcuts")}
+              title={t("common.keyboardShortcuts")}
               onClick={() => setShowShortcutHelp(true)}
             >
               ?
@@ -317,7 +321,7 @@ function AppInner() {
               hidden={tab !== "merchant"}
             >
               {tab === "merchant" && (
-                <Suspense fallback={<RouteFallback label="merchant dashboard" />}>
+                <Suspense fallback={<RouteFallback label={t("common.merchantDashboard")} />}>
                   <MerchantDashboard
                     key={publicKey}
                     merchantKey={publicKey}
@@ -336,7 +340,7 @@ function AppInner() {
                 hidden={tab !== "admin"}
               >
                 {tab === "admin" && (
-                  <Suspense fallback={<RouteFallback label="admin dashboard" />}>
+                  <Suspense fallback={<RouteFallback label={t("common.adminDashboard")} />}>
                     <AdminDashboard
                       key={publicKey}
                       publicKey={publicKey}

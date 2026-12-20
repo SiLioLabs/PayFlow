@@ -15,6 +15,7 @@ import {
   stableEventKey,
   type EventSource,
 } from "../indexer.js";
+import { decodeContractEvent } from "../generated/contract-events.js";
 import { SCHEMA_VERSION } from "../db/migrations/index.js";
 import { SqliteStore, PostgresStore, type IndexerStore } from "../db/store.js";
 
@@ -109,6 +110,42 @@ describe("event schema versions", () => {
 
     expect(legacy).toMatchObject({ event_name: "charged", address: "GUSER90010", schema_version: 1 });
     expect(current).toMatchObject({ event_name: "charged", address: "GUSER90110", schema_version: 2 });
+  });
+
+  it("decodes known events through the generated decoders", () => {
+    const raw = rpcEvent(920, 1, 0, 0, "charged");
+    const decoded = decodeContractEvent(raw);
+    expect(decoded).not.toBeNull();
+    expect(decoded).toMatchObject({ name: "charged", schemaVersion: 1 });
+    expect(decoded!.fields).toMatchObject({ address: "GUSER92010", amount: "100" });
+
+    const v2Raw = rpcEvent(921, 1, 0, 0, "charged");
+    v2Raw.topic = [...v2Raw.topic, "v2"];
+    const v2Decoded = decodeContractEvent(v2Raw);
+    expect(v2Decoded).toMatchObject({ name: "charged", schemaVersion: 2 });
+    expect(v2Decoded!.fields).toMatchObject({ address: "GUSER92110", amount: "100" });
+  });
+
+  it("routes unrecognized event names to the unknown branch and logs them", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const raw = rpcEvent(930, 1, 0, 0, "totally_new_event");
+      expect(decodeContractEvent(raw)).toBeNull();
+
+      const db = openDatabase(dbFile);
+      initSchema(db);
+      const result = indexEvents(db, new EventDedupCache(), [raw]);
+      db.close();
+
+      expect(result.unknown).toBe(1);
+      expect(result.written).toBe(0);
+      expect(warn).toHaveBeenCalled();
+      const logged = warn.mock.calls.map((args) => args.join(" ")).join("\n");
+      expect(logged).toContain("totally_new_event");
+      expect(logged).toContain("GUSER93010");
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("persists the wire version for legacy and versioned events", () => {
