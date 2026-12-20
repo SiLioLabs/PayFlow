@@ -1,5 +1,5 @@
 #![no_std]
-#![allow(clippy::too_many_arguments, clippy::inconsistent_digit_grouping)]
+#![allow(clippy::inconsistent_digit_grouping)]
 
 #[cfg(test)]
 extern crate std;
@@ -14,6 +14,7 @@ extern crate std;
 mod admin;
 mod batch;
 #[cfg(feature = "bench")]
+#[path = "test/bench.rs"]
 mod bench;
 mod caps;
 mod charge_exec;
@@ -28,6 +29,7 @@ mod min_interval;
 mod multi_subscription;
 mod referral;
 #[cfg(test)]
+#[path = "test/scenario.rs"]
 mod scenario;
 mod spending_limit;
 mod storage;
@@ -37,12 +39,16 @@ mod subscription_history;
 mod subscription_metadata;
 mod test;
 #[cfg(test)]
+#[path = "test/test_keeper.rs"]
 mod test_keeper;
 #[cfg(test)]
+#[path = "test/test_migration.rs"]
 mod test_migration;
 #[cfg(test)]
+#[path = "test/test_pause_matrix.rs"]
 mod test_pause_matrix;
 #[cfg(test)]
+#[path = "test/test_subscription_limits.rs"]
 mod test_subscription_limits;
 mod trial;
 mod types;
@@ -273,6 +279,7 @@ impl FlowPay {
     //
     // Stores the subscription, refreshes its TTL, updates active subscription
     // count and referral storage, and emits `subscribed`.
+    #[expect(clippy::too_many_arguments)]
     pub fn subscribe(
         env: Env,
         user: Address,
@@ -283,20 +290,33 @@ impl FlowPay {
         trial_period: Option<u64>,
         referrer: Option<Address>,
     ) {
-        subscribe_inner(
-            &env,
+        Self::subscribe_with_params(
+            env,
             user,
-            merchant,
-            amount,
-            interval,
-            token,
-            trial_period,
-            referrer,
-            None,
-            None,
+            SubscribeParams {
+                merchant,
+                amount,
+                interval,
+                token,
+                trial_period,
+                referrer,
+                max_cycles: None,
+                end_at: None,
+                label: None,
+            },
         );
     }
 
+    /// Creates a subscription with all supported optional settings.
+    ///
+    /// This is the canonical subscription entrypoint. The legacy `subscribe`,
+    /// `subscribe_with_metadata`, and `subscribe_with_end_conditions` methods
+    /// remain available as wrappers.
+    pub fn subscribe_with_params(env: Env, user: Address, params: SubscribeParams) {
+        subscribe_inner(&env, user, params);
+    }
+
+    #[expect(clippy::too_many_arguments)]
     pub fn subscribe_with_metadata(
         env: Env,
         user: Address,
@@ -308,24 +328,21 @@ impl FlowPay {
         referrer: Option<Address>,
         label: String,
     ) {
-        if label.len() > 64 {
-            env.panic_with_error(ContractError::MetadataLabelTooLong);
-        }
-
-        subscribe_inner(
-            &env,
-            user.clone(),
-            merchant,
-            amount,
-            interval,
-            token,
-            trial_period,
-            referrer,
-            None,
-            None,
+        Self::subscribe_with_params(
+            env,
+            user,
+            SubscribeParams {
+                merchant,
+                amount,
+                interval,
+                token,
+                trial_period,
+                referrer,
+                max_cycles: None,
+                end_at: None,
+                label: Some(label),
+            },
         );
-
-        let _ = subscription_metadata::set_metadata(&env, &user, label);
     }
 
     /// Creates a fixed-term subscription with optional `max_cycles` and/or
@@ -341,6 +358,7 @@ impl FlowPay {
     // # Auth
     //
     // Requires authorization from `user`.
+    #[expect(clippy::too_many_arguments)]
     pub fn subscribe_with_end_conditions(
         env: Env,
         user: Address,
@@ -353,17 +371,20 @@ impl FlowPay {
         max_cycles: Option<u32>,
         end_at: Option<u64>,
     ) {
-        subscribe_inner(
-            &env,
+        Self::subscribe_with_params(
+            env,
             user,
-            merchant,
-            amount,
-            interval,
-            token,
-            trial_period,
-            referrer,
-            max_cycles,
-            end_at,
+            SubscribeParams {
+                merchant,
+                amount,
+                interval,
+                token,
+                trial_period,
+                referrer,
+                max_cycles,
+                end_at,
+                label: None,
+            },
         );
     }
 
@@ -2817,28 +2838,12 @@ fn pay_per_use_inner(env: &Env, user: Address, amount: i128, recipient: Option<A
     fee::settle_pay_per_use(env, &user, &sub.token, &recipient, &plan);
 }
 
-fn subscribe_inner(
-    env: &Env,
-    user: Address,
-    merchant: Address,
-    amount: i128,
-    interval: u64,
-    token: Address,
-    trial_period: Option<u64>,
-    referrer: Option<Address>,
-    max_cycles: Option<u32>,
-    end_at: Option<u64>,
-) {
-    let sub = prepare_subscription(
-        env,
-        &user,
-        merchant,
-        amount,
-        interval,
-        token.clone(),
-        trial_period,
-        referrer.clone(),
-    );
+fn subscribe_inner(env: &Env, user: Address, params: SubscribeParams) {
+    if params.label.as_ref().is_some_and(|label| label.len() > 64) {
+        env.panic_with_error(ContractError::MetadataLabelTooLong);
+    }
+
+    let sub = prepare_subscription(env, &user, &params);
     // `prepare_subscription` already performed every validation above
     // (TTL bump, migration gate, address/amount/interval/token checks, the
     // whitelist and pause gates, `user.require_auth()` and the allowance
@@ -2848,10 +2853,10 @@ fn subscribe_inner(
     let merchant = &sub.merchant;
 
     let now = env.ledger().timestamp();
-    if max_cycles == Some(0) || end_at.is_some_and(|end| end <= now) {
+    if params.max_cycles == Some(0) || params.end_at.is_some_and(|end| end <= now) {
         env.panic_with_error(crate::errors::ContractErrorExt::InvalidEndCondition);
     }
-    let trial_duration = trial_period.unwrap_or(0);
+    let trial_duration = params.trial_period.unwrap_or(0);
     if trial_duration > 0 {
         // Marked used here, at grant time — not on trial completion — so a
         // cancel followed by re-subscribing with a new trial_period cannot
@@ -2891,29 +2896,13 @@ fn subscribe_inner(
 
     // Every subscribe replaces the end conditions: a plain `subscribe` after a
     // fixed-term one must not inherit the old cycle count or end date.
-    if max_cycles.is_some() || end_at.is_some() {
+    if params.max_cycles.is_some() || params.end_at.is_some() {
         storage::set_subscription_terms(
             env,
             &user,
             &SubscriptionTerms {
-                max_cycles,
-                end_at,
-                charges_made: 0,
-            },
-        );
-    } else {
-        storage::remove_subscription_terms(env, &user);
-    }
-
-    // Every subscribe replaces the end conditions: a plain `subscribe` after a
-    // fixed-term one must not inherit the old cycle count or end date.
-    if max_cycles.is_some() || end_at.is_some() {
-        storage::set_subscription_terms(
-            env,
-            &user,
-            &SubscriptionTerms {
-                max_cycles,
-                end_at,
+                max_cycles: params.max_cycles,
+                end_at: params.end_at,
                 charges_made: 0,
             },
         );
@@ -2927,7 +2916,7 @@ fn subscribe_inner(
         subscription_count::increment(env);
         subscription_count::append_subscriber_index(env, &user);
     }
-    referral::store_referral(env, &user, &referrer);
+    referral::store_referral(env, &user, &params.referrer);
     // Mirrors the decrement above: increment for a brand-new (or previously
     // inactive) subscription, or when the user switched merchants. A
     // same-merchant re-subscribe of an active subscription is skipped so
@@ -2936,63 +2925,61 @@ fn subscribe_inner(
         merchant_stats::increment_subscriber_count_with_user(env, &sub.merchant, &user);
     }
     events::publish_subscribed(env, &user, &sub);
+
+    if let Some(label) = params.label {
+        let _ = subscription_metadata::set_metadata(env, &user, label);
+    }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn prepare_subscription(
     env: &Env,
     user: &Address,
-    merchant: Address,
-    amount: i128,
-    interval: u64,
-    token: Address,
-    trial_period: Option<u64>,
-    referrer: Option<Address>,
+    params: &SubscribeParams,
 ) -> Subscription {
     bump_instance_ttl(env);
     migration::require_current_version(env);
-    validation::require_valid_subscribe_addresses(env, user, &merchant);
+    validation::require_valid_subscribe_addresses(env, user, &params.merchant);
     user.require_auth();
 
-    if whitelist::is_whitelist_enabled(env) && !whitelist::is_whitelisted(env, &merchant) {
+    if whitelist::is_whitelist_enabled(env) && !whitelist::is_whitelisted(env, &params.merchant) {
         env.panic_with_error(ContractError::MerchantNotWhitelisted);
     }
 
-    if whitelist::is_frozen(env, &merchant) {
+    if whitelist::is_frozen(env, &params.merchant) {
         env.panic_with_error(ContractError::MerchantFrozen);
     }
 
     // Prevent new subscriptions when contract is paused
     ensure_contract_not_paused(env);
 
-    validation::require_valid_amount(env, amount);
-    validation::validate_interval(env, interval);
+    validation::require_valid_amount(env, params.amount);
+    validation::validate_interval(env, params.interval);
 
-    if !validation::is_contract_address(&token) {
+    if !validation::is_contract_address(&params.token) {
         env.panic_with_error(ContractError::InvalidTokenAddress);
     }
 
-    validation::check_allowance(env, user, &token, amount);
+    validation::check_allowance(env, user, &params.token, params.amount);
 
     let now = env.ledger().timestamp();
-    let trial_duration = trial_period.unwrap_or(0);
+    let trial_duration = params.trial_period.unwrap_or(0);
     let last_charged = now
         .checked_add(trial_duration)
         .unwrap_or_else(|| env.panic_with_error(ContractError::ArithmeticOverflow));
 
     last_charged
-        .checked_add(interval)
+        .checked_add(params.interval)
         .unwrap_or_else(|| env.panic_with_error(ContractError::ArithmeticOverflow));
 
     Subscription {
-        merchant,
-        amount,
-        interval,
+        merchant: params.merchant.clone(),
+        amount: params.amount,
+        interval: params.interval,
         last_charged,
         active: true,
         paused: false,
-        token,
-        referrer,
+        token: params.token.clone(),
+        referrer: params.referrer.clone(),
         label: Symbol::new(env, ""),
         trial_duration,
         created_at: now,
