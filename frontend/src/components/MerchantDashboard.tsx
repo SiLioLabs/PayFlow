@@ -23,6 +23,7 @@ import RevenueExport from "./RevenueExport";
 import { MerchantSubscriberSkeleton } from "./Skeleton";
 import ErrorRecovery from "./ErrorRecovery";
 import LastUpdated from "./LastUpdated";
+import ErrorBoundary from "./ErrorBoundary";
 
 const SUBSCRIBER_ROW_HEIGHT = 72;
 const SUBSCRIBER_LIST_HEIGHT = 400;
@@ -158,30 +159,35 @@ export default function MerchantDashboard({
         />
       </div>
 
-      <div
-        className={`merchant-stats-grid grid gap-4 mb-6${isMobile ? " grid-cols-1" : " grid-cols-2"}`}
-      >
-        <div className="card">
-          <span className="text-sm text-muted block mb-1">Total Revenue Earned</span>
-          <span className="text-2xl font-bold" data-testid="merchant-total-revenue">
-            {displayCurrentAmount(revenue)}
-          </span>
-          <p className="text-xs text-muted mt-2">
-            Non-custodial: Revenue is transferred directly to your wallet upon each charge.
-          </p>
+      <ErrorBoundary section="Revenue summary">
+        <div
+          className={`merchant-stats-grid grid gap-4 mb-6${isMobile ? " grid-cols-1" : " grid-cols-2"}`}
+        >
+          <div className="card">
+            <span className="text-sm text-muted block mb-1">Total Revenue Earned</span>
+            <span className="text-2xl font-bold" data-testid="merchant-total-revenue">
+              {displayCurrentAmount(revenue)}
+            </span>
+            <p className="text-xs text-muted mt-2">
+              Non-custodial: Revenue is transferred directly to your wallet upon each charge.
+            </p>
+          </div>
+          <div className="card">
+            <span className="text-sm text-muted block mb-2">Last 7 Days Revenue</span>
+            <RevenueSparkline history={revenueHistory} />
+          </div>
         </div>
-        <div className="card">
-          <span className="text-sm text-muted block mb-2">Last 7 Days Revenue</span>
-          <RevenueSparkline history={revenueHistory} />
-        </div>
-      </div>
+      </ErrorBoundary>
 
-      <RevenueExport merchantKey={merchantKey} totalRevenue={revenue} />
+      <ErrorBoundary section="Revenue export">
+        <RevenueExport merchantKey={merchantKey} totalRevenue={revenue} />
+      </ErrorBoundary>
 
       {error && <ErrorRecovery error={error} />}
 
       {tx.error && <ErrorRecovery error={tx.error} />}
 
+      <ErrorBoundary section="Subscriber table">
       {subscribers.length === 0 ? (
         <div className="card">
           <p className="no-sub-text">
@@ -277,38 +283,43 @@ export default function MerchantDashboard({
           </div>
         </div>
       )}
+      </ErrorBoundary>
 
       {/* Real-time event feed for merchant activity (Issue #46) */}
-      <EventFeed
-        address={merchantKey}
-        eventName="charged"
-        title="Live Charge Events"
-        maxEvents={25}
-      />
+      <ErrorBoundary section="Event feed">
+        <EventFeed
+          address={merchantKey}
+          eventName="charged"
+          title="Live Charge Events"
+          maxEvents={25}
+        />
+      </ErrorBoundary>
 
       {/* Subscriber data export (Issue #48) */}
       {subscribers.length > 0 && (
-        <div className="card">
-          <div className="flex-between mb-4">
-            <div>
-              <h3 className="text-lg font-semibold">Export Subscriber Data</h3>
-              <p className="text-sm text-muted">
-                Download subscriber list for accounting or external reporting.
-              </p>
+        <ErrorBoundary section="Subscriber export">
+          <div className="card">
+            <div className="flex-between mb-4">
+              <div>
+                <h3 className="text-lg font-semibold">Export Subscriber Data</h3>
+                <p className="text-sm text-muted">
+                  Download subscriber list for accounting or external reporting.
+                </p>
+              </div>
             </div>
+            <SubscriptionExport
+              data={subscribers.map((s) => ({
+                subscriber: s.subscriber,
+                amount_stroops: s.amount,
+                interval_seconds: s.interval,
+                last_charged: s.lastCharged,
+                next_charge_at: s.nextChargeAt,
+              }))}
+              filename={`subscribers-${merchantKey.slice(0, 8)}`}
+              label="Export Subscribers"
+            />
           </div>
-          <SubscriptionExport
-            data={subscribers.map((s) => ({
-              subscriber: s.subscriber,
-              amount_stroops: s.amount,
-              interval_seconds: s.interval,
-              last_charged: s.lastCharged,
-              next_charge_at: s.nextChargeAt,
-            }))}
-            filename={`subscribers-${merchantKey.slice(0, 8)}`}
-            label="Export Subscribers"
-          />
-        </div>
+        </ErrorBoundary>
       )}
     </div>
   );

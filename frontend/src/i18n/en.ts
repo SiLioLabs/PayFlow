@@ -128,4 +128,19 @@ export const en: Record<string, string> = {
   "error.freezeReasonTooLong": "Merchant freeze reason must be 128 bytes or fewer.",
   "error.archived": "Your subscription data has been archived by the Stellar network. Use Restore to recover it.",
   "error.requireAuth": "Wallet authorization required. Connect as the contract admin.",
+
+  // ── Section error boundaries ───────────────────────────────────────────────
+  "errorBoundary.section.title": "Something went wrong",
+  "errorBoundary.section.message": "This section couldn't be displayed. Please try again.",
+  "errorBoundary.tryAgain": "Try again",
+  "errorBoundary.section.subscriptionCard": "Subscription card",
+  "errorBoundary.section.history": "Subscription history",
+  "errorBoundary.section.merchantTable": "Merchant table",
+  "errorBoundary.section.eventFeed": "Event feed",
+  "errorBoundary.section.notifications": "Notification centre",
+  "errorBoundary.section.adminPanel": "Admin panel",
+  "errorBoundary.section.adminFees": "Fee configuration",
+  "errorBoundary.section.adminMerchants": "Merchant management",
+  "errorBoundary.section.adminPause": "Contract pause controls",
+  "errorBoundary.section.adminAdmin": "Admin transfer",
 };
