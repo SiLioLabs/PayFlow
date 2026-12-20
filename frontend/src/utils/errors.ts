@@ -138,6 +138,8 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   "error(contract, #59)": "Operator cannot be the contract address.",
   "error(contract, #60)": "Pause length exceeds the maximum the admin has configured.",
   "error(contract, #61)": "Subscription end conditions must allow at least one future charge.",
+  "error(contract, #62)": "Grace period bounds are invalid: the minimum must not exceed the maximum.",
+  "error(contract, #63)": "Merchant grace period must be within the configured bounds.",
 
   // ── Bare-code aliases ──────────────────────────────────────────────────────
   // For transports that surface just the number ("#18", "ContractError #18").

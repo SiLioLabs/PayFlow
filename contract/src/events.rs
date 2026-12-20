@@ -697,6 +697,33 @@ pub fn publish_grace_period_committed(env: &Env, seconds: u64) {
     publish_versioned(env, (Symbol::new(env, "grace_period_committed"),), seconds);
 }
 
+/// Publishes `merchant_grace_period_set(merchant, seconds)` when a merchant
+/// sets or clears its grace period override (`None` clears it).
+pub fn publish_merchant_grace_period_set(
+    env: &Env,
+    merchant: &Address,
+    seconds: Option<u64>,
+) {
+    publish_versioned(
+        env,
+        (
+            Symbol::new(env, "merchant_grace_period_set"),
+            merchant.clone(),
+        ),
+        seconds,
+    );
+}
+
+/// Publishes `grace_period_bounds_set(min_seconds, max_seconds)` when the
+/// admin updates the bounds merchants must stay within.
+pub fn publish_grace_period_bounds_set(env: &Env, min_seconds: u64, max_seconds: u64) {
+    publish_versioned(
+        env,
+        (Symbol::new(env, "grace_period_bounds_set"),),
+        (min_seconds, max_seconds),
+    );
+}
+
 pub fn publish_subscription_auto_resumed(env: &Env, user: &Address) {
     publish_versioned(
         env,

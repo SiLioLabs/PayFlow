@@ -104,9 +104,9 @@ Source: `contract/src/lib.rs`, `contract/src/storage.rs`, `DataKey::ContractPaus
 
 ### Charge Grace Window
 
-A time window after the scheduled billing time during which a charge is still considered valid. If the grace period elapses, charging returns a grace-related error/result. The window is controlled by grace-period proposal and commit calls.
+A time window after the scheduled billing time during which a charge is still considered valid. If the grace period elapses, charging returns a grace-related error/result. The window is controlled by grace-period proposal and commit calls and can be overridden per merchant within admin-configured bounds.
 
-Source: `contract/src/grace.rs`, `ContractError::GracePeriodElapsed`, `DataKey::GracePeriod`.
+Source: `contract/src/grace.rs`, `ContractError::GracePeriodElapsed`, `DataKey::GracePeriod`, `DataKey::MerchantGracePeriod`.
 
 ### Charge History
 
@@ -226,9 +226,9 @@ See also: [Merchant Fee Recipient](#merchant-fee-recipient), [Protocol Fee](#pro
 
 ### Grace Period
 
-The configured grace duration (in seconds) applied to recurring charge eligibility. During the grace period, charges are accepted even if they occur shortly after the scheduled time. After the grace period elapses, charging is prevented.
+The configured grace duration (in seconds) applied to recurring charge eligibility. During the grace period, charges are accepted even if they occur shortly after the scheduled time. After the grace period elapses, charging is prevented. The contract-wide value is the fallback; each merchant can set an optional override bounded by admin-configured limits, and `get_effective_grace_period(merchant)` returns the value actually applied to that merchant's charges.
 
-Source: `contract/src/grace.rs`, `DataKey::GracePeriod`.
+Source: `contract/src/grace.rs`, `DataKey::GracePeriod`, `DataKey::MerchantGracePeriod`, `get_effective_grace_period`.
 
 ### Grace Period Proposal / Commit
 

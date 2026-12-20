@@ -208,7 +208,7 @@ pub(crate) fn dry_run_skip_precheck(
         return (DryRunSkipOutcome::NotDue, None);
     }
 
-    let grace_period = grace::get_grace_period(env);
+    let grace_period = grace::get_effective_grace_period(env, &sub.merchant);
     if grace_period > 0 && now > next.saturating_add(grace_period) {
         return (DryRunSkipOutcome::GracePeriodElapsed, None);
     }

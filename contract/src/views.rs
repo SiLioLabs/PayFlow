@@ -75,7 +75,7 @@ pub fn get_subscription_health(env: &Env, user: &Address) -> SubscriptionHealth 
 
     let next_charge = charge_exec::compute_next_charge_at(&sub);
     let now = env.ledger().timestamp();
-    let grace = grace::get_grace_period(env);
+    let grace = grace::get_effective_grace_period(env, &sub.merchant);
 
     let within_grace = if let Some(next) = next_charge {
         // Mirror is_charge_due semantics exactly:
@@ -197,7 +197,7 @@ pub fn is_charge_due(env: &Env, user: &Address) -> bool {
     if now < next {
         return false;
     }
-    let grace = grace::get_grace_period(env);
+    let grace = grace::get_effective_grace_period(env, &sub.merchant);
     grace == 0 || now <= next.saturating_add(grace)
 }
 

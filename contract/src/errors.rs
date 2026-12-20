@@ -174,4 +174,10 @@ pub enum ContractErrorExt {
     /// Returned by `subscribe_with_end_conditions` when `max_cycles` is
     /// `Some(0)` or `end_at` is not in the future.
     InvalidEndCondition = 61,
+    /// Returned by `set_grace_period_bounds` when `min_seconds > max_seconds`
+    /// or `max_seconds` exceeds the overflow-safe grace cap.
+    InvalidGracePeriodBounds = 62,
+    /// Returned by `set_merchant_grace_period` when the requested value is
+    /// outside the admin-configured merchant grace period bounds.
+    MerchantGracePeriodOutOfBounds = 63,
 }

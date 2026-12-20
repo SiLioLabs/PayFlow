@@ -1408,3 +1408,379 @@ fn test_storage_footprint_covers_every_per_user_key() {
     assert!(!footprint.entries.get(2).unwrap().present); // metadata
     assert!(!footprint.entries.get(10).unwrap().present); // daily_limit
 }
+
+// ─────────────────────────────────────────────────────────────
+// Issue #1598: per-merchant grace period override and admin bounds
+// ─────────────────────────────────────────────────────────────
+
+#[test]
+fn test_merchant_grace_bounds_defaults_and_admin_configure() {
+    let (env, contract_id, _token_addr, admin, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    env.as_contract(&contract_id, || {
+        storage::set_admin(&env, &admin);
+    });
+
+    assert_eq!(client.get_grace_period_bounds(), (0, u64::MAX / 2));
+    assert_eq!(client.get_grace_period(), 0);
+    assert_eq!(client.get_merchant_grace_period(&merchant), None);
+    assert_eq!(client.get_effective_grace_period(&merchant), 0);
+
+    client.set_grace_period_bounds(&60, &3600);
+    assert_eq!(client.get_grace_period_bounds(), (60, 3600));
+
+    // Global grace applies only while no merchant override is stored.
+    client.propose_grace_period(&120);
+    client.commit_grace_period();
+    assert_eq!(client.get_effective_grace_period(&merchant), 120);
+
+    client.set_merchant_grace_period(&merchant, &Some(60));
+    assert_eq!(client.get_merchant_grace_period(&merchant), Some(60));
+    assert_eq!(client.get_effective_grace_period(&merchant), 60);
+
+    client.set_merchant_grace_period(&merchant, &Some(3600));
+    assert_eq!(client.get_effective_grace_period(&merchant), 3600);
+
+    // Clearing restores fallback to the contract-wide grace period.
+    client.set_merchant_grace_period(&merchant, &None);
+    assert_eq!(client.get_merchant_grace_period(&merchant), None);
+    assert_eq!(client.get_effective_grace_period(&merchant), 120);
+}
+
+#[test]
+fn test_merchant_grace_period_outside_bounds_is_rejected() {
+    let (env, contract_id, _token_addr, admin, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    env.as_contract(&contract_id, || {
+        storage::set_admin(&env, &admin);
+    });
+
+    client.set_grace_period_bounds(&60, &3600);
+
+    assert_eq!(
+        client.try_set_merchant_grace_period(&merchant, &Some(59)),
+        Err(Ok(soroban_sdk::Error::from_contract_error(63)))
+    );
+    assert_eq!(
+        client.try_set_merchant_grace_period(&merchant, &Some(3601)),
+        Err(Ok(soroban_sdk::Error::from_contract_error(63)))
+    );
+    assert_eq!(client.get_merchant_grace_period(&merchant), None);
+
+    // Both bounds are inclusive.
+    client.set_merchant_grace_period(&merchant, &Some(60));
+    assert_eq!(client.get_merchant_grace_period(&merchant), Some(60));
+    client.set_merchant_grace_period(&merchant, &Some(3600));
+    assert_eq!(client.get_merchant_grace_period(&merchant), Some(3600));
+}
+
+#[test]
+fn test_grace_period_bounds_validation_rejects_inverted_and_oversized_ranges() {
+    let (env, contract_id, _token_addr, admin, _merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    env.as_contract(&contract_id, || {
+        storage::set_admin(&env, &admin);
+    });
+
+    assert_eq!(
+        client.try_set_grace_period_bounds(&3600, &60),
+        Err(Ok(soroban_sdk::Error::from_contract_error(62)))
+    );
+    assert_eq!(
+        client.try_set_grace_period_bounds(&0, &(u64::MAX / 2 + 1)),
+        Err(Ok(soroban_sdk::Error::from_contract_error(62)))
+    );
+    assert_eq!(client.get_grace_period_bounds(), (0, u64::MAX / 2));
+}
+
+#[test]
+fn test_merchant_grace_override_used_by_charge_and_additional_subscription() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    env.as_contract(&contract_id, || {
+        storage::set_admin(&env, &user);
+    });
+
+    // Contract-wide grace is short (100s); the merchant allows 1000s.
+    client.propose_grace_period(&100);
+    client.commit_grace_period();
+    client.set_grace_period_bounds(&0, &1000);
+    client.set_merchant_grace_period(&merchant, &Some(1000));
+
+    let amount = 1_0000000;
+    let interval = 86_400;
+    client.subscribe(
+        &user,
+        &merchant,
+        &amount,
+        &interval,
+        &token_addr,
+        &None,
+        &None,
+    );
+    let additional_id = client.subscribe_additional(
+        &user,
+        &merchant,
+        &amount,
+        &interval,
+        &token_addr,
+        &None,
+    );
+
+    env.ledger().with_mut(|l| {
+        l.timestamp += interval + 500;
+    });
+
+    // Both the legacy slot and the additional subscription use the merchant
+    // override, so both remain chargeable after the shorter global window closed.
+    client.charge(&user);
+    client.charge_subscription(&user, &additional_id);
+}
+
+#[test]
+fn test_merchant_grace_override_smaller_than_global_blocks_charge() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    env.as_contract(&contract_id, || {
+        storage::set_admin(&env, &user);
+    });
+
+    // Contract-wide grace is long (1000s); the merchant opts into only 100s.
+    client.propose_grace_period(&1000);
+    client.commit_grace_period();
+    client.set_grace_period_bounds(&0, &100);
+    client.set_merchant_grace_period(&merchant, &Some(100));
+
+    let interval = 86_400;
+    client.subscribe(
+        &user,
+        &merchant,
+        &1_0000000,
+        &interval,
+        &token_addr,
+        &None,
+        &None,
+    );
+    env.ledger().with_mut(|l| {
+        l.timestamp += interval + 500;
+    });
+
+    assert_eq!(
+        client.try_charge(&user),
+        Err(Ok(soroban_sdk::Error::from_contract_error(9)))
+    );
+}
+
+#[test]
+fn test_merchant_grace_override_used_by_batch_estimate_and_next_batch() {
+    let (env, contract_id, token_addr, user_a, merchant_a) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    env.as_contract(&contract_id, || {
+        storage::set_admin(&env, &user_a);
+    });
+
+    let user_b = setup_funded_user(&env, &contract_id, &token_addr);
+    let merchant_b = Address::generate(&env);
+
+    client.propose_grace_period(&100);
+    client.commit_grace_period();
+    client.set_grace_period_bounds(&0, &1000);
+    client.set_merchant_grace_period(&merchant_a, &Some(1000));
+
+    let amount = 1_0000000;
+    let interval = 86_400;
+    client.subscribe(
+        &user_a,
+        &merchant_a,
+        &amount,
+        &interval,
+        &token_addr,
+        &None,
+        &None,
+    );
+    client.subscribe(
+        &user_b,
+        &merchant_b,
+        &amount,
+        &interval,
+        &token_addr,
+        &None,
+        &None,
+    );
+
+    env.ledger().with_mut(|l| {
+        l.timestamp += interval + 500;
+    });
+
+    assert_eq!(
+        client.simulate_charge(&user_a),
+        ChargeSimResult::WouldSucceed
+    );
+    assert_eq!(
+        client.simulate_charge(&user_b),
+        ChargeSimResult::GracePeriodElapsed
+    );
+
+    let users = soroban_sdk::vec![&env, user_a.clone(), user_b.clone()];
+    let estimate = client.get_batch_charge_estimate(&users);
+    assert_eq!(
+        estimate,
+        soroban_sdk::vec![
+            &env,
+            ChargeResult::Charged,
+            ChargeResult::GracePeriodElapsed
+        ]
+    );
+
+    let next_batch = client.get_next_charge_batch(&0, &10, &Some(true));
+    assert!(next_batch.iter().any(|u| u == user_a));
+    assert!(!next_batch.iter().any(|u| u == user_b));
+
+    let results = client.batch_charge(&users);
+    assert_eq!(
+        results,
+        soroban_sdk::vec![
+            &env,
+            ChargeResult::Charged,
+            ChargeResult::GracePeriodElapsed
+        ]
+    );
+}
+
+#[test]
+fn test_merchant_grace_override_used_by_health_and_is_charge_due() {
+    let (env, contract_id, token_addr, user_a, merchant_a) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    env.as_contract(&contract_id, || {
+        storage::set_admin(&env, &user_a);
+    });
+
+    let user_b = setup_funded_user(&env, &contract_id, &token_addr);
+    let merchant_b = Address::generate(&env);
+
+    client.propose_grace_period(&100);
+    client.commit_grace_period();
+    client.set_grace_period_bounds(&0, &1000);
+    client.set_merchant_grace_period(&merchant_a, &Some(1000));
+
+    let interval = 86_400;
+    client.subscribe(
+        &user_a,
+        &merchant_a,
+        &1_0000000,
+        &interval,
+        &token_addr,
+        &None,
+        &None,
+    );
+    client.subscribe(
+        &user_b,
+        &merchant_b,
+        &1_0000000,
+        &interval,
+        &token_addr,
+        &None,
+        &None,
+    );
+
+    env.ledger().with_mut(|l| {
+        l.timestamp += interval + 500;
+    });
+
+    assert!(client.is_charge_due(&user_a));
+    let health_a = client.get_subscription_health(&user_a);
+    assert!(health_a.charge_due);
+    assert!(health_a.within_grace);
+
+    assert!(!client.is_charge_due(&user_b));
+    let health_b = client.get_subscription_health(&user_b);
+    assert!(!health_b.charge_due);
+    assert!(!health_b.within_grace);
+}
+
+#[test]
+fn test_merchant_grace_override_used_by_resume_lapse_check() {
+    let (env, contract_id, token_addr, user_a, merchant_a) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    env.as_contract(&contract_id, || {
+        storage::set_admin(&env, &user_a);
+    });
+
+    let user_b = setup_funded_user(&env, &contract_id, &token_addr);
+    let merchant_b = Address::generate(&env);
+
+    // Contract-wide grace is 1000s; merchant B has opted into 100s.
+    client.propose_grace_period(&1000);
+    client.commit_grace_period();
+    client.set_grace_period_bounds(&0, &1000);
+    client.set_merchant_grace_period(&merchant_b, &Some(100));
+
+    let interval = 86_400;
+    client.subscribe(
+        &user_a,
+        &merchant_a,
+        &1_0000000,
+        &interval,
+        &token_addr,
+        &None,
+        &None,
+    );
+    client.subscribe(
+        &user_b,
+        &merchant_b,
+        &1_0000000,
+        &interval,
+        &token_addr,
+        &None,
+        &None,
+    );
+    client.pause(&user_a);
+    client.pause(&user_b);
+
+    env.ledger().with_mut(|l| {
+        l.timestamp += interval + 500;
+    });
+
+    // Merchant A inherits global 1000s -> still resumable.
+    client.resume(&user_a);
+    // Merchant B's 100s override has lapsed -> resume is rejected.
+    assert_eq!(
+        client.try_resume(&user_b),
+        Err(Ok(soroban_sdk::Error::from_contract_error(43)))
+    );
+}
+
+#[test]
+fn test_merchant_grace_period_and_bounds_emit_events() {
+    let (env, contract_id, _token_addr, admin, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    env.as_contract(&contract_id, || {
+        storage::set_admin(&env, &admin);
+    });
+
+    client.set_merchant_grace_period(&merchant, &Some(600));
+    let events = contract_events(&env);
+    let (_, topics, data) = events.get(events.len() - 1).unwrap();
+    let topic_symbol: Symbol = topics.get(0).unwrap().try_into_val(&env).unwrap();
+    let topic_merchant: Address = topics.get(1).unwrap().try_into_val(&env).unwrap();
+    let payload: Option<u64> = data.try_into_val(&env).unwrap();
+    assert_eq!(topic_symbol, Symbol::new(&env, "merchant_grace_period_set"));
+    assert_eq!(topic_merchant, merchant);
+    assert_eq!(payload, Some(600));
+
+    client.set_merchant_grace_period(&merchant, &None);
+    let events = contract_events(&env);
+    let (_, topics, data) = events.get(events.len() - 1).unwrap();
+    let topic_symbol: Symbol = topics.get(0).unwrap().try_into_val(&env).unwrap();
+    let payload: Option<u64> = data.try_into_val(&env).unwrap();
+    assert_eq!(topic_symbol, Symbol::new(&env, "merchant_grace_period_set"));
+    assert_eq!(payload, None);
+
+    client.set_grace_period_bounds(&60, &3600);
+    let events = contract_events(&env);
+    let (_, topics, data) = events.get(events.len() - 1).unwrap();
+    let topic_symbol: Symbol = topics.get(0).unwrap().try_into_val(&env).unwrap();
+    let payload: (u64, u64) = data.try_into_val(&env).unwrap();
+    assert_eq!(topic_symbol, Symbol::new(&env, "grace_period_bounds_set"));
+    assert_eq!(payload, (60, 3600));
+}

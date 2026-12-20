@@ -188,7 +188,6 @@ impl FlowPay {
         }
         let mut results: Vec<ChargeResult> = Vec::new(&env);
         let now = env.ledger().timestamp();
-        let grace_period = grace::get_grace_period(&env);
 
         for user in users.iter() {
             let key = storage::subscription_key(&env, &user);
@@ -197,6 +196,7 @@ impl FlowPay {
             let result = match sub_opt {
                 None => ChargeResult::NoSubscription,
                 Some(mut sub) => {
+                    let grace_period = grace::get_effective_grace_period(&env, &sub.merchant);
                     if sub.paused && charge_exec::try_auto_resume(&env, &user, &mut sub, now) {
                         // Auto-resumed — fall through to allowance check below.
                         // Re-run precheck on the now-active sub to be safe, then
@@ -1365,6 +1365,39 @@ impl FlowPay {
         grace::get_grace_period(&env)
     }
 
+    /// Admin-only: sets the allowed `[min_seconds, max_seconds]` range for
+    /// per-merchant grace period overrides.
+    pub fn set_grace_period_bounds(env: Env, min_seconds: u64, max_seconds: u64) {
+        bump_instance_ttl(&env);
+        grace::set_grace_period_bounds(&env, min_seconds, max_seconds);
+    }
+
+    /// Returns the configured `(min_seconds, max_seconds)` merchant grace
+    /// period bounds, defaulting to `(0, u64::MAX / 2)`.
+    pub fn get_grace_period_bounds(env: Env) -> (u64, u64) {
+        grace::get_grace_period_bounds(&env)
+    }
+
+    /// Merchant-authenticated: sets or clears a per-merchant grace period
+    /// override. `Some(seconds)` must be within the configured bounds; `None`
+    /// clears the override so charges fall back to the contract-wide value.
+    pub fn set_merchant_grace_period(env: Env, merchant: Address, seconds: Option<u64>) {
+        ensure_contract_not_paused(&env);
+        grace::set_merchant_grace_period(&env, &merchant, seconds);
+    }
+
+    /// Returns the merchant's stored grace period override, or `None` when the
+    /// merchant inherits the contract-wide grace period.
+    pub fn get_merchant_grace_period(env: Env, merchant: Address) -> Option<u64> {
+        grace::get_merchant_grace_period(&env, &merchant)
+    }
+
+    /// Returns the grace period applied to charges for `merchant`: its override
+    /// when set, otherwise the contract-wide `get_grace_period()` value.
+    pub fn get_effective_grace_period(env: Env, merchant: Address) -> u64 {
+        grace::get_effective_grace_period(&env, &merchant)
+    }
+
     /// Updates the recurring charge amount for `user`'s subscription.
     //
     // # Parameters
@@ -1838,7 +1871,7 @@ impl FlowPay {
                     if let Some(next) = charge_exec::compute_next_charge_at(&sub) {
                         let now = env.ledger().timestamp();
                         if now >= next {
-                            let grace = grace::get_grace_period(&env);
+                            let grace = grace::get_effective_grace_period(&env, &sub.merchant);
                             let lapsed = grace > 0 && now > next.saturating_add(grace);
                             if !exclude || !lapsed {
                                 result.push_back(addr);
@@ -3123,7 +3156,7 @@ fn charge_inner(env: Env, user: Address, keeper: Option<Address>, id: u64) {
         env.panic_with_error(ContractError::IntervalNotElapsed);
     }
 
-    let grace_period = grace::get_grace_period(&env);
+    let grace_period = grace::get_effective_grace_period(&env, &sub.merchant);
     if grace_period > 0 && now > next.saturating_add(grace_period) {
         env.panic_with_error(ContractError::GracePeriodElapsed);
     }

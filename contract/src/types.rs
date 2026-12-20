@@ -142,6 +142,10 @@ pub enum DataKey {
     PayPerUseNonce(Address, u64),
     // Feature: per-merchant maximum pay_per_use amount
     MerchantMaxPerUse(Address),
+    // Feature: per-merchant grace period override and admin bounds (issue #1598)
+    MerchantGracePeriod(Address),
+    MinMerchantGracePeriod,
+    MaxMerchantGracePeriod,
 }
 
 // ─────────────────────────────────────────────────────────────
