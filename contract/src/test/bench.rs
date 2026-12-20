@@ -33,25 +33,17 @@
 /// | charge | 1,070,028 | 353,092 | 1,235,000 |
 /// | pay_per_use | 1,048,220 | 349,258 | 1,210,000 |
 /// | batch_charge, 10 users | 15,006,744 | 3,796,606 | 17,300,000 |
-/// | top merchants, 15 | 1,175,007 | 343,164 | 1,355,000 |
-/// | top merchants, 100 | 9,634,171 | 811,334 | 11,100,000 |
-/// | top merchants, 500 | 138,194,488 | 13,816,134 | 159,000,000 |
+/// | top merchants, up to 100 scanned | 9,634,171 | 811,334 | 11,100,000 |
 ///
-/// The SDK 30 ceilings retain approximately 15% headroom over the measured
-/// costs. The historical 100- and 500-merchant ceilings were extrapolations.
-/// Those two samples disable the host transaction limits to measure scaling
-/// beyond the size of a single network transaction.
+/// The top-merchants query now scans at most 100 index entries. Its limit is
+/// independent of the total index size.
 pub const MAX_SUBSCRIBE_INSTRUCTIONS: u64 = 795_000;
 pub const MAX_CHARGE_INSTRUCTIONS: u64 = 1_235_000;
 pub const MAX_PAY_PER_USE_INSTRUCTIONS: u64 = 1_210_000;
 pub const MAX_BATCH_10_INSTRUCTIONS: u64 = 17_300_000;
 pub const MAX_TOP_MERCHANTS_LARGE_INDEX_INSTRUCTIONS: u64 = 1_355_000;
-/// Pinned budget for `get_top_merchants_by_subs` over a 100-merchant index.
-pub const MAX_TOP_MERCHANTS_INDEX_100_INSTRUCTIONS: u64 = 11_100_000;
-/// Pinned budget for `get_top_merchants_by_subs` over a 500-merchant index.
-pub const MAX_TOP_MERCHANTS_INDEX_500_INSTRUCTIONS: u64 = 159_000_000;
-/// Extrapolated linearly from the 15-merchant baseline (724_790) with headroom.
-pub const MAX_TOP_MERCHANTS_INDEX_500_INSTRUCTIONS: u64 = 40_000_000;
+/// Pinned budget for a top query scanning the maximum 100 merchant-index entries.
+pub const MAX_TOP_MERCHANTS_SCAN_INSTRUCTIONS: u64 = 11_100_000;
 /// Pinned budget for `batch_cancel` over the maximum batch
 /// (`MAX_BATCH_PAUSE_SUBSCRIPTIONS` = 25 active subscribers).
 /// Provisional: ~25x the per-user write path (sized from the `batch_charge`
@@ -494,7 +486,7 @@ fn run_top_merchants_bench(n: u32, budget: u64) {
     assert_eq!(
         top.len(),
         10,
-        "the top-10 window must fill with {} merchants in the index",
+        "the top-10 window must fill with {} merchants in the scanned index",
         n
     );
 
@@ -529,13 +521,18 @@ fn bench_get_top_merchants_by_subs_index_15() {
 }
 
 #[test]
-fn bench_get_top_merchants_by_subs_index_100() {
-    run_top_merchants_bench(100, MAX_TOP_MERCHANTS_INDEX_100_INSTRUCTIONS);
+fn bench_get_top_merchants_by_subs_index_50() {
+    run_top_merchants_bench(50, MAX_TOP_MERCHANTS_SCAN_INSTRUCTIONS);
 }
 
 #[test]
-fn bench_get_top_merchants_by_subs_index_500() {
-    run_top_merchants_bench(500, MAX_TOP_MERCHANTS_INDEX_500_INSTRUCTIONS);
+fn bench_get_top_merchants_by_subs_index_200() {
+    run_top_merchants_bench(200, MAX_TOP_MERCHANTS_SCAN_INSTRUCTIONS);
+}
+
+#[test]
+fn bench_get_top_merchants_by_subs_index_1000() {
+    run_top_merchants_bench(1000, MAX_TOP_MERCHANTS_SCAN_INSTRUCTIONS);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
