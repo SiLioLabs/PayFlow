@@ -11,6 +11,7 @@ import FeeAdminPanel from "../components/admin/FeeAdminPanel";
 import { useAdmin } from "../hooks/useAdmin";
 import Spinner from "../components/Spinner";
 import { useI18n } from "../i18n";
+import ErrorBoundary from "../components/ErrorBoundary";
 
 interface Props {
   publicKey: string;
@@ -50,13 +51,21 @@ export default function AdminDashboard({ publicKey, onSign, gatePassed = true }:
       )}
 
       <div className="card admin-dashboard__section mb-4">
-        <AdminRepairPanel adminKey={publicKey} onSign={onSign} gatePassed={gatePassed} />
-        <ProtocolStatsPanel callerKey={publicKey} />
+        <ErrorBoundary section="AdminRepairPanel">
+          <AdminRepairPanel adminKey={publicKey} onSign={onSign} gatePassed={gatePassed} />
+        </ErrorBoundary>
+        <ErrorBoundary section="ProtocolStatsPanel">
+          <ProtocolStatsPanel callerKey={publicKey} />
+        </ErrorBoundary>
       </div>
 
       <div className="card admin-dashboard__section mb-4">
-        <MerchantFreezePanel adminKey={publicKey} onSign={onSign} isAdmin={effectiveAdmin} />
-        <PendingUpgradePanel adminKey={publicKey} onSign={onSign} isAdmin={effectiveAdmin} />
+        <ErrorBoundary section="MerchantFreezePanel">
+          <MerchantFreezePanel adminKey={publicKey} onSign={onSign} isAdmin={effectiveAdmin} />
+        </ErrorBoundary>
+        <ErrorBoundary section="PendingUpgradePanel">
+          <PendingUpgradePanel adminKey={publicKey} onSign={onSign} isAdmin={effectiveAdmin} />
+        </ErrorBoundary>
       </div>
 
       <div
@@ -70,7 +79,9 @@ export default function AdminDashboard({ publicKey, onSign, gatePassed = true }:
             <span>{t("admin.dashboard.feeAccessRequired")}</span>
           </div>
         )}
-        <FeeAdminPanel adminKey={publicKey} onSign={onSign} isAdmin={effectiveAdmin} />
+        <ErrorBoundary section="FeeAdminPanel">
+          <FeeAdminPanel adminKey={publicKey} onSign={onSign} isAdmin={effectiveAdmin} />
+        </ErrorBoundary>
       </div>
 
       <div
@@ -84,7 +95,9 @@ export default function AdminDashboard({ publicKey, onSign, gatePassed = true }:
             <span>{t("admin.dashboard.batchAccessRequired")}</span>
           </div>
         )}
-        <BatchPausePanel adminKey={publicKey} onSign={onSign} isAdmin={effectiveAdmin} />
+        <ErrorBoundary section="BatchPausePanel">
+          <BatchPausePanel adminKey={publicKey} onSign={onSign} isAdmin={effectiveAdmin} />
+        </ErrorBoundary>
       </div>
 
       <div
@@ -98,19 +111,23 @@ export default function AdminDashboard({ publicKey, onSign, gatePassed = true }:
             <span>{t("admin.dashboard.whitelistAccessRequired")}</span>
           </div>
         )}
-        <BatchWhitelistPanel adminKey={publicKey} onSign={onSign} isAdmin={effectiveAdmin} />
+        <ErrorBoundary section="BatchWhitelistPanel">
+          <BatchWhitelistPanel adminKey={publicKey} onSign={onSign} isAdmin={effectiveAdmin} />
+        </ErrorBoundary>
       </div>
 
       <div className="card admin-dashboard__section">
-        <AdminTransferPanel
-          publicKey={publicKey}
-          onSign={onSign}
-          isAdmin={effectiveAdmin}
-          isPendingAdmin={isPendingAdmin}
-          adminAddress={adminAddress}
-          pendingAdminAddress={pendingAdminAddress}
-          onSuccess={refresh}
-        />
+        <ErrorBoundary section="AdminTransferPanel">
+          <AdminTransferPanel
+            publicKey={publicKey}
+            onSign={onSign}
+            isAdmin={effectiveAdmin}
+            isPendingAdmin={isPendingAdmin}
+            adminAddress={adminAddress}
+            pendingAdminAddress={pendingAdminAddress}
+            onSuccess={refresh}
+          />
+        </ErrorBoundary>
       </div>
     </div>
   );

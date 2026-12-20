@@ -18,6 +18,7 @@ import SubscriptionCard from "./SubscriptionCard";
 import SubscriptionCardSkeleton from "./Skeleton";
 import ErrorBoundary from "./ErrorBoundary";
 import ErrorRecovery from "./ErrorRecovery";
+import NotificationCentre from "./NotificationCentre";
 import SubscriberRecoveryPanel from "./SubscriberRecoveryPanel";
 
 // Lazy-load SubscriptionHistory so it is excluded from the main chunk (Issue #445).
@@ -235,16 +236,18 @@ export default function Dashboard({
         </>
       ) : (
         <>
-          <SubscriptionCard
-            subscription={sub}
-            userKey={userKey}
-            onSign={onSign}
-            onRefresh={refresh}
-            onCancelled={onCancelled}
-            showSimulateCharge={sub.active}
-            onHealthChange={setSubHealth}
-            onSimulateResult={setSimResult}
-          />
+          <ErrorBoundary section="Subscription Card">
+            <SubscriptionCard
+              subscription={sub}
+              userKey={userKey}
+              onSign={onSign}
+              onRefresh={refresh}
+              onCancelled={onCancelled}
+              showSimulateCharge={sub.active}
+              onHealthChange={setSubHealth}
+              onSimulateResult={setSimResult}
+            />
+          </ErrorBoundary>
 
           {sub.active && (
             <>
@@ -266,7 +269,7 @@ export default function Dashboard({
                 />
               </div>
 
-              <ErrorBoundary>
+              <ErrorBoundary section="Subscription History">
                 <Suspense fallback={<SubscriptionCardSkeleton />}>
                   <SubscriptionHistory userKey={userKey} />
                 </Suspense>
@@ -279,6 +282,18 @@ export default function Dashboard({
                 title={t("dashboard.recentCharges")}
                 maxEvents={25}
               />
+              <ErrorBoundary section="Event Feed">
+                <EventFeed
+                  address={userKey}
+                  eventName="charged"
+                  title="My Recent Charges"
+                  maxEvents={25}
+                />
+              </ErrorBoundary>
+
+              <ErrorBoundary section="Notification Centre">
+                <NotificationCentre userKey={userKey} />
+              </ErrorBoundary>
 
               {/* Subscription export (Issue #48) */}
               {sub && (
@@ -343,7 +358,9 @@ export default function Dashboard({
                 health={subHealth}
                 simulateResult={simResult}
               />
-              <ReferralPanel publicKey={userKey} merchant={sub.merchant} />
+              <ErrorBoundary section="Merchant Subscriber Table">
+                <ReferralPanel publicKey={userKey} merchant={sub.merchant} />
+              </ErrorBoundary>
             </>
           )}
         </>

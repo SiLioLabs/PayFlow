@@ -642,3 +642,18 @@ export const en: Record<string, string> = {
   "rpc.error.rateLimited": "The RPC server is rate limiting requests.",
   "rpc.error.invalidResponse": "The RPC server returned an invalid response.",
   "rpc
+  // ── Section error boundaries ───────────────────────────────────────────────
+  "errorBoundary.section.title": "Something went wrong",
+  "errorBoundary.section.message": "This section couldn't be displayed. Please try again.",
+  "errorBoundary.tryAgain": "Try again",
+  "errorBoundary.section.subscriptionCard": "Subscription card",
+  "errorBoundary.section.history": "Subscription history",
+  "errorBoundary.section.merchantTable": "Merchant table",
+  "errorBoundary.section.eventFeed": "Event feed",
+  "errorBoundary.section.notifications": "Notification centre",
+  "errorBoundary.section.adminPanel": "Admin panel",
+  "errorBoundary.section.adminFees": "Fee configuration",
+  "errorBoundary.section.adminMerchants": "Merchant management",
+  "errorBoundary.section.adminPause": "Contract pause controls",
+  "errorBoundary.section.adminAdmin": "Admin transfer",
+};
