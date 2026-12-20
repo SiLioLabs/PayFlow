@@ -192,3 +192,99 @@ fn test_migration_moves_v3_subscription_to_primary_id_once() {
         1,
     );
 }
+
+#[test]
+fn test_additional_subscription_limit_enforced_and_counts_cancelled() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    let limit = crate::MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER;
+    let limit_u64 = u64::from(limit);
+
+    assert_eq!(
+        client
+            .get_contract_config()
+            .max_additional_subscriptions,
+        limit
+    );
+
+    // The primary slot does not consume the additional-subscription limit.
+    client.subscribe(
+        &user,
+        &merchant,
+        &1_000_000,
+        &86_400,
+        &token_addr,
+        &None,
+        &None,
+    );
+
+    for expected in 1..=limit_u64 {
+        let id = client.subscribe_additional(
+            &user,
+            &merchant,
+            &1_000_000,
+            &86_400,
+            &token_addr,
+            &None,
+        );
+        assert_eq!(id, expected);
+    }
+
+    let over_limit = client.try_subscribe_additional(
+        &user,
+        &merchant,
+        &1_000_000,
+        &86_400,
+        &token_addr,
+        &None,
+    );
+    assert!(matches!(
+        over_limit,
+        Err(Ok(error))
+            if error == crate::errors::ContractErrorExt::AdditionalSubscriptionLimitReached.into()
+    ));
+    // The rejected call did not allocate an ID.
+    assert_eq!(
+        client.get_subscription_ids(&user, &limit_u64, &50),
+        Vec::from_array(&env, [limit_u64])
+    );
+    assert!(client
+        .get_subscription_ids(&user, &(limit_u64 + 1), &50)
+        .is_empty());
+
+    // Cancelling keeps the record and its ID, so capacity is not freed.
+    client.cancel_subscription(&user, &1);
+    assert!(!client.get_subscription_by_id(&user, &1).unwrap().active);
+    let over_limit_after_cancel = client.try_subscribe_additional(
+        &user,
+        &merchant,
+        &1_000_000,
+        &86_400,
+        &token_addr,
+        &None,
+    );
+    assert!(matches!(
+        over_limit_after_cancel,
+        Err(Ok(error))
+            if error == crate::errors::ContractErrorExt::AdditionalSubscriptionLimitReached.into()
+    ));
+    assert_eq!(
+        client.get_subscription_ids(&user, &0, &50).len(),
+        limit + 1,
+        "primary plus every additional ID, including the cancelled one"
+    );
+
+    // The limit is per user; another account starts with a fresh budget.
+    let other = setup_funded_user(&env, &contract_id, &token_addr);
+    assert_eq!(
+        client.subscribe_additional(
+            &other,
+            &merchant,
+            &1_000_000,
+            &86_400,
+            &token_addr,
+            &None,
+        ),
+        1
+    );
+}

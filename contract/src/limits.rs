@@ -13,5 +13,7 @@
 //!   - Enforces per-user daily spending caps on `pay_per_use` microtransactions.
 //! - **Configurable minimum billing interval**: [`crate::min_interval`] (`min_interval.rs`)
 //!   - Enforces contract-wide minimum billing interval requirements.
+//! - **Per-user additional subscription cap**: [`crate::multi_subscription`] (`multi_subscription.rs`)
+//!   - Enforces `MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` on `subscribe_additional`; cancelled records still count.
 //!
 //! For protocol and UI limit documentation, refer to `docs/LIMITS.md` and `docs/DAILY-LIMITS.md`.

@@ -74,6 +74,14 @@ pub(super) fn create(
     let persistent = env.storage().persistent();
     let counter = DataKey::NextSubscriptionId(user.clone());
     let id = persistent.get(&counter).unwrap_or(1u64);
+    // `id - 1` is the number of additional records ever allocated for this
+    // user. Cancellation keeps records and IDs, so cancelled entries still
+    // count and cannot be used to bypass the cap.
+    if id.saturating_sub(1) >= u64::from(crate::caps::MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER) {
+        env.panic_with_error(
+            crate::errors::ContractErrorExt::AdditionalSubscriptionLimitReached,
+        );
+    }
     let next = id
         .checked_add(1)
         .unwrap_or_else(|| env.panic_with_error(ContractError::ArithmeticOverflow));

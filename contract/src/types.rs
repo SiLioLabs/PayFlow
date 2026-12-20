@@ -164,7 +164,8 @@ pub const SUBSCRIPTION_TTL_LEDGERS: u32 = 6307200; // ~1 year (assuming 5s block
 pub const MERCHANT_STATE_TTL_LEDGERS: u32 = 1_555_200; // ~90 days (assuming 5s blocks)
 
 pub use crate::caps::{
-    MAX_BATCH_PAUSE_SUBSCRIPTIONS, MAX_BATCH_SIZE_CEILING, MAX_MERCHANT_SUB_COUNT_BATCH,
+    MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER, MAX_BATCH_PAUSE_SUBSCRIPTIONS,
+    MAX_BATCH_SIZE_CEILING, MAX_MERCHANT_SUB_COUNT_BATCH,
     MAX_SUBSCRIPTIONS_BATCH, MAX_WHITELIST_BATCH_SIZE, REVENUE_DAY_PAGE_SIZE, SUBSCRIBER_PAGE_SIZE,
     TOP_MERCHANTS_PAGE_SIZE,
 };
@@ -378,6 +379,10 @@ pub struct ContractConfig {
     pub max_pause_seconds: u64,
     /// Release version of this WASM (`contract/Cargo.toml` `version`), same as `get_version`.
     pub version: String,
+    /// Maximum number of additional subscriptions one user can hold
+    /// (`MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER`). Primary subscriptions do not
+    /// count; cancelled additional subscriptions still do.
+    pub max_additional_subscriptions: u32,
 }
 
 /// Semver of the build, embedded at compile time from `contract/Cargo.toml`

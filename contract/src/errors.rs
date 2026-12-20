@@ -174,4 +174,8 @@ pub enum ContractErrorExt {
     /// Returned by `subscribe_with_end_conditions` when `max_cycles` is
     /// `Some(0)` or `end_at` is not in the future.
     InvalidEndCondition = 61,
+    /// Returned by `subscribe_additional` when the user already holds
+    /// `MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` additional subscriptions.
+    /// Cancelled records keep their ID and still count toward the limit.
+    AdditionalSubscriptionLimitReached = 62,
 }

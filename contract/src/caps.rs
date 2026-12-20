@@ -79,6 +79,15 @@ pub const WHITELIST_PAGE_SIZE: u32 = 50;
 /// [`MAX_MERCHANT_SUB_COUNT_BATCH`]).
 pub const MAX_SUBSCRIPTIONS_BATCH: u32 = 50;
 
+/// Maximum number of additional subscriptions (positive IDs created by
+/// `subscribe_additional`) that one subscriber address can hold.
+///
+/// Cancellation keeps the record and its ID in persistent storage, so
+/// cancelled additional subscriptions still count toward this limit. Primary
+/// subscriptions (ID zero) do not count. Existing records above the limit
+/// stay readable and chargeable; only new creation is rejected.
+pub const MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER: u32 = 20;
+
 /// Clamp a requested page size to a page cap, falling back to the cap when the
 /// caller does not specify one.
 pub fn effective_page_size(requested: Option<u32>, cap: u32) -> u32 {

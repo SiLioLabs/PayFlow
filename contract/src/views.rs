@@ -48,6 +48,7 @@ pub fn get_contract_config(env: &Env) -> ContractConfig {
             .unwrap_or(1),
         max_pause_seconds: get_max_pause_seconds(env),
         version: String::from_str(env, crate::CONTRACT_VERSION),
+        max_additional_subscriptions: caps::MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER,
     }
 }
 

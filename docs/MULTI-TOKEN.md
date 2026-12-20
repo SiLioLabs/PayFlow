@@ -626,6 +626,8 @@ async function subscribeWithToken(
 
 Call `subscribe_additional(user, merchant, amount, interval, token, trial_period)` to create a separate recurring subscription and receive its ID. Each record retains its own merchant, token, schedule, and active flag. The subscriber approves FlowPay separately for each token. The token allowance is shared across all subscriptions that draw on that user and token.
 
+One user can hold at most `MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` (20) additional subscriptions; the value is reported by `get_contract_config().max_additional_subscriptions`. Primary subscriptions (ID zero) do not count. Cancelled records keep their ID and storage entry, so they still count toward the limit: once the budget is used, `subscribe_additional` panics with `AdditionalSubscriptionLimitReached` (62).
+
 Use the pair `(user, id)` to look up, charge, pay per use, cancel, or maintain a record. ID zero is the primary subscription used by existing clients. Positive-ID payments settle directly in the subscription token and accrue per-token analytics via `get_settled_token_revenue(merchant, token)`. These analytics represent payments already received by the merchant.
 
 See the [storage and migration design](./ARCHITECTURE.md#concurrent-subscription-storage) for the prototype's keeper and lifecycle coverage.

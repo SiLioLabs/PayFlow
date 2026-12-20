@@ -397,7 +397,12 @@ impl FlowPay {
         charge_inner(env, user, None, 0);
     }
 
-    /// Creates an independent subscription. ID zero addresses the legacy slot.
+    /// Creates an independent subscription and returns its positive ID.
+    ///
+    /// ID zero addresses the legacy slot. Each user can hold at most
+    /// `MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` additional subscriptions.
+    /// Cancelled records keep their ID and still count toward the limit;
+    /// exceeding it panics with `AdditionalSubscriptionLimitReached` (62).
     pub fn subscribe_additional(
         env: Env,
         user: Address,

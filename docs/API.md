@@ -418,6 +418,7 @@ pub struct ContractConfig {
   pub paused: bool,
   pub schema_version: u32,
   pub version: String,
+  pub max_additional_subscriptions: u32,
 }
 ```
 
@@ -433,6 +434,7 @@ pub struct ContractConfig {
 | `paused`             | `bool`            | Contract-wide pause flag (admin circuit breaker)                  |
 | `schema_version`     | `u32`             | Migration schema version                                          |
 | `version`            | `String`          | Release semver of the running WASM (same as `get_version`)        |
+| `max_additional_subscriptions` | `u32` | Maximum additional subscriptions (positive IDs) one user can hold (default 20) |
 
 Useful for frontend config caching and keeper initialization.
 
@@ -2850,7 +2852,9 @@ Signatures and descriptions below are taken from the doc comments in [`contract/
 subscribe_additional(env: Env, user: Address, merchant: Address, amount: i128, interval: u64, token: Address, trial_period: Option<u64>) -> u64
 ```
 
-Creates an independent subscription. ID zero addresses the legacy slot.
+Creates an independent subscription and returns its positive ID. ID zero addresses the legacy slot.
+
+Each user can hold at most `MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` (20) additional subscriptions. Cancelled records keep their ID and storage entry, so they still count toward the limit. Primary subscriptions (ID zero) do not count. Creating one more panics with `AdditionalSubscriptionLimitReached` (62); the rejected call allocates no ID. The limit is reported by `get_contract_config().max_additional_subscriptions`.
 
 ### `get_subscription_by_id`
 

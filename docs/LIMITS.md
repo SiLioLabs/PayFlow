@@ -61,6 +61,7 @@ deployed contract.  The authoritative values live in:
 | Constant | Value | Description |
 |---|---|---|
 | `HOUR_IN_SECONDS` | 3600 | Seconds per hour |
+| `MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` | 20 | Maximum additional subscriptions per subscriber |
 # Batch and Pagination Caps
 
 One operator reference for every batch-size and page-size limit the FlowPay
@@ -113,6 +114,16 @@ capped entrypoint below reads one of them, so this is the complete set.
 | `TOP_MERCHANTS_PAGE_SIZE`         | 20    | `get_top_merchants_by_subs`                  | No                     |
 | `WHITELIST_PAGE_SIZE`             | 50    | `get_whitelist_page`                         | No                     |
 | `MAX_SUBSCRIPTIONS_BATCH`         | 50    | `get_subscriptions`                           | No                     |
+| `MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` | 20 | `subscribe_additional` per user (positive IDs) | No               |
+
+Per-user additional subscription limit:
+
+- **`MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` = 20** bounds how many additional
+  subscriptions (positive IDs) one address can create via `subscribe_additional`.
+  Primary subscriptions (ID zero) do not count. Cancelled records keep their ID and
+  storage entry, so they still count; `subscribe_additional` panics with
+  `AdditionalSubscriptionLimitReached` (62) once the budget is used. The value is
+  exposed as `get_contract_config().max_additional_subscriptions`.
 
 Two consequences worth internalising:
 

@@ -81,6 +81,7 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 59   | `InvalidOperatorAddress`    | Validation   | Operator cannot be the contract itself |
 | 60   | `PauseExceedsMaxDuration`   | Limit / timing | `pause_until` expiry is more than `max_pause_seconds` away |
 | 61   | `InvalidEndCondition`       | Validation   | `subscribe_with_end_conditions` with `max_cycles = 0` or `end_at` not in the future |
+| 62   | `AdditionalSubscriptionLimitReached` | Limit | `subscribe_additional` beyond `MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` |
 
 > **Two enums, one catalog:** Soroban limits an exported error enum to 50 cases. Codes 1–50 and 54 are `ContractError`; codes 51–53 and 55+ are `ContractErrorExt`. Both are in the contract spec, and codes are unique across them. Earlier branches reused several of these numbers for different errors; the table above is the single resolved assignment and matches `contract/src/errors.rs`. See [ADR 0004](adr/0004-SPLIT-THE-ERROR-ENUM-AT-50-CASES.md).
 
@@ -1052,6 +1053,21 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 1. Use `max_cycles >= 1` and an `end_at` later than the current ledger time.
 2. Call `subscribe_with_end_conditions` again.
 
+### 62 — `AdditionalSubscriptionLimitReached`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `subscribe_additional` is called when the user already holds `MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` (20) additional subscriptions. |
+| **Immediate cause** | The per-user `NextSubscriptionId` counter shows all additional slots are used. Cancelled records keep their ID and storage entry, so they still count. Primary subscriptions (ID zero) do not count. |
+
+**Recovery steps**
+
+1. Read `get_contract_config().max_additional_subscriptions` and `get_subscription_ids(user, 0, 50)` to inspect the user's records.
+2. Use or manage an existing additional subscription instead of creating a new one.
+3. Another user account still has its own limit.
+
+**Prevention:** Check the configured limit before calling `subscribe_additional`; do not assume cancelling a subscription frees a slot.
+
 ---
 
 ## Error Categories
@@ -1061,7 +1077,7 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 | Auth / access  | 8, 10, 22, 57                                                | User + admin                  |
 | State          | 1, 4, 5, 7, 16, 17, 18, 21, 23, 24, 30, 36, 41, 42, 44, 45, 50, 51, 52, 56, 58 | Deployer, user, admin, keeper |
 | Validation     | 2, 3, 11, 12, 13, 14, 19, 26, 27, 29, 32, 33, 34, 35, 38, 39, 46, 47, 48, 53, 54, 55, 59, 61 | Client / admin tooling   |
-| Limit / timing | 6, 9, 15, 20, 25, 28, 40, 49, 60                             | Keeper + user                 |
+| Limit / timing | 6, 9, 15, 20, 25, 28, 40, 49, 60, 62                         | Keeper + user                 |
 
 ---
 
@@ -1140,6 +1156,7 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 | 49           | “You can only skip one billing cycle per interval.”           |
 | 50           | “There is no charge available to refund.”                     |
 | 48           | “Storage migration is not finished yet; process every account first.” |
+| 62           | “You have reached the maximum number of additional subscriptions.” |
 | 49           | “Keeper tip must be at most 5000 bps (half of the protocol fee).” |
 | 52           | “Choose an admin address different from the current admin and contract.” |
 | 50           | “Merchant fee must be within the configured protocol fee bounds.” |
