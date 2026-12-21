@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useMemo, forwardRef } from "react";
 import { StrKey } from "@stellar/stellar-sdk";
 import Spinner from "./Spinner";
-import { STROOPS_PER_XLM, CONTRACT_LIMITS } from "../constants";
+import { CONTRACT_LIMITS } from "../constants";
 import { useAmountDisplay } from "../hooks/useAmountDisplay";
-import { type AmountUnit, stroopsToXlm, formatInteger } from "../utils/format";
+import { type AmountUnit, stroopsToXlm, formatInteger, parseAmount } from "../utils/format";
 import { dailyLimitProgress } from "../utils/format";
 import { validateStroopAmount } from "../utils/validation";
 import { friendlyError } from "../utils/errors";
@@ -71,6 +71,7 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
     },
     ref
   ) => {
+    const { unit, displayCurrentAmount, decimals } = useAmountDisplay();
     const { t } = useI18n();
     const { unit, displayCurrentAmount } = useAmountDisplay();
     const [amount, setAmount] = useState("");
@@ -95,7 +96,7 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
     useEffect(() => {
       if (convertedStroops !== null) {
         if (unit === "XLM") {
-          setAmount(stroopsToXlm(convertedStroops));
+          setAmount(stroopsToXlm(convertedStroops, decimals));
         } else {
           setAmount(convertedStroops.toString());
         }
@@ -106,7 +107,7 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
       if (unit === "XLM") {
         return `${formatInteger(stroops)} STROOP`;
       } else {
-        return `${stroopsToXlm(stroops)} XLM`;
+        return `${stroopsToXlm(stroops, decimals)} XLM`;
       }
     };
 
@@ -115,15 +116,11 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
     // Daily limit remaining logic — block submit when amount would exceed remaining budget
     const remaining = dailyLimit !== null && dailySpent !== null ? dailyLimit - dailySpent : null;
     const amountStroopsForLimit = useMemo(() => {
-      if (!amount) return null;
-      const parsed = parseFloat(amount);
-      if (Number.isNaN(parsed) || parsed <= 0) return null;
-      try {
-        return BigInt(Math.round(parsed * STROOPS_PER_XLM));
-      } catch {
-        return null;
-      }
-    }, [amount]);
+      if (convertedStroops !== null) return convertedStroops;
+      if (!amount.trim()) return null;
+      const parsed = parseAmount(amount, decimals);
+      return parsed !== null && parsed > 0n ? parsed : null;
+    }, [amount, convertedStroops, decimals]);
     const exceedsRemaining =
       remaining !== null && amountStroopsForLimit !== null && amountStroopsForLimit > remaining;
     const limitBlocked = remaining !== null && remaining <= 0n;
@@ -283,6 +280,10 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
               id="ppu-amount-input"
               ref={ref}
               type="number"
+              min={unit === "XLM" ? `0.${"0".repeat(Math.max(decimals - 1, 0))}1` : "1"}
+              step={unit === "XLM" ? `0.${"0".repeat(Math.max(decimals - 1, 0))}1` : "1"}
+              placeholder={`Amount in ${unit}`}
+              aria-label={`Amount in ${unit}`}
               min={unit === "XLM" ? "0.0000001" : "1"}
               step={unit === "XLM" ? "0.0000001" : "1"}
               placeholder={t("subscribe.amountPlaceholder", { unit })}

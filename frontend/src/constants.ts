@@ -19,6 +19,51 @@ export const STROOPS_PER_XLM = 10_000_000;
 export const STROOPS_PER_XLM_BIGINT = BigInt(STROOPS_PER_XLM);
 export const MIN_STROOPS = 1n;
 
+/** Default token decimals (XLM SAC uses 7). */
+export const TOKEN_DECIMALS = 7;
+
+/** Decimals supported by the contract's SAC tokens. */
+const SUPPORTED_TOKEN_DECIMALS = [6, 7, 18] as const;
+
+/** Module-level cache so the configured token decimals are read only once. */
+let cachedTokenDecimals: number | null = null;
+
+/**
+ * Read the configured SAC token decimals once and validate it is one of
+ * 6, 7 or 18, falling back to 7 when unset or invalid.
+ */
+export function readTokenDecimals(): number {
+  if (cachedTokenDecimals !== null) return cachedTokenDecimals;
+
+  let decimals: number = TOKEN_DECIMALS;
+  try {
+    const raw =
+      typeof import.meta !== "undefined"
+        ? (import.meta as { env?: Record<string, string | undefined> }).env
+            ?.VITE_TOKEN_DECIMALS
+        : undefined;
+    if (raw !== undefined && raw !== "") {
+      const parsed = Number(raw);
+      if (
+        Number.isInteger(parsed) &&
+        (SUPPORTED_TOKEN_DECIMALS as readonly number[]).includes(parsed)
+      ) {
+        decimals = parsed;
+      }
+    }
+  } catch {
+    decimals = TOKEN_DECIMALS;
+  }
+
+  cachedTokenDecimals = decimals;
+  return decimals;
+}
+
+/** Return 10n ** BigInt(decimals) so callers can scale without floating point. */
+export function decimalsToScale(decimals: number): bigint {
+  return 10n ** BigInt(decimals);
+}
+
 /** Seconds in a day — mirrors MIN_INTERVAL_SECONDS in CONTRACT_LIMITS. */
 export const SECONDS_PER_DAY = 86_400;
 /** Seconds in a 7-day week. */

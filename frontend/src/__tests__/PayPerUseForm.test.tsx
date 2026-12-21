@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import PayPerUseForm from "../components/PayPerUseForm";
+import { formatAmount } from "../utils/format";
 
 const mockBuildPayPerUseWithNonce = vi.fn();
 const mockEnqueueTx = vi.fn();
@@ -17,7 +18,7 @@ vi.mock("../services/contractClient", () => ({
 
 vi.mock("../hooks/useAmountDisplay", () => ({
   useAmountDisplay: () => ({
-    displayCurrentAmount: (v: bigint) => `${Number(v) / 10_000_000} XLM`,
+    displayCurrentAmount: (v: bigint) => `${formatAmount(v, 7)} XLM`,
     unit: "XLM" as const,
     setUnit: vi.fn(),
   }),
@@ -103,6 +104,19 @@ describe("PayPerUseForm accessibility and single validation source (Issue #1261,
       expect(recipientInput).not.toHaveAttribute("aria-invalid");
       expect(recipientInput).not.toHaveAttribute("aria-describedby");
     });
+  });
+
+  it("parses large amounts with BigInt precision when checking the daily limit", async () => {
+    render(<PayPerUseForm onPay={onPay} loading={false} />);
+
+    const amountInput = screen.getByRole("spinbutton", { name: /amount/i });
+    // 9007199254740993.1234567 exceeds Number.MAX_SAFE_INTEGER in stroops
+    await userEvent.type(amountInput, "9007199254740993.1234567");
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("ppu-amount-error")).not.toBeInTheDocument();
+    });
+    expect(amountInput).not.toHaveAttribute("aria-invalid");
   });
 });
 

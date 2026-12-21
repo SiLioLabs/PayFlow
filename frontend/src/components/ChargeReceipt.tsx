@@ -23,6 +23,8 @@
 import React from "react";
 import type { ChargeEvent } from "../types";
 import { explorerTxUrl } from "../stellar";
+import { formatAmount } from "../utils/format";
+import { readTokenDecimals } from "../utils/tokenDecimals";
 import { STROOPS_PER_XLM } from "../constants";
 import { useI18n } from "../i18n";
 
@@ -35,8 +37,8 @@ const FEE_BPS = import.meta.env.VITE_PROTOCOL_FEE_BPS
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function formatXlm(stroops: bigint): string {
-  return (Number(stroops) / STROOPS_PER_XLM).toFixed(7) + " XLM";
+function formatXlm(stroops: bigint, decimals: number): string {
+  return formatAmount(stroops, decimals) + " XLM";
 }
 
 function formatDate(date: Date): string {
@@ -63,6 +65,8 @@ interface ChargeReceiptProps {
   onClose?: () => void;
   /** When true the receipt is opened inside a modal overlay. Defaults to true. */
   modal?: boolean;
+  /** Token decimals for amount formatting. Defaults to the configured token's decimals. */
+  decimals?: number;
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -72,7 +76,9 @@ export default function ChargeReceipt({
   merchantName,
   onClose,
   modal = true,
+  decimals,
 }: ChargeReceiptProps) {
+  const tokenDecimals = decimals ?? readTokenDecimals();
   const amountStroops = BigInt(event.amount);
   const feeStroops =
     FEE_BPS !== null ? (amountStroops * BigInt(FEE_BPS)) / 10_000n : null;
@@ -175,7 +181,7 @@ export default function ChargeReceipt({
               className="receipt__value receipt__value--amount"
               data-testid="receipt-amount"
             >
-              {formatXlm(amountStroops)}
+              {formatXlm(amountStroops, tokenDecimals)}
             </td>
           </tr>
 
@@ -187,7 +193,7 @@ export default function ChargeReceipt({
                   {t("merchant.receipt.protocolFee", { percent: FEE_BPS! / 100 })}
                 </th>
                 <td className="receipt__value" data-testid="receipt-fee">
-                  {formatXlm(feeStroops)}
+                  {formatXlm(feeStroops, tokenDecimals)}
                 </td>
               </tr>
               <tr className="receipt__row--total">
@@ -198,7 +204,7 @@ export default function ChargeReceipt({
                   className="receipt__value receipt__value--amount"
                   data-testid="receipt-net"
                 >
-                  {formatXlm(netStroops!)}
+                  {formatXlm(netStroops!, tokenDecimals)}
                 </td>
               </tr>
             </>

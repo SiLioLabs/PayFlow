@@ -1,10 +1,10 @@
 import React, { useState } from "react";
 import { ChargeEvent } from "../types";
-import { STROOPS_PER_XLM } from "../constants";
 import { explorerTxUrl, NETWORK_PASSPHRASE } from "../stellar";
 import Spinner from "./Spinner";
 import CopyButton from "./CopyButton";
 import ChargeReceipt from "./ChargeReceipt";
+import { formatAmount, formatDate, parseAmount, readTokenDecimals } from "../utils/format";
 import { formatDate } from "../utils/format";
 import { useVirtualList } from "../hooks/useVirtualList";
 import { useSubscriptionHistory } from "../hooks/useSubscriptionHistory";
@@ -42,12 +42,14 @@ function csvCell(value: string): string {
  * Build a CSV string from charge events and trigger a browser download.
  * Columns: Date, Amount (XLM), TX Hash, Merchant
  */
+function exportToCsv(events: ChargeEvent[], decimals: number): void {
+  const header = ["Date", "Amount (XLM)", "TX Hash", "Merchant"].map(csvCell).join(",");
 function exportToCsv(events: ChargeEvent[], headers: string[]): void {
   const header = headers.map(csvCell).join(",");
 
   const rows = events.map((event) => {
     const date = event.date.toISOString().slice(0, 10); // YYYY-MM-DD, locale-independent
-    const xlm = (Number(event.amount) / STROOPS_PER_XLM).toFixed(7);
+    const xlm = formatAmount(BigInt(event.amount), decimals);
     return [date, xlm, event.txHash, event.merchant].map(csvCell).join(",");
   });
 
@@ -88,6 +90,7 @@ function hasActiveFilters(f: FilterState): boolean {
  * Validates the filter combination and returns a user-facing error string
  * or null if everything is fine.
  */
+function validateFilters(f: FilterState, decimals: number): string | null {
 function validateFilters(
   f: FilterState,
   t: (key: string) => string
@@ -95,6 +98,10 @@ function validateFilters(
   if (f.startDate && f.endDate && f.startDate > f.endDate) {
     return t("cards.history.errorDateRange");
   }
+  const min = f.minXlm !== "" ? parseAmount(f.minXlm, decimals) : null;
+  const max = f.maxXlm !== "" ? parseAmount(f.maxXlm, decimals) : null;
+  if (min !== null && max !== null && min > max) {
+    return "Min amount must be less than or equal to max amount.";
   const min = parseFloat(f.minXlm);
   const max = parseFloat(f.maxXlm);
   if (f.minXlm && f.maxXlm && !isNaN(min) && !isNaN(max) && min > max) {
@@ -105,11 +112,11 @@ function validateFilters(
 
 /**
  * Apply filter criteria to a sorted event array.
- * Amount filter values are XLM that we convert to stroops for comparison.
+ * Amount filter values are token units that we convert to base units for comparison.
  */
-function applyFilters(events: ChargeEvent[], f: FilterState): ChargeEvent[] {
-  const minStroops = f.minXlm !== "" ? parseFloat(f.minXlm) * STROOPS_PER_XLM : null;
-  const maxStroops = f.maxXlm !== "" ? parseFloat(f.maxXlm) * STROOPS_PER_XLM : null;
+function applyFilters(events: ChargeEvent[], f: FilterState, decimals: number): ChargeEvent[] {
+  const minBase = f.minXlm !== "" ? parseAmount(f.minXlm, decimals) : null;
+  const maxBase = f.maxXlm !== "" ? parseAmount(f.maxXlm, decimals) : null;
 
   // Convert date strings to midnight UTC timestamps for comparison
   const startTs = f.startDate ? new Date(f.startDate + "T00:00:00").getTime() : null;
@@ -120,9 +127,9 @@ function applyFilters(events: ChargeEvent[], f: FilterState): ChargeEvent[] {
     if (startTs !== null && ts < startTs) return false;
     if (endTs !== null && ts > endTs) return false;
 
-    const amount = Number(event.amount);
-    if (minStroops !== null && !isNaN(minStroops) && amount < minStroops) return false;
-    if (maxStroops !== null && !isNaN(maxStroops) && amount > maxStroops) return false;
+    const amount = BigInt(event.amount);
+    if (minBase !== null && amount < minBase) return false;
+    if (maxBase !== null && amount > maxBase) return false;
 
     return true;
   });
@@ -166,6 +173,10 @@ export default function SubscriptionHistory({ userKey }: Props) {
   // Filter state — persists while component is mounted.
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
 
+  // Token decimals are read once and reused for all amount parsing/formatting.
+  const decimals = useMemo(() => readTokenDecimals(), []);
+
+  const filterError = validateFilters(filters, decimals);
   const filterError = validateFilters(filters, t);
 
   // Memoize the sorted event array — re-sorts only when the raw array reference changes.
@@ -213,8 +224,8 @@ export default function SubscriptionHistory({ userKey }: Props) {
   // Apply filters (only when there are no validation errors)
   const filteredEvents = useMemo<ChargeEvent[]>(() => {
     if (filterError || !hasActiveFilters(filters)) return displayEvents;
-    return applyFilters(displayEvents, filters);
-  }, [displayEvents, filters, filterError]);
+    return applyFilters(displayEvents, filters, decimals);
+  }, [displayEvents, filters, filterError, decimals]);
 
   const totalPages = Math.max(1, Math.ceil(filteredEvents.length / PAGE_SIZE));
 
@@ -346,6 +357,7 @@ export default function SubscriptionHistory({ userKey }: Props) {
         </h3>
         <button
           className="btn-secondary"
+          onClick={() => exportToCsv(filteredEvents, decimals)}
           onClick={() =>
             exportToCsv(filteredEvents, [
               t("cards.history.csvDate"),
@@ -679,7 +691,7 @@ export default function SubscriptionHistory({ userKey }: Props) {
               >
                 <span className="subscription-row__value">{formatDate(event.date)}</span>
                 <span className="subscription-row__value" style={{ fontWeight: 600 }}>
-                  {`${(Number(event.amount) / STROOPS_PER_XLM).toFixed(2)} XLM`}
+                  {`${formatAmount(BigInt(event.amount), decimals)} XLM`}
                 </span>
               </div>
               <div
