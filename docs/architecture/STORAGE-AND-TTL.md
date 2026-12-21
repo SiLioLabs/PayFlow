@@ -248,6 +248,7 @@ graph TD
 ---
 
 ## 4b. Charge-history v5 schema: footprint and rent impact
+## 4a. Charge-history v5 schema: footprint and rent impact
 
 Schema v5 changes each charge-history entry from a timestamp (`u64`) to a `ChargeRecord { timestamp: u64, amount: i128, fee: i128 }`.
 
