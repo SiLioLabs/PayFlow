@@ -190,6 +190,13 @@ describe("MerchantDashboard", () => {
 
     const revenueElement = await screen.findByTestId("merchant-total-revenue");
     expect(revenueElement.textContent).toContain("5.0000000 XLM");
+    expect(screen.getByTestId("merchant-revenue-settlement-note")).toHaveTextContent(
+      /analytics total, not a withdrawable balance/i
+    );
+    expect(screen.getByTestId("merchant-revenue-settlement-note")).toHaveTextContent(
+      /legacy contract withdrawal method.*not safe to use/i
+    );
+    expect(screen.queryByRole("button", { name: /withdraw revenue/i })).not.toBeInTheDocument();
     expect(
       screen.getByText(/Non-custodial: Revenue is transferred directly to your wallet/i)
     ).toBeTruthy();

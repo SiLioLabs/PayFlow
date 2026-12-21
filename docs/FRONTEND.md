@@ -27,6 +27,7 @@ This document provides the high-level architecture, technology stack, directory 
   - [Local State](#local-state)
   - [Custom Hooks](#custom-hooks)
   - [Context Providers](#context-providers)
+  - [Local Storage Helper](#local-storage-helper)
 - [Related Documentation](#related-documentation)
 
 ---
@@ -156,7 +157,7 @@ Key architectural hooks:
 - `useRpcHealthContext()`: Tracks RPC endpoint latency, failure rates, and circuit breaker status.
 - `useSubscriptionSync(userKey)`: Synchronizes on-chain subscription state with automatic polling and cache invalidation.
 
-The notification centre stores per-category success, error, and general-update preferences in `localStorage`. Disabled categories are filtered before entering the toast and notification queues.
+The notification centre stores per-category success, error, and general-update preferences through the shared storage helper (see [Local Storage Helper](#local-storage-helper)). Disabled categories are filtered before entering the toast and notification queues.
 
 The merchant dashboard can export daily revenue buckets as CSV. Revenue amounts are represented exactly in both stroops and XLM; the day buckets are loaded through the contract's paginated revenue-day reader.
 
@@ -170,7 +171,7 @@ Wallet management is decoupled from specific browser extensions through the `Wal
 2. **Connection Flow**:
    - The user selects a wallet in `WalletSelectModal`.
    - The adapter requests account authorization.
-   - The active public key is persisted to `localStorage` for session resumption.
+   - The active public key is persisted through the shared storage helper for session resumption.
 3. **Network Gating**: `useNetworkStatus` compares the wallet network against `VITE_NETWORK_PASSPHRASE`. If mismatched, an actionable gate banner prompts the user to switch networks before executing writes.
 4. **Transaction Signing**: When a write transaction is initiated, the active adapter prompts the user to sign the transaction XDR.
 
@@ -189,6 +190,63 @@ Wallet management is decoupled from specific browser extensions through the `Wal
 Adding a wallet requires only a new `WalletAdapter` implementation under `src/services/wallets/` and one entry in `AVAILABLE_WALLETS`. `WalletSelectModal` is adapter-driven, so new wallets appear automatically.
 
 Adapters expose optional `installUrl` and `installHint` fields. When `isInstalled()` returns `false`, the modal renders the hint and a "Get <wallet>" link so unavailable wallets show actionable install guidance instead of a dead-end badge. WalletConnect requires the host page to bootstrap a WalletConnect bridge provider; the adapter deliberately stays dependency-free and follows the same injected-provider contract as the extension wallets. Adapter unit tests live in `src/__tests__/walletAdapters.test.ts` and use injected provider mocks.
+
+### Wallet adapter contract
+
+Every adapter implements the `WalletAdapter` interface (`src/services/wallets/WalletAdapter.ts`) and must behave consistently across the following surface:
+
+| Member | Contract |
+| --- | --- |
+| `id` | Stable, unique identifier used by `AVAILABLE_WALLETS` and persisted session state. |
+| `name` | Human-readable label shown in `WalletSelectModal`. |
+| `isInstalled()` | Returns `true` when the provider is present, `false` otherwise. Must never throw. |
+| `connect()` | Requests authorization and resolves with the active public key. Rejects with a descriptive error when the user declines or the provider is missing. |
+| `getAddress()` | Returns the currently authorized public key, or `null` when disconnected. |
+| `getNetwork()` | Returns the wallet's network passphrase so `useNetworkStatus` can compare it against `VITE_NETWORK_PASSPHRASE`. |
+| `signTransaction(xdr)` | Prompts the user to sign the transaction XDR and resolves with the signed XDR. Rejects when the user declines or the provider is missing. |
+| `disconnect()` | Clears any adapter-local session state. Must be safe to call when already disconnected. |
+| `installUrl` / `installHint` | Optional install guidance rendered when `isInstalled()` is `false`. |
+
+Behavioral requirements:
+
+- **Missing extension**: when the provider is absent, `isInstalled()` returns `false`, `connect()` and `signTransaction()` reject with an actionable error, and `WalletSelectModal` shows the install hint and link.
+- **Rejection handling**: user-declined authorization or signing must reject (never resolve with `undefined`/empty values) so `useWallet` can surface a toast and leave the previous connection state intact.
+- **Network mismatch**: `getNetwork()` must report the wallet's actual passphrase; `useNetworkStatus` blocks writes and shows the network gate banner when it differs from `VITE_NETWORK_PASSPHRASE`. Adapters must not silently switch networks.
+
+### Adding a new wallet adapter
+
+Use this checklist when introducing a wallet:
+
+- [ ] Create `src/services/wallets/<Name>Adapter.ts` implementing every `WalletAdapter` member listed above.
+- [ ] Read the provider from an injectable source (e.g. `window.<provider>`) so tests can supply a mock; never hard-require the extension at module load.
+- [ ] Return `false` from `isInstalled()` and reject from `connect()`/`signTransaction()` when the provider is missing.
+- [ ] Propagate user rejections as rejected promises with a clear message.
+- [ ] Implement `getNetwork()` returning the wallet's real passphrase (no hard-coded fallback that masks a mismatch).
+- [ ] Set `installUrl` and `installHint` for the install guidance UI.
+- [ ] Register the adapter in `AVAILABLE_WALLETS` in `src/hooks/useWallet.ts`.
+- [ ] Add the adapter to the shared contract suite (see below) with a mock provider.
+- [ ] Add the wallet to the supported-adapters table in this document.
+
+### Shared adapter contract tests
+
+`src/__tests__/walletAdapterContract.ts` exports `runWalletAdapterContractTests`, a shared suite that takes an adapter factory and a mock provider and asserts the full `WalletAdapter` interface, rejection handling, missing-extension behavior, and network mismatch reporting. Each adapter runs the suite once from `src/__tests__/walletAdapters.test.ts`:
+
+```ts
+runWalletAdapterContractTests({
+  name: "Freighter",
+  createAdapter: (provider) => new FreighterAdapter(provider),
+  createMockProvider: () => ({ /* provider stub */ }),
+  expectedNetwork: Networks.TESTNET,
+});
+```
+
+Run the suite with:
+
+```bash
+cd frontend && npx vitest run src/__tests__/walletAdapters.test.ts
+```
+
+A new adapter is not considered complete until its contract-suite run passes.
 
 ---
 
@@ -344,6 +402,59 @@ React Context is reserved for application-wide infrastructure:
 - **`RpcHealthContext`**: Manages endpoint health checks, fallback RPC rotation, and latency metrics.
 - **`ShortcutRegistry`**: Coordinates keyboard shortcut listeners and global key combinations.
 - **`ToastContext`**: Manages the transient notification queue displayed by `ToastContainer` and `NotificationCenter`.
+
+### Local Storage Helper
+
+All browser persistence goes through a single typed, versioned module (`src/services/storage.ts`). Direct `localStorage` access outside this helper is not permitted; `useLocalStorage` and services such as `txQueue` are thin wrappers over it.
+
+#### Namespace prefix
+
+Every key is written under the `payflow:` namespace prefix, so the app never collides with unrelated keys on the same origin and can be cleared in one pass.
+
+#### Key registry (`STORAGE_KEYS`)
+
+`STORAGE_KEYS` is the single source of truth for persisted keys. Each entry maps a logical name to its unprefixed key and its schema version:
+
+| Logical key | Stored key | Version | Owner |
+| --- | --- | --- | --- |
+| `WALLET_PUBLIC_KEY` | `payflow:wallet.publicKey` | 1 | `useWallet` |
+| `THEME` | `payflow:theme` | 1 | `ThemeToggle` |
+| `AMOUNT_UNIT` | `payflow:amountUnit` | 1 | `AmountUnitToggle` |
+| `NOTIFICATION_PREFS` | `payflow:notificationPrefs` | 1 | `NotificationCenter` |
+| `TX_QUEUE` | `payflow:txQueue` | 1 | `services/txQueue` |
+| `ADDRESS_BOOK` | `payflow:addressBook` | 1 | `AddressBook` |
+| `RPC_ENDPOINTS` | `payflow:rpcEndpoints` | 1 | `RpcSettings` |
+| `MAINNET_ACK` | `payflow:mainnetAck` | 1 | `App` |
+
+Adding a persisted value requires a new `STORAGE_KEYS` entry — never an inline string literal.
+
+#### Versioned envelope format
+
+Values are stored as a JSON envelope rather than a bare value:
+
+```json
+{ "v": 1, "data": { "…": "…" } }
+```
+
+`v` is the schema version from `STORAGE_KEYS`. On read, the helper compares `v` with the registry version and runs the registered migration chain when they differ.
+
+#### Migration policy
+
+- Migrations are registered per key as an ordered list of `(fromVersion, migrate)` steps.
+- Migrations run in sequence from the stored version up to the current version, then the upgraded value is written back.
+- A missing migration step, an unknown future version, or a value that is not a valid envelope is treated as corrupt: the key is removed and the caller receives the supplied default.
+- Bumping a key's version without adding a migration is a breaking change and must be called out in the PR description.
+
+#### Error handling
+
+Every read, write, and remove is wrapped in `try/catch`:
+
+- **Corrupt JSON / invalid envelope**: the bad entry is removed and the default value is returned; no exception escapes to the caller.
+- **Quota exceeded (`QuotaExceededError`)**: writes fail silently and return `false`; the in-memory React state remains authoritative for the session.
+- **Unavailable storage** (private browsing, disabled storage, SSR/jsdom without `localStorage`): the helper falls back to an in-memory `Map`, so the app keeps working for the lifetime of the page.
+- **Serialization failures** (e.g. circular structures): treated like a write failure and return `false`.
+
+Tests covering corrupt payloads, quota errors, and unavailable storage live in `src/__tests__/storage.test.ts`.
 
 ---
 

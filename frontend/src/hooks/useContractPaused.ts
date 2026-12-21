@@ -38,6 +38,26 @@ export interface UseContractPausedResult {
   loading: boolean;
 }
 
+/**
+ * Polls the contract's pause state every 60 seconds and exposes a three-state
+ * status ("paused" | "active" | "unknown"). "unknown" must never be treated
+ * as "active" by consumers.
+ *
+ * @returns {UseContractPausedResult} An object containing:
+ *   - `status`: three-state contract pause status ("paused" | "active" | "unknown")
+ *   - `isPaused`: convenience boolean, true only when `status === "paused"`
+ *   - `loading`: true while the first fetch is in flight
+ *
+ * @remarks
+ * Side effects: performs an immediate `getContractPaused()` network call on
+ * mount and schedules a recurring `usePolling` interval (60s) that continues
+ * to call `getContractPaused()` until the component unmounts.
+ *
+ * @example
+ * const { status, isPaused, loading } = useContractPaused();
+ * // Treat "unknown" as not active — disable actions unless confirmed active
+ * const actionsDisabled = loading || status !== "active";
+ */
 export function useContractPaused(): UseContractPausedResult {
   const [status, setStatus] = useState<ContractPausedStatus>("unknown");
   const [loading, setLoading] = useState(true);

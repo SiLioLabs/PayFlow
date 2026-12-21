@@ -1278,3 +1278,350 @@ fn test_subscribe_invalid_token_address_rejected() {
     );
     assert_eq!(res, Err(Ok(soroban_sdk::Error::from_contract_error(ContractError::InvalidTokenAddress as u32))));
 }
+
+// ─────────────────────────────────────────────────────────────
+// Issue #1603: boundary tests for extreme interval, amount, and timestamp values
+// ─────────────────────────────────────────────────────────────
+
+#[test]
+fn test_boundary_subscribe_extreme_intervals_table() {
+    let cases: &[(u64, Option<u32>)] = &[
+        (0, Some(ContractError::IntervalMustBePositive as u32)),
+        (1, Some(ContractError::IntervalTooShort as u32)),
+        (
+            crate::min_interval::DEFAULT_MIN_INTERVAL - 1,
+            Some(ContractError::IntervalTooShort as u32),
+        ),
+        (crate::min_interval::DEFAULT_MIN_INTERVAL, None),
+        (crate::MAX_SUBSCRIPTION_INTERVAL, None),
+        (
+            crate::MAX_SUBSCRIPTION_INTERVAL + 1,
+            Some(ContractError::IntervalExceedsMaximum as u32),
+        ),
+        (
+            u64::MAX,
+            Some(ContractError::IntervalExceedsMaximum as u32),
+        ),
+    ];
+
+    for &(interval, expected_err) in cases {
+        let (env, contract_id, token_addr, user, merchant) = setup();
+        let client = FlowPayClient::new(&env, &contract_id);
+        let res = client.try_subscribe(
+            &user,
+            &merchant,
+            &1_000,
+            &interval,
+            &token_addr,
+            &None,
+            &None,
+        );
+        match expected_err {
+            None => assert!(res.is_ok(), "expected Ok for interval={}", interval),
+            Some(code) => assert_eq!(
+                res,
+                Err(Ok(soroban_sdk::Error::from_contract_error(code))),
+                "unexpected result for interval={}",
+                interval
+            ),
+        }
+    }
+}
+
+#[test]
+fn test_boundary_subscribe_extreme_amounts_table() {
+    let cases: &[(i128, Option<u32>)] = &[
+        (i128::MIN, Some(ContractError::AmountMustBePositive as u32)),
+        (-1, Some(ContractError::AmountMustBePositive as u32)),
+        (0, Some(ContractError::AmountMustBePositive as u32)),
+        (1, None),
+        (crate::MAX_SUBSCRIPTION_AMOUNT, None),
+        (
+            crate::MAX_SUBSCRIPTION_AMOUNT + 1,
+            Some(ContractError::AmountExceedsMaximum as u32),
+        ),
+        (i128::MAX, Some(ContractError::AmountExceedsMaximum as u32)),
+    ];
+
+    for &(amount, expected_err) in cases {
+        let (env, contract_id, token_addr, user, merchant) = setup();
+        let client = FlowPayClient::new(&env, &contract_id);
+        let token = TokenClient::new(&env, &token_addr);
+        if amount == crate::MAX_SUBSCRIPTION_AMOUNT {
+            token.approve(&user, &contract_id, &crate::MAX_SUBSCRIPTION_AMOUNT, &200000);
+        }
+        let res = client.try_subscribe(
+            &user,
+            &merchant,
+            &amount,
+            &3600,
+            &token_addr,
+            &None,
+            &None,
+        );
+        match expected_err {
+            None => assert!(res.is_ok(), "expected Ok for amount={}", amount),
+            Some(code) => assert_eq!(
+                res,
+                Err(Ok(soroban_sdk::Error::from_contract_error(code))),
+                "unexpected result for amount={}",
+                amount
+            ),
+        }
+    }
+}
+
+#[test]
+fn test_boundary_subscribe_timestamp_and_trial_period_table() {
+    let interval: u64 = 3600;
+    // (ledger_timestamp, trial_period, expected_error_code)
+    let cases: &[(u64, Option<u64>, Option<u32>)] = &[
+        (0, Some(u64::MAX), Some(ContractError::ArithmeticOverflow as u32)),
+        (
+            1_000,
+            Some(u64::MAX),
+            Some(ContractError::ArithmeticOverflow as u32),
+        ),
+        (u64::MAX, None, Some(ContractError::ArithmeticOverflow as u32)),
+        (
+            u64::MAX - interval + 1,
+            None,
+            Some(ContractError::ArithmeticOverflow as u32),
+        ),
+        (u64::MAX - interval, None, None),
+        (
+            u64::MAX - 10,
+            Some(11),
+            Some(ContractError::ArithmeticOverflow as u32),
+        ),
+        (
+            u64::MAX - interval,
+            Some(1),
+            Some(ContractError::ArithmeticOverflow as u32),
+        ),
+        (u64::MAX - interval - 1, Some(1), None),
+    ];
+
+    for &(ts, trial_period, expected_err) in cases {
+        let (env, contract_id, token_addr, user, merchant) = setup();
+        let client = FlowPayClient::new(&env, &contract_id);
+        env.ledger().with_mut(|l| {
+            l.timestamp = ts;
+        });
+        let res = client.try_subscribe(
+            &user,
+            &merchant,
+            &1_000,
+            &interval,
+            &token_addr,
+            &trial_period,
+            &None,
+        );
+        match expected_err {
+            None => assert!(
+                res.is_ok(),
+                "expected Ok for ts={}, trial_period={:?}",
+                ts,
+                trial_period
+            ),
+            Some(code) => assert_eq!(
+                res,
+                Err(Ok(soroban_sdk::Error::from_contract_error(code))),
+                "unexpected result for ts={}, trial_period={:?}",
+                ts,
+                trial_period
+            ),
+        }
+    }
+}
+
+#[test]
+fn test_boundary_end_at_and_pause_until_extreme_timestamps_table() {
+    let invalid_end = crate::errors::ContractErrorExt::InvalidEndCondition as u32;
+    let invalid_pause = ContractError::InvalidPauseExpiry as u32;
+    let max_pause_err = crate::errors::ContractErrorExt::PauseExceedsMaxDuration as u32;
+
+    // (now, end_at, expected_err)
+    let end_cases: &[(u64, Option<u64>, Option<u32>)] = &[
+        (1_000, Some(0), Some(invalid_end)),
+        (1_000, Some(1_000), Some(invalid_end)),
+        (1_000, Some(1_001), None),
+        (1_000, Some(u64::MAX), None),
+        (u64::MAX - 3600, Some(u64::MAX - 3600), Some(invalid_end)),
+        (u64::MAX - 3600, Some(u64::MAX), None),
+    ];
+
+    for &(now, end_at, expected_err) in end_cases {
+        let (env, contract_id, token_addr, user, merchant) = setup();
+        let client = FlowPayClient::new(&env, &contract_id);
+        env.ledger().with_mut(|l| {
+            l.timestamp = now;
+        });
+        let res = client.try_subscribe_with_end_conditions(
+            &user,
+            &merchant,
+            &1_000,
+            &3600,
+            &token_addr,
+            &None,
+            &None,
+            &None,
+            &end_at,
+        );
+        match expected_err {
+            None => assert!(res.is_ok(), "expected Ok for now={}, end_at={:?}", now, end_at),
+            Some(code) => assert_eq!(
+                res,
+                Err(Ok(soroban_sdk::Error::from_contract_error(code))),
+                "unexpected result for now={}, end_at={:?}",
+                now,
+                end_at
+            ),
+        }
+    }
+
+    // (now, max_pause_seconds, expiry, expected_err)
+    let pause_cases: &[(u64, u64, u64, Option<u32>)] = &[
+        (1_000, 0, 0, Some(invalid_pause)),
+        (1_000, 0, 1_000, Some(invalid_pause)),
+        (1_000, 0, 1_001, None),
+        (1_000, 0, u64::MAX, None),
+        (u64::MAX - 10, 10, u64::MAX, None),
+        (u64::MAX - 11, 10, u64::MAX, Some(max_pause_err)),
+        (u64::MAX, 0, u64::MAX, Some(invalid_pause)),
+    ];
+
+    for &(now, max_pause, expiry, expected_err) in pause_cases {
+        let (env, contract_id, token_addr, user, merchant) = setup();
+        let client = FlowPayClient::new(&env, &contract_id);
+        install_admin(&env, &contract_id);
+        if max_pause > 0 {
+            client.set_max_pause_seconds(&max_pause);
+        }
+        client.subscribe(&user, &merchant, &1_000, &3600, &token_addr, &None, &None);
+        env.ledger().with_mut(|l| {
+            l.timestamp = now;
+        });
+        let res = client.try_pause_until(&user, &expiry);
+        match expected_err {
+            None => assert!(
+                res.is_ok(),
+                "expected Ok for now={}, max_pause={}, expiry={}",
+                now,
+                max_pause,
+                expiry
+            ),
+            Some(code) => assert_eq!(
+                res,
+                Err(Ok(soroban_sdk::Error::from_contract_error(code))),
+                "unexpected result for now={}, max_pause={}, expiry={}",
+                now,
+                max_pause,
+                expiry
+            ),
+        }
+    }
+}
+
+#[test]
+fn test_boundary_extend_trial_overflow_and_caps_table() {
+    // (now, stored_last_charged, additional_seconds, expected_err)
+    let cases: &[(u64, u64, u64, Option<u32>)] = &[
+        (0, 0, 0, Some(ContractError::IntervalMustBePositive as u32)),
+        (0, 0, crate::trial::MAX_TRIAL_EXTENSION, None),
+        (
+            0,
+            0,
+            crate::trial::MAX_TRIAL_EXTENSION + 1,
+            Some(ContractError::TrialExtensionExceedsMaximum as u32),
+        ),
+        (
+            0,
+            0,
+            u64::MAX,
+            Some(ContractError::TrialExtensionExceedsMaximum as u32),
+        ),
+        (u64::MAX - 10, u64::MAX - 10, 10, None),
+        (
+            u64::MAX - 10,
+            u64::MAX - 10,
+            11,
+            Some(ContractError::ArithmeticOverflow as u32),
+        ),
+    ];
+
+    for &(now, stored_last_charged, add_secs, expected_err) in cases {
+        let (env, contract_id, token_addr, user, merchant) = setup();
+        let client = FlowPayClient::new(&env, &contract_id);
+        client.subscribe(&user, &merchant, &1_000, &3600, &token_addr, &None, &None);
+        env.as_contract(&contract_id, || {
+            let mut sub = storage::get_subscription(&env, &user).unwrap();
+            sub.last_charged = stored_last_charged;
+            storage::set_subscription(&env, &user, &sub);
+        });
+        env.ledger().with_mut(|l| {
+            l.timestamp = now;
+        });
+
+        let res = client.try_extend_trial(&user, &add_secs);
+        match expected_err {
+            None => assert!(
+                res.is_ok(),
+                "expected Ok for now={}, last_charged={}, add={}",
+                now,
+                stored_last_charged,
+                add_secs
+            ),
+            Some(code) => assert_eq!(
+                res,
+                Err(Ok(soroban_sdk::Error::from_contract_error(code))),
+                "unexpected result for now={}, last_charged={}, add={}",
+                now,
+                stored_last_charged,
+                add_secs
+            ),
+        }
+    }
+}
+
+#[test]
+fn test_boundary_simulate_pay_per_use_and_grace_saturate_safely() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    install_admin(&env, &contract_id);
+    client.subscribe(&user, &merchant, &1_000, &3600, &token_addr, &None, &None);
+
+    // Near-i128::MAX daily spent must fail closed (DailyLimitExceeded) instead of panicking.
+    client.set_daily_limit(&user, &i128::MAX);
+    env.as_contract(&contract_id, || {
+        env.storage()
+            .temporary()
+            .set(&DataKey::DayStart(user.clone()), &env.ledger().timestamp());
+        env.storage()
+            .temporary()
+            .set(&DataKey::DailySpent(user.clone()), &(i128::MAX - 5));
+    });
+    assert_eq!(
+        client.simulate_pay_per_use(&user, &10),
+        crate::charge_exec::PayPerUseSimResult::DailyLimitExceeded
+    );
+    assert_eq!(
+        client.simulate_pay_per_use(&user, &5),
+        crate::charge_exec::PayPerUseSimResult::WouldSucceed
+    );
+
+    // Extreme last_charged + interval / grace_period must return None / saturate safely.
+    client.propose_grace_period(&100);
+    client.commit_grace_period();
+    env.ledger().with_mut(|l| {
+        l.timestamp = u64::MAX;
+    });
+    env.as_contract(&contract_id, || {
+        let mut sub = storage::get_subscription(&env, &user).unwrap();
+        sub.last_charged = u64::MAX - 10;
+        sub.interval = 20;
+        assert_eq!(crate::charge_exec::compute_next_charge_at(&sub), None);
+        assert!(!crate::grace::is_grace_lapsed(&env, &sub));
+    });
+}
+

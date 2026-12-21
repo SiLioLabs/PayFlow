@@ -33,6 +33,7 @@ import {
   openMerchantDb,
   checkFreshness,
   computeMerchantMetrics,
+  computeMerchantMetricsFromMaterialised,
   type MerchantMetrics,
   type FreshnessConfig,
 } from "./merchant-queries.js";
@@ -280,10 +281,19 @@ function main(): void {
     }
   }
 
-  // Compute metrics from the indexer DB
+  // Compute metrics from the indexer DB. Prefer the materialised `merchants`
+  // table when it exists and is populated; otherwise fall back to rebuilding
+  // state from the append-only `events` table.
   let metrics: Map<string, MerchantMetrics>;
   try {
-    metrics = computeMerchantMetrics(db, args.compareDays);
+    const materialised = computeMerchantMetricsFromMaterialised(
+      db,
+      args.compareDays,
+    );
+    metrics =
+      materialised && materialised.size > 0
+        ? materialised
+        : computeMerchantMetrics(db, args.compareDays);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`ERROR: Failed to compute metrics: ${msg}`);
