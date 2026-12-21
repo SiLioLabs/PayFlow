@@ -287,6 +287,36 @@ export async function buildExtendSubscriptionTtlTx(
 }
 
 /**
+ * Builds an XDR transaction for `set_operator`.
+ * Admin-only. Sets the emergency operator role to `operatorAddress`.
+ */
+export async function buildSetOperatorTx(
+  adminPublicKey: string,
+  operatorAddress: string
+): Promise<string> {
+  return buildTx(adminPublicKey, "set_operator", [addressVal(operatorAddress)]);
+}
+
+/**
+ * Builds an XDR transaction for `set_operator` with `None`, clearing the
+ * emergency operator role.
+ * Admin-only.
+ */
+export async function buildClearOperatorTx(adminPublicKey: string): Promise<string> {
+  return buildTx(adminPublicKey, "set_operator", [
+    nativeToScVal({ tag: "None" }, { type: "option" }),
+  ]);
+}
+
+/**
+ * Builds an XDR transaction for `set_keeper_tip_bps`.
+ * Admin-only. `bps` is the keeper tip in basis points (u32).
+ */
+export async function buildSetKeeperTipBpsTx(
+  adminPublicKey: string,
+  bps: number
+): Promise<string> {
+  return buildTx(adminPublicKey, "set_keeper_tip_bps", [nativeToScVal(bps, { type: "u32" })]);
  * Builds an XDR transaction for `set_max_batch_size`.
  * Admin-only. `size` is a u32.
  */

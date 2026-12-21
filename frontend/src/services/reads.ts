@@ -1169,6 +1169,55 @@ export async function getContractAdmin(sourcePublicKey: string): Promise<string 
   }
 }
 
+/** Maximum keeper tip in basis points (100% of the charge). Mirrors the contract bound. */
+export const KEEPER_TIP_MAX_BPS = 10_000;
+
+/** Minimum keeper tip in basis points. */
+export const KEEPER_TIP_MIN_BPS = 0;
+
+export async function getOperator(sourcePublicKey: string): Promise<string | null> {
+  if (!CONTRACT_ID) throw new Error("VITE_CONTRACT_ID is not configured.");
+
+  try {
+    const retval = await simulateContractRead(sourcePublicKey, "get_operator", []);
+    if (!retval || retval.switch().name === "scvVoid") return null;
+
+    if (retval.switch().name === "scvAddress") {
+      return Address.fromScVal(retval).toString();
+    }
+
+    const inner = (retval as any).value?.() ?? (retval as any)._value;
+    if (inner) {
+      return Address.fromScVal(inner).toString();
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function getKeeperTipBps(sourcePublicKey: string): Promise<number | null> {
+  if (!CONTRACT_ID) throw new Error("VITE_CONTRACT_ID is not configured.");
+
+  try {
+    const retval = await simulateContractRead(sourcePublicKey, "get_keeper_tip_bps", []);
+    if (!retval || retval.switch().name === "scvVoid") return null;
+
+    try {
+      return Number(retval.u32());
+    } catch {
+      const inner = (retval as any).value?.() ?? (retval as any)._value;
+      if (inner && typeof inner.u32 === "function") {
+        return Number(inner.u32());
+      }
+      return null;
+    }
+  } catch {
+    return null;
+  }
+}
+
 export async function validateSubscription(
   sourcePublicKey: string,
   userAddress: string
