@@ -8,6 +8,12 @@
  * @returns {boolean} returns.isMobile - True when viewport is <= 639px
  * @returns {boolean} returns.isTablet - True when viewport is 640px–1023px
  * @returns {boolean} returns.isDesktop - True when viewport is >= 1024px
+ *
+ * @sideEffects
+ * - Calls `window.matchMedia` for three media queries on mount and on every resize.
+ * - Registers a `resize` event listener on `window` and removes it on unmount.
+ * - Triggers a re-render whenever the matched breakpoint changes.
+ *
  * @example
  * const { isMobile, isTablet, isDesktop } = useResponsive();
  */

@@ -2,6 +2,23 @@
 
 This document maps contract events (from `contract/src/events.rs`) to the indexer database schema (`scripts/indexer.ts`).
 
+> **Single source of truth:** Event shapes and decoders are generated from the contract ABI
+> (`stellar contract info interface`) into `scripts/generated/events.ts`. Both
+> `scripts/indexer.ts` and `scripts/webhook.ts` import the generated decoders rather than
+> hand-parsing payloads. Regenerate after any contract event change with:
+>
+> ```bash
+> npm run generate:events
+> ```
+>
+> The generated module is committed to the repository. The tables below must match the
+> generated event names/topics; if they diverge, the generated module wins and this
+> document should be updated.
+>
+> **Unknown events:** Events whose topic[0] is not present in the generated decoder map are
+> **logged** (with tx hash, ledger and raw topics/value) by the indexer and webhook instead
+> of being silently dropped, so new contract events surface immediately.
+
 ## Database Schema
 
 The indexer stores events in SQLite:
@@ -176,9 +193,14 @@ interface AlertPayload {
 ## Integration Points
 
 ### Indexer
-- `scripts/indexer.ts` — Polls RPC, parses contract events, upserts to SQLite
+- `scripts/indexer.ts` — Polls RPC, decodes contract events via `scripts/generated/events.ts`, upserts to SQLite
 - Deduplication: Stable key `<tx_hash>:<op_index>:<event_index>`
 - Last ledger tracked in `meta` table for resumption
+- Unknown event names are logged (not dropped) so unmodelled contract events are visible
+
+### Webhook
+- `scripts/webhook.ts` — Decodes incoming events with the same generated decoders from `scripts/generated/events.ts`
+- Unknown event names are logged (not dropped) before being ignored for dispatch
 
 ### Alert Script
 - `scripts/alert-failed-charges.ts` — Queries `batch_charge_skips` events
@@ -193,3 +215,8 @@ interface AlertPayload {
 
 ### Monitoring Dashboards
 - `scripts/subscriber-health-dashboard.ts` — Can query events to show subscription state changes
+
+### Type Generation
+- `scripts/generate-types.sh` — Runs `stellar contract info interface` and emits `scripts/generated/events.ts`
+- `npm run generate:events` — Regeneration command (wraps `scripts/generate-types.sh`)
+- `scripts/generated/events.ts` — Committed TypeScript event types + decoders; single source of truth for event shapes

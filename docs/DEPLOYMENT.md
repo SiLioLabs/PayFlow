@@ -52,7 +52,13 @@ target/wasm32v1-none/release/flowpay.wasm
 
 The pipeline also runs this build as its first step unless `deployments/manifest.json` already records `steps.build = true`.
 
-**Size limit.** Soroban rejects contract uploads above 128 KiB (131,072 bytes); `flowpay.wasm` is about 116 KB. Rustdoc comments on `#[contractimpl]` functions are embedded in the on-chain contract spec and count toward that size, so keep the `///` doc to a short summary paragraph there and put long explanations in `//` comments or `docs/`. Check the size after `stellar contract build` before deploying. Background: [ADR 0005](adr/0005-KEEP-CONTRACT-SPEC-DOCS-SHORT.md).
+**Size limit.** Soroban rejects contract uploads above 128 KiB (131,072 bytes); `flowpay.wasm` is about 116 KB. Rustdoc comments on `#[contractimpl]` functions are embedded in the on-chain contract spec and count toward that size, so keep the `///` doc to a short summary paragraph there and put long explanations in `docs/API.md` (the published long-form source of truth) or in `//` implementation notes. Check the size after `stellar contract build` before deploying:
+
+```bash
+node contract/scripts/check-wasm-size.mjs   # or: npm run check:wasm-size
+```
+
+The guard rebuilds the contract, prints the artifact size, limit and headroom, warns above 90% of the limit, and exits non-zero when the artifact is over the limit. Background: [ADR 0005](adr/0005-KEEP-CONTRACT-SPEC-DOCS-SHORT.md); profiling procedure: [PERFORMANCE-BENCHMARKING.md](development/PERFORMANCE-BENCHMARKING.md#profiling-release-wasm-size).
 
 ---
 

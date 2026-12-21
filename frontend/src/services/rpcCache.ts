@@ -17,6 +17,14 @@ import { CUSTOM_RPC_URL_KEY } from "../constants";
 /** Default TTL for cached responses (milliseconds). */
 export const DEFAULT_TTL_MS = 5_000;
 
+/**
+ * Long-lived TTL for contract metadata such as the contract version
+ * (milliseconds).  Contract versions change only on redeploy, so caching them
+ * for an hour avoids refetching on every connect while still picking up a
+ * redeploy eventually.
+ */
+export const CONTRACT_VERSION_TTL_MS = 60 * 60 * 1_000;
+
 /** Maximum number of entries kept in the LRU cache. */
 const MAX_CACHE_SIZE = 100;
 
@@ -160,6 +168,41 @@ export function dedupedCall<T>(
 
   inFlight.set(scoped, promise as Promise<unknown>);
   return promise;
+}
+
+/**
+ * Synchronously store a value in the cache with an explicit TTL.
+ *
+ * Useful for long-lived metadata (e.g. contract versions) that is fetched
+ * outside of `dedupedCall` but should still be endpoint-scoped and invalidated
+ * by {@link clearCache}.
+ */
+export function setCachedValue<T>(
+  key: string,
+  value: T,
+  ttlMs: number = DEFAULT_TTL_MS
+): void {
+  const now = Date.now();
+  lruSet<T>(scopedKey(key), {
+    value,
+    expiresAt: now + ttlMs,
+    updatedAt: now,
+  });
+}
+
+/**
+ * Synchronously read a cached value, returning `undefined` when the key is
+ * absent or its TTL has elapsed.  Expired entries are evicted on read.
+ */
+export function getCachedValue<T>(key: string): T | undefined {
+  const scoped = scopedKey(key);
+  const entry = lruGet<T>(scoped);
+  if (entry === undefined) return undefined;
+  if (Date.now() >= entry.expiresAt) {
+    cache.delete(scoped);
+    return undefined;
+  }
+  return entry.value;
 }
 
 /**

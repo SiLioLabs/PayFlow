@@ -1,6 +1,6 @@
 # Performance Benchmarking Guide
 
-The FlowPay contract ships a benchmark suite in [`contract/src/bench.rs`](../../contract/src/bench.rs) that measures the Soroban CPU-instruction and memory cost of the four core entry points: `subscribe()`, `charge()`, `pay_per_use()`, and `batch_charge()`. This guide explains how to run those benchmarks, how to read the numbers they print, what each existing benchmark actually measures, how to catch a performance regression, and how to add a new benchmark.
+The FlowPay contract ships a benchmark suite in [`contract/src/test/bench.rs`](../../contract/src/test/bench.rs) that measures the Soroban CPU-instruction and memory cost of the core entry points and scan paths. This guide explains how to run those benchmarks, how to read the numbers they print, what each existing benchmark actually measures, how to catch a performance regression, and how to add a new benchmark.
 
 For day-to-day unit testing (not performance), see [`docs/TESTING.md`](../TESTING.md). For the Rust/Soroban contribution workflow in general, see [`docs/CONTRIBUTING-CONTRACT.md`](../CONTRIBUTING-CONTRACT.md#benchmarks).
 
@@ -14,6 +14,7 @@ For day-to-day unit testing (not performance), see [`docs/TESTING.md`](../TESTIN
 - [Regression Detection](#regression-detection)
 - [Adding a New Benchmark](#adding-new-benchmarks)
 - [Regression gating](#regression-gating)
+- [Profiling release WASM size](#profiling-release-wasm-size)
 
 ---
 
@@ -23,11 +24,11 @@ The benchmarks are ordinary `#[test]` functions gated by `#![cfg(test)]` at the 
 
 ```bash
 cd contract
-cargo test --features testutils bench -- --nocapture
+cargo test -p flowpay --features bench bench -- --nocapture
 ```
 
-- `--features testutils` enables the Soroban SDK's test utilities (`Env::default()`, `mock_all_auths()`, `budget()`, etc.). It's technically already pulled in as a `dev-dependency` for `cargo test` in this crate, but pass it explicitly so the command is correct if that ever changes.
-- `bench` filters to test functions whose name contains `bench` (all five live in the `bench` module: `bench_subscribe`, `bench_charge`, `bench_pay_per_use`, `bench_batch_charge_10_users`, `bench_charge_vs_subscribe_ratio`).
+- `--features bench` enables the benchmark module. Soroban test utilities are already pulled in as a dev-dependency for `cargo test`.
+- `bench` filters to benchmark test functions whose name contains `bench`.
 - `-- --nocapture` tells the Rust test harness to print `println!` output even for passing tests — without it, Cargo swallows stdout for green tests and you won't see the instruction counts.
 
 ### Expected output format
@@ -112,6 +113,34 @@ This gap is expected and not a bug: the threshold constants exist to catch _regr
 
 ## Existing Benchmarks
 
+### Merchant ranking scan bound
+
+`get_top_merchants_by_subs(limit)` reads no more than 100 entries from the
+merchant index per call, even when the index contains 200 or 1,000 merchants.
+This keeps per-call scan work bounded; for an index larger than 100, the result
+is the ranking within the first 100 indexed merchants, not a global ranking.
+The index currently has no cursor-based ranking endpoint, so callers needing a
+global ranking must fetch merchant counts in bounded pages and combine them
+off-chain.
+
+The benchmarks below create 50, 200, and 1,000 indexed merchants, then measure
+the same top-10 query. Setup cost is excluded from the measurement. Run them
+with:
+
+```bash
+cargo test -p flowpay --features bench bench_get_top_merchants_by_subs -- --nocapture
+```
+
+| Index entries | Maximum entries scanned | CPU instructions | Memory bytes | Threshold |
+| -------------:| -----------------------: | ---------------: | -----------: | --------: |
+| 50 | 50 | Record from benchmark run | Record from benchmark run | 11,100,000 |
+| 200 | 100 | Record from benchmark run | Record from benchmark run | 11,100,000 |
+| 1,000 | 100 | Record from benchmark run | Record from benchmark run | 11,100,000 |
+
+These are deterministic Soroban costs for the checked-in benchmark fixture and
+SDK version. Update the measured cells after running the benchmark when this
+query changes.
+
 ### `bench_subscribe`
 
 Measures a single `subscribe()` call for a brand-new user against a freshly funded token balance and approval. This is close to the cheapest possible `subscribe()` call — no existing subscription, no referral, no trial. Measured: **261,022 CPU instructions / 45,019 memory bytes**.
@@ -192,7 +221,7 @@ Keep the "Actual measured baselines" table in this document current. When you de
 Use this template — it mirrors the existing benchmarks' structure so results stay comparable across the suite.
 
 ```rust
-// contract/src/bench.rs
+// contract/src/test/bench.rs
 
 /// Measures the instruction cost of a single `my_function()` call.
 ///
@@ -235,7 +264,7 @@ fn bench_my_function() {
 
 Steps:
 
-1. Add the `#[test]` function to `contract/src/bench.rs`, following the template above.
+1. Add the `#[test]` function to `contract/src/test/bench.rs`, following the template above.
 2. Reuse the shared `bench_setup()` (or `add_funded_user()`) helper rather than hand-rolling environment setup — this keeps every benchmark's baseline environment identical.
 3. Call `env.budget().reset_unlimited()` **immediately before** the call you're measuring, and `env.budget().reset_default()` immediately after reading the cost — anything outside that window pollutes the measurement with setup cost.
 4. Run it once with `cargo test --features testutils bench_my_function -- --nocapture` to get the actual baseline number, then fill in the doc comment and add a `MAX_MY_FUNCTION_INSTRUCTIONS` constant near the top of the file with ~10% headroom over the measured value.
@@ -256,9 +285,91 @@ Failing on any regression (rather than only on crossing the absolute threshold) 
 
 ---
 
+## Profiling release WASM size
+
+The size guard ([`contract/scripts/check-wasm-size.mjs`](../../contract/scripts/check-wasm-size.mjs)) answers "does the artifact fit?"; it does not say what occupies it. The CPU/memory benchmarks above measure runtime cost and say nothing about artifact size. To find the remaining bytes, profile the **release WASM** itself.
+
+### Commands
+
+From the repository root, build the same artifact the deploy pipeline uploads:
+
+```bash
+stellar contract build
+# artifact: target/wasm32v1-none/release/flowpay.wasm
+node contract/scripts/check-wasm-size.mjs   # prints bytes, 128 KiB limit and headroom
+```
+
+Profile it with `twiggy` (works directly on WASM and attributes bytes to functions/sections):
+
+```bash
+cargo install twiggy
+twiggy top -n 20 --whitespace target/wasm32v1-none/release/flowpay.wasm
+twiggy paths target/wasm32v1-none/release/flowpay.wasm | head -n 40   # optional: call paths to a hot symbol
+```
+
+Or, if you prefer Rust symbol-level data, use `cargo bloat` from the contract crate:
+
+```bash
+cd contract
+cargo install cargo-bloat
+cargo bloat --release --target wasm32v1-none -n 20
+cargo bloat --release --target wasm32v1-none -n 20 --crates   # optional: crate-level rollup
+```
+
+Use the same tool, commit and SDK versions for before/after comparisons; `twiggy` bytes and `cargo bloat` symbol sizes are different units and must not be mixed in one table.
+
+### Where to publish the top 20
+
+Paste the full 20-row output into the blank template below **in this file** and include the same table in the PR description. Record the tool version, commit SHA, artifact byte count and headroom from the size guard alongside it so a later maintainer can reproduce the measurement. Do not replace the template with a claim that has no command output behind it.
+
+### Low-risk reduction options to evaluate first
+
+Apply one at a time and re-run both the profiler and the size guard:
+
+1. **Shared helper dedupe.** When the same validation, arithmetic or event-building sequence is inlined into several entrypoints, extract one helper and call it from all of them. Check the top-20 list again to confirm the duplicated symbols actually shrank.
+2. **`#[inline(never)]` on cold paths.** Mark admin/upgrade/migration/diagnostic functions that are rarely invoked so the optimizer stops duplicating their bodies into hot paths. Re-measure: it can remove code from hot entrypoints but may add call overhead and a separate copy of the cold body.
+3. **Remove format-heavy panics.** Avoid `panic!("... {}", value)` and `format!` in contract paths — they pull formatting machinery into the WASM. Use typed `env.panic_with_error(ContractError::...)` from the existing catalog in [`docs/ERROR-CODES.md`](../ERROR-CODES.md) and keep the user-facing wording in `frontend/src/utils/errors.ts`. This preserves the wire code and the customer-facing message.
+
+### No change applied in this change
+
+This section was added without a local profile: `stellar`, `twiggy` and `cargo-bloat` were not run here, so no top-20 contributors, artifact-size delta or before/after numbers are claimed. No contract code was changed to shrink the artifact — each option above changes generated code and would need a fresh size report plus the normal contract checks before merge. Adding a guard and a documented procedure is behaviour-neutral; applying an unmeasured reduction is not, so none was applied.
+
+### WASM size profile results (fill after running the commands)
+
+- Date / commit SHA:
+- Tool and version (`twiggy` / `cargo bloat`):
+- `stellar --version` / SDK version:
+- Artifact path, bytes and headroom from `check-wasm-size.mjs`:
+- Exact command:
+
+| Rank | Contributor (symbol / path) | Bytes | % of artifact | Notes / candidate reduction |
+| ---- | --------------------------- | ----- | ------------- | --------------------------- |
+| 1    |                             |       |               |                             |
+| 2    |                             |       |               |                             |
+| 3    |                             |       |               |                             |
+| 4    |                             |       |               |                             |
+| 5    |                             |       |               |                             |
+| 6    |                             |       |               |                             |
+| 7    |                             |       |               |                             |
+| 8    |                             |       |               |                             |
+| 9    |                             |       |               |                             |
+| 10   |                             |       |               |                             |
+| 11   |                             |       |               |                             |
+| 12   |                             |       |               |                             |
+| 13   |                             |       |               |                             |
+| 14   |                             |       |               |                             |
+| 15   |                             |       |               |                             |
+| 16   |                             |       |               |                             |
+| 17   |                             |       |               |                             |
+| 18   |                             |       |               |                             |
+| 19   |                             |       |               |                             |
+| 20   |                             |       |               |                             |
+
+---
+
 ## Related
 
-- [`contract/src/bench.rs`](../../contract/src/bench.rs) — the benchmark suite itself
+- [`contract/src/test/bench.rs`](../../contract/src/test/bench.rs) — the benchmark suite itself
 - [`docs/TESTING.md`](../TESTING.md) — general test suite guide, including snapshot files
 - [`docs/CONTRIBUTING-CONTRACT.md`](../CONTRIBUTING-CONTRACT.md#benchmarks) — contribution checklist requirement to run benchmarks when touching hot-path functions
 - [`docs/development/LOCAL-CHECKS.md`](LOCAL-CHECKS.md) — local checks to run before opening a PR

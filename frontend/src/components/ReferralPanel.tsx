@@ -11,8 +11,28 @@
  * Issue #661
  */
 import React, { useEffect, useMemo, useState } from "react";
-import { fetchEvents } from "../stellar";
+import {
+  buildWithdrawReferralRewardsTx,
+  DEFAULT_TOKEN,
+  fetchEvents,
+  getReferralRewardBalance,
+  getSubscriptionToken,
+} from "../stellar";
 import { useClipboard } from "../hooks/useClipboard";
+import { useTransaction } from "../hooks/useTransaction";
+import { useAmountDisplay } from "../hooks/useAmountDisplay";
+import ConfirmModal from "./ConfirmModal";
+import { friendlyError } from "../utils/errors";
+
+interface RewardBalance {
+  token: string;
+  amount: bigint;
+}
+
+function shortAddress(address: string): string {
+  return `${address.slice(0, 6)}…${address.slice(-4)}`;
+}
+import { useI18n } from "../i18n";
 import { buildReferralUrl, getReferrerFromSearch } from "../utils/subscribeLink";
 
 export { buildReferralUrl, getReferrerFromSearch } from "../utils/subscribeLink";
@@ -66,15 +86,18 @@ interface InlineCopyButtonProps {
 
 function InlineCopyButton({ text, ariaLabel }: InlineCopyButtonProps) {
   const { copied, copy } = useClipboard();
+  const { t } = useI18n();
   return (
     <button
       className="btn-secondary copy-btn referral-copy-btn"
       onClick={() => copy(text)}
       aria-label={ariaLabel}
-      title={copied ? "Copied!" : "Copy to clipboard"}
+      title={copied ? t("merchant.referral.copied") : t("merchant.referral.copyToClipboard")}
     >
       {copied ? <CheckIcon /> : <CopyIcon />}
-      <span className="referral-copy-btn__label">{copied ? "Copied!" : "Copy"}</span>
+      <span className="referral-copy-btn__label">
+        {copied ? t("merchant.referral.copied") : t("merchant.referral.copy")}
+      </span>
     </button>
   );
 }
@@ -89,8 +112,15 @@ interface Props {
 }
 
 export default function ReferralPanel({ publicKey, merchant }: Props) {
+  const { t } = useI18n();
   const [referredCount, setReferredCount] = useState<number | null>(null);
   const [loadingCount, setLoadingCount] = useState(false);
+  const [rewardBalances, setRewardBalances] = useState<RewardBalance[]>([]);
+  const [loadingRewards, setLoadingRewards] = useState(false);
+  const [rewardError, setRewardError] = useState<string | null>(null);
+  const [selectedReward, setSelectedReward] = useState<RewardBalance | null>(null);
+  const tx = useTransaction();
+  const { displayCurrentAmount } = useAmountDisplay();
 
   // Detect self-referral: check if current URL contains ?ref=<publicKey>
   const selfReferralWarning = useMemo(() => {
@@ -111,24 +141,84 @@ export default function ReferralPanel({ publicKey, merchant }: Props) {
   useEffect(() => {
     if (!publicKey) return;
 
+    let cancelled = false;
     setLoadingCount(true);
+    setLoadingRewards(true);
+    setRewardError(null);
     fetchEvents("referred", publicKey)
-      .then(({ events }) => {
+      .then(async ({ events }) => {
         // Each 'referred' event where topic[1] === publicKey means this user
         // referred someone. Count unique referred addresses.
-        const uniqueReferees = new Set(events.map((e) => e.address).filter(Boolean));
-        setReferredCount(uniqueReferees.size);
+        const referees = [...new Set(events.map((e) => e.address).filter(Boolean))];
+        if (cancelled) return;
+        setReferredCount(referees.length);
+
+        // Include the configured default token and tokens used by active referrals.
+        // Contract reward accounting is token-specific, so each balance is read separately.
+        const subscriptionTokens = await Promise.all(
+          referees.map((user) => getSubscriptionToken(user))
+        );
+        const tokens = [
+          ...new Set([DEFAULT_TOKEN, ...subscriptionTokens.filter((t): t is string => !!t)]),
+        ];
+        const balances = await Promise.all(
+          tokens.map(async (token) => ({
+            token,
+            amount: await getReferralRewardBalance(publicKey, token),
+          }))
+        );
+        if (!cancelled) setRewardBalances(balances);
       })
-      .catch(() => setReferredCount(null))
-      .finally(() => setLoadingCount(false));
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setReferredCount(null);
+        setRewardBalances([]);
+        setRewardError(friendlyError(error instanceof Error ? error.message : String(error)));
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingCount(false);
+          setLoadingRewards(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [publicKey]);
 
+  const handleWithdraw = async () => {
+    const reward = selectedReward;
+    if (!publicKey || !reward || reward.amount <= 0n) return;
+
+    setSelectedReward(null);
+    setRewardError(null);
+    try {
+      await tx.submit(
+        async () => buildWithdrawReferralRewardsTx(publicKey, reward.token),
+        "Withdraw referral rewards"
+      );
+    } catch (error: unknown) {
+      setRewardError(friendlyError(error instanceof Error ? error.message : String(error)));
+      return;
+    }
+
+    try {
+      const amount = await getReferralRewardBalance(publicKey, reward.token);
+      setRewardBalances((current) =>
+        current.map((item) => (item.token === reward.token ? { ...item, amount } : item))
+      );
+    } catch (error: unknown) {
+      setRewardError(friendlyError(error instanceof Error ? error.message : String(error)));
+    }
+  };
+
   return (
-    <section className="referral-panel card" aria-label="Referral program">
+    <section className="referral-panel card" aria-label={t("merchant.referral.ariaLabel")}>
       <div className="referral-panel__header">
-        <h3 className="referral-panel__title">Referral Program</h3>
+        <h3 className="referral-panel__title">{t("merchant.referral.title")}</h3>
         <p className="referral-panel__subtitle text-muted text-sm">
-          Share your referral link to invite others to PayFlow.
+          {t("merchant.referral.subtitle")}
         </p>
       </div>
 
@@ -139,60 +229,72 @@ export default function ReferralPanel({ publicKey, merchant }: Props) {
           role="alert"
           data-testid="self-referral-warning"
         >
-          ⚠ You cannot refer yourself — the contract rejects self-referral (error 11).
+          {t("merchant.referral.selfReferralWarning")}
         </div>
       )}
 
       {/* Referral code (user's own address) */}
       <div className="referral-panel__section">
-        <span className="referral-panel__label text-sm text-muted">Your referral code</span>
+        <span className="referral-panel__label text-sm text-muted">
+          {t("merchant.referral.yourReferralCode")}
+        </span>
         <div className="referral-panel__code-row">
           <code
             className="referral-panel__code"
             data-testid="referral-code"
-            aria-label="Your referral code"
+            aria-label={t("merchant.referral.yourReferralCode")}
           >
-            {publicKey ?? "Connect wallet to see your referral code"}
+            {publicKey ?? t("merchant.referral.connectWalletPrompt")}
           </code>
           {publicKey && (
-            <InlineCopyButton text={publicKey} ariaLabel="Copy referral code (wallet address)" />
+            <InlineCopyButton
+              text={publicKey}
+              ariaLabel={t("merchant.referral.copyReferralCodeAria")}
+            />
           )}
         </div>
       </div>
 
       {/* Share link */}
       <div className="referral-panel__section">
-        <span className="referral-panel__label text-sm text-muted">Share link</span>
+        <span className="referral-panel__label text-sm text-muted">
+          {t("merchant.referral.shareLink")}
+        </span>
         <div className="referral-panel__link-row">
           <a
             href={publicKey ? referralUrl : undefined}
             className="referral-panel__link text-sm"
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="Open referral link in new tab"
+            aria-label={t("merchant.referral.openLinkAria")}
             data-testid="referral-link"
           >
             {referralUrl}
           </a>
           {publicKey && (
-            <InlineCopyButton text={referralUrl} ariaLabel="Copy referral share link" />
+            <InlineCopyButton
+              text={referralUrl}
+              ariaLabel={t("merchant.referral.copyShareLinkAria")}
+            />
           )}
         </div>
       </div>
 
       {/* Referred count */}
       <div className="referral-panel__stats" aria-live="polite" aria-atomic="true">
-        <span className="referral-panel__stat-label text-sm text-muted">Users referred</span>
+        <span className="referral-panel__stat-label text-sm text-muted">
+          {t("merchant.referral.usersReferred")}
+        </span>
         <span
           className="referral-panel__stat-value"
           data-testid="referred-count"
           role="status"
           aria-label={
             loadingCount
-              ? "Loading referred count"
+              ? t("merchant.referral.loadingReferredCount")
               : referredCount === null
-                ? "Referred count unavailable"
-                : `${referredCount} users referred`
+                ? t("merchant.referral.referredCountUnavailable")
+                : t("merchant.referral.usersReferredCount", { count: referredCount })
           }
         >
           {loadingCount ? (
@@ -204,6 +306,58 @@ export default function ReferralPanel({ publicKey, merchant }: Props) {
           )}
         </span>
       </div>
+
+      {publicKey && (
+        <div className="referral-panel__rewards" aria-labelledby="referral-rewards-heading">
+          <h4 id="referral-rewards-heading">Referral rewards</h4>
+          {loadingRewards ? (
+            <p className="text-sm text-muted" role="status">
+              Loading reward balances…
+            </p>
+          ) : rewardBalances.length > 0 ? (
+            <ul className="referral-panel__reward-list">
+              {rewardBalances.map((reward) => (
+                <li className="referral-panel__reward-row" key={reward.token}>
+                  <span>
+                    <strong>{displayCurrentAmount(reward.amount)}</strong>{" "}
+                    <span className="text-sm text-muted" title={reward.token}>
+                      {shortAddress(reward.token)}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={() => setSelectedReward(reward)}
+                    disabled={reward.amount <= 0n || tx.status === "pending"}
+                    aria-label={`Withdraw referral rewards in ${shortAddress(reward.token)}`}
+                  >
+                    {tx.status === "pending" && selectedReward?.token === reward.token
+                      ? "Withdrawing…"
+                      : "Withdraw"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted">No referral rewards available.</p>
+          )}
+        </div>
+      )}
+
+      {rewardError && (
+        <p className="text-error" role="alert">
+          Referral rewards: {rewardError}
+        </p>
+      )}
+      {selectedReward && (
+        <ConfirmModal
+          message={`Withdraw ${displayCurrentAmount(selectedReward.amount)} of referral rewards in ${shortAddress(selectedReward.token)}?`}
+          onConfirm={handleWithdraw}
+          onCancel={() => setSelectedReward(null)}
+          confirmTestId="referral-withdraw-confirm"
+          cancelTestId="referral-withdraw-cancel"
+        />
+      )}
     </section>
   );
 }

@@ -13,6 +13,8 @@ declare global {
 }
 
 const DEFAULT_NETWORK_PASSPHRASE = "Test SDF Network ; September 2015";
+const MISSING_EXTENSION_ERROR =
+  "Albedo wallet not found. Install it from albedo.link";
 
 export class AlbedoAdapter implements WalletAdapter {
   id = "albedo";
@@ -27,9 +29,17 @@ export class AlbedoAdapter implements WalletAdapter {
 
   async connect(): Promise<string> {
     if (!window.albedo) {
-      throw new Error("Albedo wallet not found. Install it from albedo.link");
+      throw new Error(MISSING_EXTENSION_ERROR);
     }
-    return window.albedo.getPublicKey();
+    try {
+      const publicKey = await window.albedo.getPublicKey();
+      if (!publicKey) {
+        throw new Error("Albedo did not return a public key");
+      }
+      return publicKey;
+    } catch (error) {
+      throw this.normalizeError(error, "Failed to connect to Albedo");
+    }
   }
 
   async disconnect(): Promise<void> {
@@ -37,10 +47,41 @@ export class AlbedoAdapter implements WalletAdapter {
   }
 
   async signTransaction(xdr: string, networkPassphrase?: string): Promise<string> {
-    if (!window.albedo) throw new Error("Albedo not available");
-    return window.albedo.signTransaction({
-      xdr,
-      networkPassphrase: networkPassphrase || DEFAULT_NETWORK_PASSPHRASE,
-    });
+    if (!window.albedo) {
+      throw new Error(MISSING_EXTENSION_ERROR);
+    }
+    if (!xdr) {
+      throw new Error("Cannot sign an empty transaction");
+    }
+    const passphrase = networkPassphrase || DEFAULT_NETWORK_PASSPHRASE;
+    try {
+      const signed = await window.albedo.signTransaction({
+        xdr,
+        networkPassphrase: passphrase,
+      });
+      if (!signed) {
+        throw new Error("Albedo did not return a signed transaction");
+      }
+      return signed;
+    } catch (error) {
+      throw this.normalizeError(error, "Failed to sign transaction with Albedo");
+    }
+  }
+
+  private normalizeError(error: unknown, fallback: string): Error {
+    if (error instanceof Error) {
+      const message = error.message || fallback;
+      if (/network/i.test(message) && /mismatch|passphrase/i.test(message)) {
+        return new Error(`Network mismatch: ${message}`);
+      }
+      return new Error(message);
+    }
+    if (typeof error === "string" && error) {
+      if (/network/i.test(error) && /mismatch|passphrase/i.test(error)) {
+        return new Error(`Network mismatch: ${error}`);
+      }
+      return new Error(error);
+    }
+    return new Error(fallback);
   }
 }
