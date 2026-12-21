@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef, useCallback } from "react";
 import { WalletAdapter } from "../services/wallets/WalletAdapter";
 import type { WalletStatus } from "../hooks/useWalletStatus";
 import { useFocusTrap } from "../hooks/useFocusTrap";
+import { storage, STORAGE_KEYS } from "../services/storage";
 import { useI18n } from "../i18n";
 
 interface WalletSelectModalProps {
@@ -22,7 +23,11 @@ export default function WalletSelectModal({
   const [installedAdapters, setInstalledAdapters] = useState<
     { adapter: WalletAdapter; installed: boolean }[]
   >(() => adapters.map((adapter) => ({ adapter, installed: true })));
-  const [lastAttemptedAdapter, setLastAttemptedAdapter] = useState<WalletAdapter | null>(null);
+  const [lastAttemptedAdapter, setLastAttemptedAdapter] = useState<WalletAdapter | null>(() => {
+    const lastId = storage.get<string>(STORAGE_KEYS.WALLET_LAST_SELECTED);
+    if (!lastId) return null;
+    return adapters.find((adapter) => adapter.id === lastId) ?? null;
+  });
   const [isChecking, setIsChecking] = useState(adapters.length > 0);
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
 
@@ -88,6 +93,7 @@ export default function WalletSelectModal({
 
   function handleSelect(adapter: WalletAdapter) {
     setLastAttemptedAdapter(adapter);
+    storage.set(STORAGE_KEYS.WALLET_LAST_SELECTED, adapter.id);
     onSelect(adapter);
   }
 

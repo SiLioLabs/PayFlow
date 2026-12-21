@@ -3,6 +3,7 @@ import type { Notification, ToastVariant } from "../hooks/useToast";
 import { formatTime } from "../utils/format";
 import { explorerTxUrl, NETWORK_PASSPHRASE } from "../stellar";
 import type { NotificationPreferences } from "../context/ToastContext";
+import { storage, STORAGE_KEYS } from "../services/storage";
 import { useI18n } from "../i18n";
 
 interface Props {
@@ -89,6 +90,11 @@ export default function NotificationCenter({
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+
+  // Persist notification preferences through the typed, versioned storage helper.
+  useEffect(() => {
+    storage.set(STORAGE_KEYS.NOTIFICATION_PREFERENCES, notificationPreferences);
+  }, [notificationPreferences]);
 
   // Close on outside click
   useEffect(() => {
@@ -252,9 +258,14 @@ export default function NotificationCenter({
                 <input
                   type="checkbox"
                   checked={notificationPreferences[category]}
-                  onChange={(event) =>
-                    onNotificationPreferenceChange(category, event.currentTarget.checked)
-                  }
+                  onChange={(event) => {
+                    const enabled = event.currentTarget.checked;
+                    storage.set(STORAGE_KEYS.NOTIFICATION_PREFERENCES, {
+                      ...notificationPreferences,
+                      [category]: enabled,
+                    });
+                    onNotificationPreferenceChange(category, enabled);
+                  }}
                   aria-label={label}
                 />
                 {label}

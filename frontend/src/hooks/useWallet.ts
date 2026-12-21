@@ -11,6 +11,7 @@ import { AlbedoAdapter } from "../services/wallets/AlbedoAdapter";
 import { RabetAdapter } from "../services/wallets/RabetAdapter";
 import { WalletConnectAdapter } from "../services/wallets/WalletConnectAdapter";
 import { useWalletStatus } from "./useWalletStatus";
+import { STORAGE_KEYS, storage } from "../services/storage";
 import { useI18n } from "../i18n";
 
 const STORAGE_KEY_PK = "pf_wallet_pk";
@@ -78,8 +79,8 @@ export function useWallet() {
     let mounted = true;
 
     async function revalidate() {
-      const cachedPk = localStorage.getItem(STORAGE_KEY_PK);
-      const cachedId = localStorage.getItem(STORAGE_KEY_ID) || "freighter"; // default to freighter if legacy
+      const cachedPk = storage.get<string>(STORAGE_KEYS.WALLET_PUBLIC_KEY);
+      const cachedId = storage.get<string>(STORAGE_KEYS.WALLET_ADAPTER_ID) || "freighter"; // default to freighter if legacy
 
       if (!cachedPk) {
         if (mounted) setReady(true);
@@ -88,8 +89,8 @@ export function useWallet() {
 
       const adapter = AVAILABLE_WALLETS.find((a) => a.id === cachedId);
       if (!adapter) {
-        localStorage.removeItem(STORAGE_KEY_PK);
-        localStorage.removeItem(STORAGE_KEY_ID);
+        storage.remove(STORAGE_KEYS.WALLET_PUBLIC_KEY);
+        storage.remove(STORAGE_KEYS.WALLET_ADAPTER_ID);
         if (mounted) setReady(true);
         return;
       }
@@ -109,12 +110,12 @@ export function useWallet() {
           setPublicKey(liveKey);
           setActiveAdapterId(adapter.id);
           setConnected();
-          localStorage.setItem(STORAGE_KEY_PK, liveKey);
-          localStorage.setItem(STORAGE_KEY_ID, adapter.id);
+          storage.set(STORAGE_KEYS.WALLET_PUBLIC_KEY, liveKey);
+          storage.set(STORAGE_KEYS.WALLET_ADAPTER_ID, adapter.id);
         }
       } catch {
-        localStorage.removeItem(STORAGE_KEY_PK);
-        localStorage.removeItem(STORAGE_KEY_ID);
+        storage.remove(STORAGE_KEYS.WALLET_PUBLIC_KEY);
+        storage.remove(STORAGE_KEYS.WALLET_ADAPTER_ID);
       } finally {
         if (mounted) setReady(true);
       }
@@ -140,8 +141,8 @@ export function useWallet() {
         if (!active) return;
 
         if (!account) {
-          localStorage.removeItem(STORAGE_KEY_PK);
-          localStorage.removeItem(STORAGE_KEY_ID);
+          storage.remove(STORAGE_KEYS.WALLET_PUBLIC_KEY);
+          storage.remove(STORAGE_KEYS.WALLET_ADAPTER_ID);
           setPublicKey(null);
           setActiveAdapterId(null);
           reset();
@@ -149,7 +150,7 @@ export function useWallet() {
         }
 
         if (publicKey !== account) {
-          localStorage.setItem(STORAGE_KEY_PK, account);
+          storage.set(STORAGE_KEYS.WALLET_PUBLIC_KEY, account);
           setPublicKey(account);
           setConnected();
         }
@@ -182,8 +183,8 @@ export function useWallet() {
         }
 
         const key = await adapter.connect();
-        localStorage.setItem(STORAGE_KEY_PK, key);
-        localStorage.setItem(STORAGE_KEY_ID, adapter.id);
+        storage.set(STORAGE_KEYS.WALLET_PUBLIC_KEY, key);
+        storage.set(STORAGE_KEYS.WALLET_ADAPTER_ID, adapter.id);
         setPublicKey(key);
         setActiveAdapterId(adapter.id);
         setConnected();
@@ -231,8 +232,8 @@ export function useWallet() {
         // Ignore disconnect errors
       }
     }
-    localStorage.removeItem(STORAGE_KEY_PK);
-    localStorage.removeItem(STORAGE_KEY_ID);
+    storage.remove(STORAGE_KEYS.WALLET_PUBLIC_KEY);
+    storage.remove(STORAGE_KEYS.WALLET_ADAPTER_ID);
     setPublicKey(null);
     setActiveAdapterId(null);
     reset();

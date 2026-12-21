@@ -8,6 +8,7 @@ import React, {
   useId,
 } from "react";
 import { KeyboardShortcut } from "../hooks/useKeyboardShortcuts";
+import { storage } from "../services/storage";
 import { useI18n } from "../i18n";
 
 interface ShortcutRegistryContextType {
@@ -22,6 +23,14 @@ export const ShortcutRegistryContext = createContext<ShortcutRegistryContextType
 );
 
 export function ShortcutRegistryProvider({ children }: { children: React.ReactNode }) {
+  const [registry, setRegistry] = useState<Record<string, KeyboardShortcut[]>>(() => {
+    const persisted = storage.get<Record<string, KeyboardShortcut[]>>("shortcutRegistry");
+    return persisted && typeof persisted === "object" ? persisted : {};
+  });
+
+  useEffect(() => {
+    storage.set("shortcutRegistry", registry);
+  }, [registry]);
   const { t } = useI18n();
   const [registry, setRegistry] = useState<Record<string, KeyboardShortcut[]>>({});
 
@@ -112,5 +121,7 @@ export function useRegisterShortcuts(shortcuts: KeyboardShortcut[]) {
     return () => {
       unregisterShortcuts(id);
     };
+  }, [id, shortcuts, registerShortcuts, unregisterShortcuts]);
+}
   }, [id, localizedShortcuts, registerShortcuts, unregisterShortcuts]);
 }

@@ -2,7 +2,7 @@
  * RpcSettings — modal that lets users configure a custom RPC endpoint.
  *
  * - Validates the URL (must be HTTP/HTTPS; HTTPS preferred)
- * - Persists the choice to localStorage via RpcHealthContext
+ * - Persists the choice via RpcHealthContext (which routes through the storage helper)
  * - Shows a warning for HTTP (non-HTTPS) URLs
  * - "Reset to default" clears the custom URL and falls back to VITE_RPC_URL
  */
