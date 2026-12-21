@@ -1,6 +1,10 @@
 import React, { useRef, useEffect, useState } from "react";
 import type { Notification, ToastVariant } from "../hooks/useToast";
-import { explorerTxUrl } from "../stellar";
+import { formatTime } from "../utils/format";
+import { explorerTxUrl, NETWORK_PASSPHRASE } from "../stellar";
+import type { NotificationPreferences } from "../context/ToastContext";
+import { storage, STORAGE_KEYS } from "../services/storage";
+import { useI18n } from "../i18n";
 
 interface Props {
   notifications: Notification[];
@@ -9,6 +13,8 @@ interface Props {
   onClearAll: () => void;
   /** Base URL for the Stellar explorer. Defaults to the active network. */
   explorerBase?: string;
+  notificationPreferences?: NotificationPreferences;
+  onNotificationPreferenceChange?: (category: ToastVariant, enabled: boolean) => void;
 }
 
 // ── Icons ─────────────────────────────────────────────────────────────────────
@@ -38,18 +44,12 @@ function variantIcon(variant: ToastVariant): string {
   return "ℹ️";
 }
 
-function formatTime(date: Date): string {
-  return date.toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
 // ── Long-message expand ───────────────────────────────────────────────────────
 
 const MAX_MSG_LENGTH = 120;
 
 function NotificationMessage({ message }: { message: string }) {
+  const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
   if (message.length <= MAX_MSG_LENGTH) {
     return <span>{message}</span>;
@@ -67,9 +67,9 @@ function NotificationMessage({ message }: { message: string }) {
           fontSize: "inherit",
           padding: 0,
         }}
-        aria-label={expanded ? "Collapse message" : "Expand message"}
+        aria-label={expanded ? t("notifications.collapseMessage") : t("notifications.expandMessage")}
       >
-        {expanded ? "less" : "more"}
+        {expanded ? t("notifications.less") : t("notifications.more")}
       </button>
     </span>
   );
@@ -83,10 +83,18 @@ export default function NotificationCenter({
   onMarkAllRead,
   onClearAll,
   explorerBase,
+  notificationPreferences = { success: true, error: true, info: true },
+  onNotificationPreferenceChange = () => {},
 }: Props) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+
+  // Persist notification preferences through the typed, versioned storage helper.
+  useEffect(() => {
+    storage.set(STORAGE_KEYS.NOTIFICATION_PREFERENCES, notificationPreferences);
+  }, [notificationPreferences]);
 
   // Close on outside click
   useEffect(() => {
@@ -133,7 +141,11 @@ export default function NotificationCenter({
         ref={triggerRef}
         className="btn-secondary notification-center__trigger"
         onClick={togglePanel}
-        aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`}
+        aria-label={
+          unreadCount > 0
+            ? t("notifications.triggerUnread", { count: unreadCount })
+            : t("notifications.trigger")
+        }
         aria-haspopup="true"
         aria-expanded={open}
         data-testid="notification-bell"
@@ -172,7 +184,7 @@ export default function NotificationCenter({
           ref={panelRef}
           className="notification-center__panel card"
           role="dialog"
-          aria-label="Notification centre"
+          aria-label={t("notifications.centre")}
           aria-modal="false"
           data-testid="notification-panel"
           style={{
@@ -197,7 +209,7 @@ export default function NotificationCenter({
               borderBottom: "1px solid var(--color-border)",
             }}
           >
-            <h4 style={{ margin: 0, fontSize: "0.95rem" }}>Notifications</h4>
+            <h4 style={{ margin: 0, fontSize: "0.95rem" }}>{t("notifications.title")}</h4>
             <div style={{ display: "flex", gap: "var(--space-2)" }}>
               {notifications.length > 0 && (
                 <button
@@ -205,21 +217,61 @@ export default function NotificationCenter({
                   onClick={onClearAll}
                   data-testid="clear-all-notifications"
                   style={{ fontSize: "0.75rem", padding: "2px 8px" }}
-                  aria-label="Clear all notifications"
+                  aria-label={t("notifications.clearAllAria")}
                 >
-                  Clear all
+                  {t("notifications.clearAll")}
                 </button>
               )}
               <button
                 className="btn-secondary"
                 onClick={() => setOpen(false)}
                 style={{ fontSize: "0.75rem", padding: "2px 8px" }}
-                aria-label="Close notifications"
+                aria-label={t("notifications.close")}
               >
                 ✕
               </button>
             </div>
           </div>
+
+          <fieldset
+            style={{
+              border: 0,
+              margin: "0 0 var(--space-3)",
+              padding: "0 0 var(--space-3)",
+              borderBottom: "1px solid var(--color-border)",
+            }}
+          >
+            <legend style={{ fontSize: "0.8rem", fontWeight: 600, marginBottom: "var(--space-2)" }}>
+              {t("notifications.preferences")}
+            </legend>
+            {(
+              [
+                ["success", t("notifications.prefSuccess")],
+                ["error", t("notifications.prefError")],
+                ["info", t("notifications.prefInfo")],
+              ] as const
+            ).map(([category, label]) => (
+              <label
+                key={category}
+                style={{ display: "flex", gap: "8px", alignItems: "center", fontSize: "0.8rem" }}
+              >
+                <input
+                  type="checkbox"
+                  checked={notificationPreferences[category]}
+                  onChange={(event) => {
+                    const enabled = event.currentTarget.checked;
+                    storage.set(STORAGE_KEYS.NOTIFICATION_PREFERENCES, {
+                      ...notificationPreferences,
+                      [category]: enabled,
+                    });
+                    onNotificationPreferenceChange(category, enabled);
+                  }}
+                  aria-label={label}
+                />
+                {label}
+              </label>
+            ))}
+          </fieldset>
 
           {/* Notification list */}
           {notifications.length === 0 ? (
@@ -232,7 +284,7 @@ export default function NotificationCenter({
                 padding: "var(--space-4) 0",
               }}
             >
-              No notifications yet.
+              {t("notifications.empty")}
             </p>
           ) : (
             <ul
@@ -271,7 +323,7 @@ export default function NotificationCenter({
                   {n.txHash && (
                     <a
                       href={
-                        explorerBase ? `${explorerBase}/tx/${n.txHash}` : explorerTxUrl(n.txHash)
+                        explorerBase ? `${explorerBase}/tx/${n.txHash}` : explorerTxUrl(n.txHash, NETWORK_PASSPHRASE)
                       }
                       target="_blank"
                       rel="noopener noreferrer"
@@ -282,7 +334,7 @@ export default function NotificationCenter({
                       }}
                       data-testid={`notification-explorer-link-${n.id}`}
                     >
-                      View on Explorer ↗
+                      {t("notifications.viewOnExplorer")}
                     </a>
                   )}
                 </li>

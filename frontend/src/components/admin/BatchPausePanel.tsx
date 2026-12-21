@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { buildBatchPauseSubscriptionsTx } from "../../stellar";
 import { parseAddressList, chunkAddresses } from "../../utils/addressValidation";
 import { friendlyError } from "../../utils/errors";
 import { useTransaction } from "../../hooks/useTransaction";
+import { useTransactionPreview } from "../../hooks/useTransactionPreview";
 import { useToast } from "../../hooks/useToast";
 import AddressListInput from "./AddressListInput";
 import ConfirmModal from "../ConfirmModal";
@@ -10,6 +11,7 @@ import Spinner from "../Spinner";
 import ToastContainer from "../Toast";
 import { AdminAddressListSkeleton } from "../Skeleton";
 import { CONTRACT_LIMITS } from "../../constants";
+import { useI18n } from "../../i18n";
 
 /**
  * Contract hard limit per `batch_pause_subscriptions` call.
@@ -54,6 +56,7 @@ interface Props {
  * a newer, faster one.
  */
 export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: Props) {
+  const { t } = useI18n();
   const { toasts, addToast, removeToast, pauseToast, resumeToast } = useToast();
   const tx = useTransaction();
 
@@ -105,24 +108,46 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
   const chunks = chunkAddresses(valid, MAX_PAUSE_BATCH);
   const txCount = chunks.length;
 
+  // Simulate the first chunk when the confirmation modal opens so the user sees
+  // the resource fee and any predicted contract failure before signing.
+  const buildPreviewXdr = useCallback(async () => {
+    const previewChunks = chunkAddresses(parseAddressList(rawInput).valid, MAX_PAUSE_BATCH);
+    if (!previewChunks.length) return "";
+    return buildBatchPauseSubscriptionsTx(adminKey, previewChunks[0]);
+  }, [adminKey, rawInput]);
+  const previewState = useTransactionPreview(showConfirm ? buildPreviewXdr : null, showConfirm);
+
   async function executePause() {
     setShowConfirm(false);
 
     try {
       for (let i = 0; i < chunks.length; i++) {
-        await tx.submit(async () => {
-          const xdr = await buildBatchPauseSubscriptionsTx(adminKey, chunks[i]);
-          return onSign(xdr);
-        });
+        await tx.submit(
+          async () => {
+            const xdr = await buildBatchPauseSubscriptionsTx(adminKey, chunks[i]);
+            return onSign(xdr);
+          },
+          `Batch Pause ${i + 1}/${chunks.length}`,
+          {
+            preview: i === 0 ? previewState.preview : null,
+            allowSimulationOverride: previewState.override,
+          }
+        );
       }
+
       addToast(
-        `Paused ${valid.length} subscription${valid.length !== 1 ? "s" : ""} successfully.`,
+        t("admin.batchPause.success", {
+          count: valid.length,
+          plural: valid.length !== 1 ? "s" : "",
+        }),
         "success"
       );
       setRawInput("");
     } catch (e: unknown) {
       addToast(
-        `Batch pause failed: ${friendlyError(e instanceof Error ? e.message : String(e))}`,
+        t("admin.batchPause.failed", {
+          error: friendlyError(e instanceof Error ? e.message : String(e)),
+        }),
         "error"
       );
     }
@@ -130,8 +155,15 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
 
   const confirmMessage =
     txCount > 1
-      ? `Pause ${valid.length} subscriptions across ${txCount} transactions (${MAX_PAUSE_BATCH} per tx)?`
-      : `Pause ${valid.length} subscription${valid.length !== 1 ? "s" : ""}?`;
+      ? t("admin.batchPause.confirmMulti", {
+          count: valid.length,
+          txCount,
+          perTx: MAX_PAUSE_BATCH,
+        })
+      : t("admin.batchPause.confirmSingle", {
+          count: valid.length,
+          plural: valid.length !== 1 ? "s" : "",
+        });
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
@@ -150,19 +182,17 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
 
       <header className="mb-3">
         <h4 id="batch-pause-heading" className="text-base font-semibold">
-          Batch Pause Subscriptions
+          {t("admin.batchPause.heading")}
         </h4>
         <p className="text-sm text-muted">
-          Paste subscriber addresses (one per line) to pause multiple subscriptions at once. Lists
-          longer than {MAX_PAUSE_BATCH} addresses are split into multiple transactions
-          automatically.
+          {t("admin.batchPause.description", { max: MAX_PAUSE_BATCH })}
         </p>
       </header>
 
       {!isAdmin && (
         <div className="network-warning mb-3" role="alert">
           <span>🔒</span>
-          <span>Admin access required to pause subscriptions.</span>
+          <span>{t("admin.batchPause.adminRequired")}</span>
         </div>
       )}
 
@@ -178,7 +208,7 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
           style={{ borderColor: "var(--color-danger)" }}
         >
           <p className="text-sm text-error mb-2">
-            Failed to load panel: {initError}
+            {t("admin.batchPause.loadFailed", { error: initError ?? "" })}
           </p>
           <button
             type="button"
@@ -206,7 +236,7 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
               );
             }}
           >
-            Retry
+            {t("admin.batchPause.retry")}
           </button>
         </div>
       )}
@@ -215,7 +245,7 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
       {panelState === "ready" && (
         <>
           <AddressListInput
-            label="Subscriber addresses"
+            label={t("admin.batchPause.addressesLabel")}
             value={rawInput}
             onChange={setRawInput}
             disabled={!isAdmin || tx.status === "pending"}
@@ -228,7 +258,7 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
               data-testid="batch-pause-empty"
               aria-live="polite"
             >
-              Enter subscriber addresses above to begin.
+              {t("admin.batchPause.emptyHint")}
             </p>
           )}
 
@@ -242,12 +272,15 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
               role="status"
               aria-live="polite"
             >
-              <strong>Preview:</strong> {valid.length} address{valid.length !== 1 ? "es" : ""} will
-              be paused
+              <strong>{t("admin.batchPause.previewLabel")}</strong>{" "}
+              {t("admin.batchPause.previewSummary", {
+                count: valid.length,
+                plural: valid.length !== 1 ? "es" : "",
+              })}
               {txCount > 1 && (
                 <span>
                   {" "}
-                  in <strong>{txCount} transactions</strong>
+                  {t("admin.batchPause.previewInTransactions", { txCount })}
                 </span>
               )}
               .
@@ -261,15 +294,15 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
             disabled={!canSubmit}
             aria-disabled={!canSubmit}
             aria-busy={tx.status === "pending"}
-            title={!isAdmin ? "Admin access required" : undefined}
+            title={!isAdmin ? t("admin.batchPause.adminRequiredShort") : undefined}
           >
             {tx.status === "pending" ? (
               <span className="flex gap-2 items-center">
                 <Spinner size="sm" />
-                Pausing…
+                {t("admin.batchPause.pausing")}
               </span>
             ) : (
-              "Pause subscriptions"
+              t("admin.batchPause.pauseButton")
             )}
           </button>
 
@@ -286,6 +319,7 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
           message={confirmMessage}
           onConfirm={executePause}
           onCancel={() => setShowConfirm(false)}
+          previewState={previewState}
         />
       )}
     </section>

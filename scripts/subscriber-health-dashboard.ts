@@ -51,16 +51,12 @@ import {
   xdr,
   scValToNative,
 } from "@stellar/stellar-sdk";
-import { Server } from "@stellar/stellar-sdk/rpc";
+import { MultiEndpointServer } from "./rpc-client.js";
 
 // ── Config ───────────────────────────────────────────────────────────────────
 
 const CONTRACT_ID =
   process.env.CONTRACT_ID ?? process.env.VITE_CONTRACT_ID ?? "";
-const RPC_URL =
-  process.env.RPC_URL ??
-  process.env.VITE_RPC_URL ??
-  "https://soroban-testnet.stellar.org";
 const NETWORK_PASSPHRASE =
   process.env.NETWORK_PASSPHRASE ??
   process.env.VITE_NETWORK_PASSPHRASE ??
@@ -173,7 +169,7 @@ Environment:
 
 // ── RPC helpers ──────────────────────────────────────────────────────────────
 
-const server = new Server(RPC_URL);
+const server = new MultiEndpointServer();
 const flowPayAddress = CONTRACT_ID ? Address.fromString(CONTRACT_ID) : null;
 
 function addressVal(addr: string): xdr.ScVal {
@@ -506,9 +502,6 @@ export async function collectHealth(): Promise<{
 
       const health = await getSubscriptionHealth(address);
       const allowance = sub.active ? await getAllowance(address, sub.token) : 0n;
-      const lowAllowance =
-        sub.active && !sub.paused && allowance < sub.amount * 2n;
-
       // Determine fields from on-chain health where possible, fall back to computation
       let withinGrace = health?.within_grace ?? false;
       if (!health && gracePeriod > 0 && sub.active && !sub.paused) {

@@ -2,6 +2,7 @@ import React, { useCallback, useState } from "react";
 import { getSubscriptionToken, getReferral, getReferrer, getSubscriptionHealth } from "../stellar";
 import Spinner from "./Spinner";
 import { useToast } from "../hooks/useToast";
+import { useI18n } from "../i18n";
 
 type ExportFormat = "csv" | "json";
 
@@ -40,9 +41,7 @@ const NUMERIC_LITERAL = /^\s*[+-]?(?:(?:\d+(?:\.\d*)?)|(?:\.\d+))(?:[eE][+-]?\d+
 /** Prefix formula-like text with an apostrophe, then apply standard CSV quoting. */
 function csvEscape(value: string): string {
   const safeValue =
-    SPREADSHEET_FORMULA_PREFIX.test(value) && !NUMERIC_LITERAL.test(value)
-      ? `'${value}`
-      : value;
+    SPREADSHEET_FORMULA_PREFIX.test(value) && !NUMERIC_LITERAL.test(value) ? `'${value}` : value;
 
   if (
     safeValue.includes(",") ||
@@ -55,20 +54,25 @@ function csvEscape(value: string): string {
   return safeValue;
 }
 
-export function toCSV(records: Record<string, unknown>[]): string {
+export function toCSV(
+  records: Record<string, unknown>[],
+  headers: readonly string[] = EXPORT_HEADERS
+): string {
   if (records.length === 0) return "";
 
   const rows = records.map((row) =>
-    EXPORT_HEADERS.map((h) => {
-      const val = row[h];
-      if (val === null || val === undefined) {
-        return "";
-      }
-      return csvEscape(String(val));
-    }).join(",")
+    headers
+      .map((h) => {
+        const val = row[h];
+        if (val === null || val === undefined) {
+          return "";
+        }
+        return csvEscape(String(val));
+      })
+      .join(",")
   );
 
-  return [EXPORT_HEADERS.map(csvEscape).join(","), ...rows].join("\r\n");
+  return [headers.map(csvEscape).join(","), ...rows].join("\r\n");
 }
 
 function toJSON(records: Record<string, unknown>[]): string {
@@ -106,9 +110,11 @@ interface SubscriptionExportProps {
 export default function SubscriptionExport({
   data,
   filename = "export",
-  label = "Export",
+  label,
   className,
 }: SubscriptionExportProps) {
+  const { t } = useI18n();
+  const resolvedLabel = label ?? t("cards.export.button");
   const [format, setFormat] = useState<ExportFormat>("csv");
   const [exporting, setExporting] = useState(false);
   const [exported, setExported] = useState(false);
@@ -192,7 +198,7 @@ export default function SubscriptionExport({
       if (failedEnrichmentCount > 0) {
         setDroppedRows(failedEnrichmentCount);
         addToast(
-          `Export completed with ${failedEnrichmentCount} dropped/failed enrichment row(s)`,
+          t("cards.export.toast.partialFailure", { count: failedEnrichmentCount }),
           "error"
         );
       }
@@ -211,19 +217,23 @@ export default function SubscriptionExport({
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setLastError(msg);
-      addToast(`Export failed: ${msg}`, "error");
+      addToast(t("cards.export.toast.failed", { message: msg }), "error");
       console.error("Export enrichment failed:", err);
     } finally {
       setExporting(false);
     }
-  }, [data, filename, format, exporting, addToast]);
+  }, [data, filename, format, exporting, addToast, t]);
 
   const isEmpty = data.length === 0;
 
   return (
     <div className={`subscription-export${className ? ` ${className}` : ""}`}>
       <div className="subscription-export__controls">
-        <div className="subscription-export__format-group" role="group" aria-label="Export format">
+        <div
+          className="subscription-export__format-group"
+          role="group"
+          aria-label={t("cards.export.formatGroupLabel")}
+        >
           <label className="subscription-export__format-label">
             <input
               type="radio"
@@ -257,34 +267,45 @@ export default function SubscriptionExport({
           type="button"
           title={
             isEmpty
-              ? "No data to export"
+              ? t("cards.export.title.empty")
               : exporting
-                ? "Fetching on-chain data..."
-                : `Download ${format.toUpperCase()}`
+                ? t("cards.export.title.fetching")
+                : t("cards.export.title.download", { format: format.toUpperCase() })
           }
           aria-label={
-            exporting ? "Enriching and downloading..." : `${label} as ${format.toUpperCase()}`
+            exporting
+              ? t("cards.export.aria.enriching")
+              : t("cards.export.aria.downloadAs", {
+                  label: resolvedLabel,
+                  format: format.toUpperCase(),
+                })
           }
         >
           {exporting ? (
             <span className="flex gap-2 items-center">
               <Spinner size="sm" />
-              Exporting…
+              {t("cards.export.exporting")}
             </span>
           ) : exported ? (
-            "✓ Downloaded"
+            t("cards.export.downloaded")
           ) : (
-            `${label} (${format.toUpperCase()})`
+            t("cards.export.buttonWithFormat", {
+              label: resolvedLabel,
+              format: format.toUpperCase(),
+            })
           )}
         </button>
       </div>
 
       {(lastError || droppedRows > 0) && (
-        <div className="subscription-export__error flex items-center gap-2 mt-2" data-testid="export-error-container">
+        <div
+          className="subscription-export__error flex items-center gap-2 mt-2"
+          data-testid="export-error-container"
+        >
           <span className="text-xs text-danger" data-testid="export-error-message">
             {lastError
-              ? `Export failed: ${lastError}`
-              : `Warning: ${droppedRows} row(s) failed enrichment`}
+              ? t("cards.export.error.failed", { message: lastError })
+              : t("cards.export.warning.droppedRows", { count: droppedRows })}
           </span>
           <button
             type="button"
@@ -292,14 +313,14 @@ export default function SubscriptionExport({
             onClick={handleExport}
             data-testid="export-retry-btn"
           >
-            Retry
+            {t("cards.export.retry")}
           </button>
         </div>
       )}
 
       {isEmpty && (
         <p className="text-xs text-muted subscription-export__empty">
-          No data available to export.
+          {t("cards.export.empty")}
         </p>
       )}
     </div>

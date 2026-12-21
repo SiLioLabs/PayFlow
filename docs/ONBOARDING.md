@@ -2,7 +2,7 @@
 
 Welcome! This guide walks you from "I just heard about FlowPay" to "my first PR is open," assuming only general Rust and TypeScript experience — no prior Soroban, Stellar, or smart-contract background required.
 
-This is a narrative walkthrough. For reference material once you're up and running, see:
+For a copy-paste path from zero to a charged subscription (deploy, subscribe, charge, withdraw with expected outputs), see [`docs/TESTNET-QUICKSTART.md`](TESTNET-QUICKSTART.md). For reference material once you're up and running, see:
 
 - [`CONTRIBUTING.md`](../CONTRIBUTING.md) — full contribution reference (branching, commit style, PR checklist)
 - [`docs/CONTRIBUTING-CONTRACT.md`](CONTRIBUTING-CONTRACT.md) — contract/Rust conventions in depth
@@ -55,20 +55,20 @@ cargo 1.95.0 (f2d3ce0bd 2026-03-21)
 
 ### 1.2 Add the WASM compilation target
 
-Soroban contracts compile to WebAssembly, so you need the `wasm32-unknown-unknown` target in addition to your native Rust toolchain:
+Soroban contracts compile to WebAssembly, so you need the `wasm32v1-none` target in addition to your native Rust toolchain:
 
 ```bash
-rustup target add wasm32-unknown-unknown
+rustup target add wasm32v1-none
 ```
 
 Expected output:
 
 ```text
-info: downloading component 'rust-std' for 'wasm32-unknown-unknown'
-info: installing component 'rust-std' for 'wasm32-unknown-unknown'
+info: downloading component 'rust-std' for 'wasm32v1-none'
+info: installing component 'rust-std' for 'wasm32v1-none'
 ```
 
-(If it's already installed, you'll instead see `info: component rust-std for target wasm32-unknown-unknown is up to date` — that's fine too.)
+(If it's already installed, you'll instead see `info: component rust-std for target wasm32v1-none is up to date` — that's fine too.)
 
 ### 1.3 Install the Soroban / Stellar CLI
 
@@ -94,17 +94,31 @@ Don't be surprised that the CLI identifies itself as `stellar` rather than `soro
 
 ### 1.4 Install Node.js
 
-You need Node 18 or newer (the frontend CI runs Node 20). Install via [nodejs.org](https://nodejs.org/) or a version manager (`nvm`, `fnm`, etc.). Verify:
+PayFlow requires **Node.js ≥ 22.5.0** (and npm ≥ 10).  The minimum is set by
+`node:sqlite` (`--experimental-sqlite`) used by the indexer scripts.  The repo
+ships a `.nvmrc` / `.node-version` file at the root so that `nvm`, `fnm`,
+`volta`, and similar tools pick the right version automatically.
+
+```bash
+# With nvm
+nvm install       # reads .nvmrc
+nvm use
+
+# Or download from nodejs.org
+# https://nodejs.org/en/download
+```
+
+Verify:
 
 ```bash
 node --version
 npm --version
 ```
 
-Expected output (any Node ≥18 / recent npm is fine):
+Expected output (any Node ≥22.5 / npm ≥10 is fine):
 
 ```text
-v20.20.2
+v22.5.0
 10.8.2
 ```
 
@@ -172,7 +186,7 @@ npm run dev
 
 You'll need a `VITE_CONTRACT_ID` in `.env.local` pointing at a deployed testnet contract to interact with real data — see [`docs/DEPLOYMENT.md`](DEPLOYMENT.md) if you want to deploy your own testnet instance. For contract-only or frontend-UI-only contributions, you generally don't need this step.
 
-For a complete reference of all environment variables and how RPC, passphrase, and contract ID must align across frontend, scripts, and contract tests, see [`docs/development/network-matrix.md`](development/network-matrix.md).
+For a complete reference of all environment variables and how RPC, passphrase, and contract ID must align across frontend, scripts, and contract tests, see [`docs/development/NETWORK-MATRIX.md`](development/NETWORK-MATRIX.md).
 
 ### 2.5 Backend / scripts path (keeper & indexer)
 
@@ -193,6 +207,43 @@ Edit `.env` with **Testnet-only** placeholders:
 - `NETWORK_PASSPHRASE` — `Test SDF Network ; September 2015`
 
 **Never commit `.env`, secret keys, or Mainnet credentials.** Keep `KEEPER_SECRET` / `ADMIN_SECRET_KEY` out of git; use your shell environment or a local secrets manager. `.env.example` documents variable names only.
+
+#### Run the preflight doctor (recommended first step)
+
+Once `.env` is filled in, run the preflight check before anything else:
+
+```bash
+cd scripts
+npm run doctor
+```
+
+`doctor` runs the individual checks in order — config, RPC reachability, account balance, contract version, allowances and Node version — and prints a pass/fail table with a remediation hint for every failure. It never prints secret values (only whether a secret is present), and it exits non-zero if any check fails, so it is safe to use in CI and before a keeper run.
+
+Expected output on a healthy testnet setup:
+
+```text
+✔ config            CONTRACT_ID, RPC_URL and NETWORK_PASSPHRASE are set
+✔ rpc               RPC reachable (testnet)
+✔ balance           account funded (>= 1 XLM)
+✔ contract-version  contract version matches expected
+✔ allowances        keeper allowance sufficient
+✔ node              Node v22.5.0 (>= 22.5.0)
+
+All checks passed.
+```
+
+How to interpret failures:
+
+| Failing check | What it means | Fix |
+| --- | --- | --- |
+| `config` | A required variable is missing or malformed (e.g. `CONTRACT_ID` is not a `C…` address) | Re-check `.env` against `.env.example` and the [network matrix](development/NETWORK-MATRIX.md) |
+| `rpc` | `RPC_URL` is unreachable or the network passphrase doesn't match the endpoint | Verify `RPC_URL` / `NETWORK_PASSPHRASE`; try the default testnet RPC |
+| `balance` | The keeper account has no (or too little) XLM | Fund the account from the testnet friendbot |
+| `contract-version` | The deployed contract doesn't match the version this repo expects | Redeploy per [`docs/DEPLOYMENT.md`](DEPLOYMENT.md) or point `CONTRACT_ID` at the right deployment |
+| `allowances` | The keeper's allowance is below the required threshold | Run `npm run check-allowances` and top up the allowance |
+| `node` | Node.js is older than the supported minimum | Install Node ≥ 22.5.0 (see [1.4](#14-install-nodejs)) |
+
+Re-run `npm run doctor` after fixing anything; it should exit 0 before you move on to a dry-run.
 
 #### Safe dry-run keeper (no transactions)
 
@@ -235,7 +286,7 @@ cd scripts
 npm run typecheck
 ```
 
-Run this before every scripts PR (local enforcement — see `CONTRIBUTING.md` for CI status).
+Run this before every scripts PR (see `CONTRIBUTING.md`).
 
 ---
 
@@ -312,7 +363,7 @@ Keep this loop tight: make a small change, run the relevant tests, repeat. Don't
 
 ```bash
 cd contract
-cargo clippy -- -D warnings   # must produce zero warnings — CI enforces this
+cargo clippy -- -D warnings   # must produce zero warnings
 cargo check
 ```
 
@@ -320,7 +371,7 @@ cargo check
 
 ```bash
 cd frontend
-npm run lint      # ESLint — CI enforces zero errors (warnings are currently tolerated in this repo)
+npm run lint      # ESLint — keep it at zero errors (warnings are currently tolerated in this repo)
 npm run format    # Prettier auto-format
 npm run build     # tsc + vite build — catches TypeScript errors lint might miss
 ```
@@ -343,7 +394,7 @@ Cross-check [`docs/CONTRIBUTING-CONTRACT.md`](CONTRIBUTING-CONTRACT.md) — it h
 ### How the review process works
 
 1. Open the PR against `master` on the upstream repository (not your fork's `master`).
-2. CI runs automatically — the `Backend (Rust)` and `Frontend` GitHub Actions workflows (see [`.github/workflows/`](../.github/workflows/)) must pass before a maintainer will review in depth.
+2. Run the local checks in [`docs/development/LOCAL-CHECKS.md`](development/LOCAL-CHECKS.md) (`cargo test`, `npm run typecheck`) and make sure they pass before a maintainer reviews in depth.
 3. A maintainer reviews for correctness, adherence to the conventions in `CONTRIBUTING*.md`, and test coverage.
 4. Expect review feedback — this is normal, not a sign your PR was bad. Address comments with new commits (don't force-push over review history mid-review unless asked to).
 
@@ -363,14 +414,14 @@ Before opening, run through [`CONTRIBUTING.md`](../CONTRIBUTING.md#pull-request-
 
 ## 6. Troubleshooting
 
-For environment variable alignment issues (RPC URL, network passphrase, contract ID mismatch between frontend/scripts), see the [network matrix](development/network-matrix.md).
+For environment variable alignment issues (RPC URL, network passphrase, contract ID mismatch between frontend/scripts), see the [network matrix](development/NETWORK-MATRIX.md).
 
 | Problem                                                                              | Likely cause                                                                                                        | Fix                                                                                                                                                                                                                                                            |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `error[E0463]: can't find crate for 'core'` (or similar) when building the contract  | Missing the `wasm32-unknown-unknown` target                                                                         | `rustup target add wasm32-unknown-unknown`                                                                                                                                                                                                                     |
+| `error[E0463]: can't find crate for 'core'` (or similar) when building the contract  | Missing the `wasm32v1-none` target                                                                         | `rustup target add wasm32v1-none`                                                                                                                                                                                                                     |
 | `cargo test` fails with `unresolved import` or dependency errors right after cloning | Stale/partial `Cargo.lock` or first-time dependency download interrupted                                            | `cd contract && cargo clean && cargo test`                                                                                                                                                                                                                     |
 | `npm run test` / `npm run build` fails immediately with module-not-found errors      | `npm install` wasn't run, or was run in the wrong directory                                                         | Make sure you're in `frontend/` (not repo root) before running `npm install`                                                                                                                                                                                   |
 | `cargo clippy -- -D warnings` fails on code you didn't touch                         | You're on a stale `master` that predates a clippy/toolchain update                                                  | `git fetch origin && git rebase origin/master`                                                                                                                                                                                                                 |
-| Frontend dev server starts but the UI shows contract errors / can't fetch data       | `VITE_CONTRACT_ID` not set (or points at a contract that isn't deployed on the network your `VITE_RPC_URL` targets) | Follow [`docs/DEPLOYMENT.md`](DEPLOYMENT.md) to deploy a testnet contract, then set `.env.local` accordingly — or skip running the live UI if your change doesn't need it. Also check the [network matrix](development/network-matrix.md) for alignment rules. |
+| Frontend dev server starts but the UI shows contract errors / can't fetch data       | `VITE_CONTRACT_ID` not set (or points at a contract that isn't deployed on the network your `VITE_RPC_URL` targets) | Follow [`docs/DEPLOYMENT.md`](DEPLOYMENT.md) to deploy a testnet contract, then set `.env.local` accordingly — or skip running the live UI if your change doesn't need it. Also check the [network matrix](development/NETWORK-MATRIX.md) for alignment rules. |
 
 If you hit something not covered here, open a GitHub Discussion or comment on your issue — see [Questions](../CONTRIBUTING.md#questions) in `CONTRIBUTING.md`.

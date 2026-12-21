@@ -41,7 +41,9 @@ const VALID_USER = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 function adminReady(isAdmin = true) {
   vi.mocked(useAdmin).mockReturnValue({
     adminAddress: "GADMIN123",
+    pendingAdminAddress: null,
     isAdmin,
+    isPendingAdmin: false,
     loading: false,
     error: null,
     refresh: vi.fn(),
@@ -51,7 +53,9 @@ function adminReady(isAdmin = true) {
 function adminLoading() {
   vi.mocked(useAdmin).mockReturnValue({
     adminAddress: null,
+    pendingAdminAddress: null,
     isAdmin: false,
+    isPendingAdmin: false,
     loading: true,
     error: null,
     refresh: vi.fn(),

@@ -1,6 +1,6 @@
-# Contributing to FlowPay
+# Contributing to PayFlow
 
-Thank you for considering a contribution to FlowPay. This document covers everything you need to know to get your changes merged cleanly.
+Thank you for considering a contribution to PayFlow. This document covers everything you need to know to get your changes merged cleanly.
 
 > **New to the project?** If this is your first contribution, start with [`docs/ONBOARDING.md`](docs/ONBOARDING.md) — a step-by-step walkthrough from environment setup to your first merged PR. Backend/keeper contributors: see [§2.5 Backend / scripts path](docs/ONBOARDING.md#25-backend--scripts-path-keeper--indexer). Come back here as the reference once you're up and running.
 
@@ -8,18 +8,45 @@ Thank you for considering a contribution to FlowPay. This document covers everyt
 
 ## Table of Contents
 
+- [Naming Convention](#naming-convention)
 - [Code of Conduct](#code-of-conduct)
 - [Ways to Contribute](#ways-to-contribute)
 - [Good First Issues](#good-first-issues)
 - [Development Setup](#development-setup)
-- [CI workflows](#ci-workflows)
+- [Local checks](#local-checks)
 - [Branching & Workflow](#branching--workflow)
 - [Contract Contribution Guidelines](#contract-contribution-guidelines)
 - [Frontend Contribution Guidelines](#frontend-contribution-guidelines)
+- [Dependency Management](#dependency-management)
 - [Commit Style](#commit-style)
 - [Generated TypeScript Bindings](#generated-typescript-bindings)
+- [Documentation Naming Convention](#documentation-naming-convention)
+- [Changelog and versioning](#changelog-and-versioning)
 - [Pull Request Checklist](#pull-request-checklist)
 - [Questions](#questions)
+
+---
+
+## Naming Convention
+
+**PayFlow** is the product and repository display name. Use it in all prose, documentation, commit messages, and user-facing copy (e.g. "Contributing to PayFlow", "the PayFlow protocol").
+
+**FlowPay** / `flowpay` is the Rust/Soroban implementation name. It appears in the following technical identifiers that are intentionally different and must not be renamed:
+
+| Identifier | Value | Why it stays |
+| --- | --- | --- |
+| Rust crate name (`contract/Cargo.toml`) | `flowpay` | Cargo package identity; renaming requires a breaking crate publish |
+| Cargo test invocation | `cargo test -p flowpay` | Follows the crate name |
+| WASM artifact path | `target/wasm32v1-none/release/flowpay.wasm` | Produced by the crate name; scripts depend on this path |
+| Soroban CLI build flag | `--package flowpay` | Follows the crate name |
+| Rust contract struct | `FlowPay` (in `contract/src/lib.rs`) | Rust type identity |
+
+When writing documentation:
+- Refer to the product as **PayFlow**.
+- Refer to the smart contract implementation as the **FlowPay contract** or use backtick-quoted identifiers (`FlowPay`, `flowpay`) when naming the Rust struct or crate specifically.
+- Do not mix the two names interchangeably in a single sentence when the distinction matters (e.g. "the PayFlow protocol uses the `flowpay` Soroban crate").
+
+See also [`docs/STRUCTURE.md`](docs/STRUCTURE.md) for the full list of technical identifiers that use `flowpay`.
 
 ---
 
@@ -65,14 +92,17 @@ These are well-scoped tasks that don't require deep knowledge of the whole codeb
 curl https://sh.rustup.rs -sSf | sh
 
 # Add WASM target
-rustup target add wasm32-unknown-unknown
+rustup target add wasm32v1-none
 
 # Install Soroban CLI
 cargo install --locked soroban-cli
 
-# Run tests
-cd contract
-cargo test
+# Run all contract tests from the Cargo workspace root
+cargo test --workspace
+
+# Or test one contract package
+cargo test -p flowpay
+cargo test -p academy-vesting
 ```
 
 ### Frontend
@@ -97,11 +127,9 @@ See [`scripts/README.md`](scripts/README.md) and [`docs/ONBOARDING.md`](docs/ONB
 
 ---
 
-## CI workflows
+## Local checks
 
-GitHub Actions runs **Backend (Rust)** and **Frontend** workflows on every PR to `master`. Frontend Vitest and scripts typecheck are **not** enforced in CI today.
-
-Full truth table, line-by-line job steps, and copy-pastable recommended YAML: [`docs/development/ci-workflows.md`](docs/development/ci-workflows.md).
+There are no automated pipelines in this repository. Run the checks listed in [`docs/development/LOCAL-CHECKS.md`](docs/development/LOCAL-CHECKS.md) (`cargo test`, `npm run typecheck`, `npm run lint`, …) before opening a PR.
 
 ---
 
@@ -154,6 +182,30 @@ See the full guide: [`docs/CONTRIBUTING-FRONTEND.md`](docs/CONTRIBUTING-FRONTEND
 
 ---
 
+## Dependency Management
+
+Dependencies are updated manually. See the [Dependency Management Policy](docs/DEPENDENCIES.md) for details.
+
+### Reviewing a dependency update
+
+1. **Review the changes**: Check the release notes or changelog for breaking changes
+2. **Run tests**: Verify all tests pass locally
+3. **Update documentation**: If there are API changes, update relevant docs
+4. **Open a PR** with the lockfile changes
+
+### Adding New Dependencies
+
+When adding new dependencies:
+
+1. Use exact or pinned versions initially (e.g., `soroban-sdk = "21.0.0"` or `"^12.0.0"`)
+2. Document why the dependency is needed in your PR description
+3. Ensure it aligns with the project's tech stack (Rust/Soroban for contract, React/TypeScript for frontend)
+4. Re-run the local audits (`npm audit`, `cargo audit`) after adding it
+
+See [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) for the full policy.
+
+---
+
 ## Commit Style
 
 We follow [Conventional Commits](https://www.conventionalcommits.org/):
@@ -202,11 +254,33 @@ npm run generate:types
 This invokes `scripts/generate-types.sh`, which requires either:
 
 - `CONTRACT_ID` env var pointing to a deployed contract, or
-- A compiled WASM artifact at `contract/target/wasm32-unknown-unknown/release/payflow.wasm`
+- A compiled WASM artifact at `target/wasm32v1-none/release/flowpay.wasm`
 
 ### Output Location
 
 All generated files are written to `frontend/src/generated/`. Do not manually edit files in this directory — they will be overwritten on the next generation run.
+
+---
+
+## Documentation Naming Convention
+
+All Markdown files under `docs/` use `UPPER-KEBAB.md`: uppercase letters and digits joined by hyphens, ending in `.md` (e.g. `DEPLOYMENT.md`, `TWO-STEP-AUTH.md`, `TESTING-RUNBOOK.md`). This is enforced by `node check-doc-links.mjs`, which fails on any `docs/**/*.md` file that does not match `^[A-Z0-9]+(-[A-Z0-9]+)*\.md$`.
+
+When adding a new doc:
+
+- Name it `UPPER-KEBAB.md` and place it in the matching subdirectory (`architecture/`, `development/`, `frontend/`, `operations/`, `security/`, `spec/`) or at the top level of `docs/`.
+- Link it from [`docs/README.md`](docs/README.md) — files under `docs/` that nothing links to are reported as orphans and also fail the check.
+- Rename with `git mv` so history is preserved, then update every link target (the checker validates all relative links and `#anchor`s).
+
+Rationale: one convention keeps links greppable and avoids case-sensitivity surprises across macOS/Windows/Linux checkouts (see issue #1500).
+
+## Changelog and versioning
+
+Keep [`CHANGELOG.md`](CHANGELOG.md) in Keep a Changelog format with `[Unreleased]` at the top and category headings for `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, and `Security`.
+
+Use SemVer for a release: MAJOR for incompatible contract/ABI changes, MINOR for backward-compatible additions, and PATCH for behavior fixes. Any storage schema or migration change must state the old and current schema versions and whether existing deployments require `migrate(users)`.
+
+Prefix incompatible contract changes with `**BREAKING**`. Include the affected public function or storage field and the required off-chain or deployment action. Update [docs/API.md](docs/API.md) and run `node scripts/check-contract-api.mjs` when public contract functions change.
 
 ---
 
@@ -217,10 +291,14 @@ Before opening a PR, confirm:
 - [ ] `cargo test` passes (contract changes)
 - [ ] `npm run lint` passes with no errors (frontend changes)
 - [ ] `npm run build` passes (frontend changes)
+- [ ] `npm run docs:check-all` passes (documentation changes)
 - [ ] New functions have tests
 - [ ] No secrets or `.env` files committed
 - [ ] PR description explains what changed and why
 - [ ] Linked to a relevant issue if one exists
+- [ ] Local checks pass (see `docs/development/LOCAL-CHECKS.md`)
+
+For documentation changes, see [Documentation Guards](docs/DOC-GUARDS.md) for details on running checks locally.
 
 ---
 

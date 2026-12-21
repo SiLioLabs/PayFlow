@@ -1,7 +1,8 @@
 import React from "react";
+import { useI18n } from "../i18n";
 
 /** A single skeleton block. Width defaults to 100%. */
-function SkeletonBlock({
+export function SkeletonBlock({
   width = "100%",
   height = "var(--space-4)",
   style,
@@ -15,8 +16,9 @@ function SkeletonBlock({
 
 /** Mirrors the SubscriptionCard layout: title row, three data rows, button placeholder. */
 export default function SubscriptionCardSkeleton() {
+  const { t } = useI18n();
   return (
-    <div className="card" aria-busy="true" aria-label="Loading subscription">
+    <div className="card" role="status" aria-busy="true" aria-label={t("common.loading.subscription")}>
       {/* Title row */}
       <div
         style={{
@@ -44,11 +46,13 @@ export default function SubscriptionCardSkeleton() {
 }
 
 export function MerchantSubscriberSkeleton() {
+  const { t } = useI18n();
   return (
     <div
       className="subscription-row merchant-subscriber-row"
+      role="status"
       aria-busy="true"
-      aria-label="Loading subscriber"
+      aria-label={t("common.loading.subscriber")}
     >
       <div className="merchant-row" style={{ width: "40%" }}>
         <SkeletonBlock width="100%" height="var(--space-4)" />
@@ -66,12 +70,13 @@ export function MerchantSubscriberSkeleton() {
 }
 
 export function ChargeHistorySkeleton() {
+  const { t } = useI18n();
   return (
     <div
       className="charge-history-item"
       role="listitem"
       aria-busy="true"
-      aria-label="Loading item"
+      aria-label={t("common.loading.item")}
       style={{
         display: "flex",
         flexDirection: "column",
@@ -98,8 +103,9 @@ export function ChargeHistorySkeleton() {
  * (BatchPausePanel, BatchWhitelistPanel). Renders `count` shimmering rows.
  */
 export function AdminAddressListSkeleton({ count = 3 }: { count?: number }) {
+  const { t } = useI18n();
   return (
-    <div aria-busy="true" aria-label="Loading panel data" className="admin-skeleton">
+    <div aria-busy="true" aria-label={t("common.loading.panelData")} className="admin-skeleton">
       {Array.from({ length: count }).map((_, i) => (
         <div
           key={i}
@@ -123,8 +129,9 @@ export function AdminAddressListSkeleton({ count = 3 }: { count?: number }) {
  * Renders a label row and an input-sized block to match the panel shape.
  */
 export function AdminRepairSkeleton() {
+  const { t } = useI18n();
   return (
-    <div aria-busy="true" aria-label="Loading repair panel" className="admin-skeleton">
+    <div aria-busy="true" aria-label={t("common.loading.repairPanel")} className="admin-skeleton">
       <SkeletonBlock width="30%" height="var(--space-4)" style={{ marginBottom: "var(--space-2)" }} />
       <SkeletonBlock width="100%" height="var(--space-8)" style={{ marginBottom: "var(--space-4)" }} />
       <SkeletonBlock width="40%" height="var(--space-4)" style={{ marginBottom: "var(--space-2)" }} />

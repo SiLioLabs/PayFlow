@@ -28,10 +28,12 @@
  */
 
 import { writeFileSync } from "node:fs";
+import { getFlag, hasFlag as hasCliFlag, parseCommonFlags } from "./lib/cli.js";
 import {
   openMerchantDb,
   checkFreshness,
   computeMerchantMetrics,
+  computeMerchantMetricsFromMaterialised,
   type MerchantMetrics,
   type FreshnessConfig,
 } from "./merchant-queries.js";
@@ -67,21 +69,23 @@ interface MerchantRow {
 
 // ── Argument Parsing ──────────────────────────────────────────────────────────
 
-function getArg(flag: string): string | undefined {
-  const idx = process.argv.indexOf(flag);
-  return idx !== -1 ? process.argv[idx + 1] : undefined;
-}
-
-function hasFlag(flag: string): boolean {
-  return process.argv.includes(flag);
-}
+const argv = process.argv.slice(2);
+const getArg = (flag: string) => getFlag(argv, flag);
+const hasFlag = (flag: string) => hasCliFlag(argv, flag);
 
 function parseArgs(): CliArgs {
-  const dbPath = getArg("--db");
-  if (!dbPath) {
-    console.error("ERROR: --db <path> is required");
+  let common;
+  try {
+    common = parseCommonFlags(argv, {
+      formats: ["table", "json", "csv"],
+      defaultFormat: "table",
+      dbRequired: true,
+    });
+  } catch (err) {
+    console.error(`ERROR: ${(err as Error).message}`);
     process.exit(1);
   }
+  const dbPath = common.db!;
 
   const topArg = getArg("--top");
   const top = topArg !== undefined ? parseInt(topArg, 10) : 10;
@@ -112,19 +116,9 @@ function parseArgs(): CliArgs {
     }
   }
 
-  const formatArg = getArg("--format") as OutputFormat | undefined;
-  const validFormats: OutputFormat[] = ["table", "json", "csv"];
-  const format: OutputFormat =
-    formatArg !== undefined
-      ? validFormats.includes(formatArg)
-        ? formatArg
-        : (console.error(
-            `ERROR: --format must be one of: ${validFormats.join(", ")}`,
-          ),
-          process.exit(1))
-      : "table";
+  const format = common.format as OutputFormat;
 
-  const outFile = getArg("--out") ?? null;
+  const outFile = common.out ?? null;
   const rpcFallback = hasFlag("--rpc-fallback");
 
   const maxStalenessArg = getArg("--max-staleness");
@@ -287,10 +281,19 @@ function main(): void {
     }
   }
 
-  // Compute metrics from the indexer DB
+  // Compute metrics from the indexer DB. Prefer the materialised `merchants`
+  // table when it exists and is populated; otherwise fall back to rebuilding
+  // state from the append-only `events` table.
   let metrics: Map<string, MerchantMetrics>;
   try {
-    metrics = computeMerchantMetrics(db, args.compareDays);
+    const materialised = computeMerchantMetricsFromMaterialised(
+      db,
+      args.compareDays,
+    );
+    metrics =
+      materialised && materialised.size > 0
+        ? materialised
+        : computeMerchantMetrics(db, args.compareDays);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`ERROR: Failed to compute metrics: ${msg}`);

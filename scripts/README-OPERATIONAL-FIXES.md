@@ -20,9 +20,9 @@ The contract emits `batch_charge_skips` events (in `contract/src/events.rs`) whi
    - Added logic to filter for `allowance_insufficient > 0`
    - Updated docstring to document the actual event shape and failure modes
 
-3. **Schema documentation** (`scripts/db/schema.ts`): Re-exports indexer helpers for test access
+3. **Schema documentation** (`scripts/db/schema.ts`): Read-only schema helpers and re-exports of indexer helpers for test access. The schema itself lives in `scripts/db/migrations/`
 
-4. **Fixture test** (`scripts/__tests__/alert-failed-charges.test.ts`):
+4. **Fixture test** (`scripts/tests/alert-failed-charges.test.ts`):
    - Simulates a batch_charge_skips event with allowance_insufficient > 0
    - Verifies alert reads the correct event
    - Confirms dead reference to 'charge_failed' is gone
@@ -83,11 +83,9 @@ Three inconsistencies in environment variable naming:
    - All scripts already use ESM: `import.meta.url` main-guards, top-level awaits, `.js`-style imports
    - `scripts/indexer.ts` already uses correct ESM guard: `const isMain = process.argv[1] === fileURLToPath(import.meta.url)`
 
-2. **CI typecheck gate** (`scripts/package.json` + `.github/workflows/scripts.yml`):
+2. **Typecheck script** (`scripts/package.json`):
    - Added `typecheck:esm` script to `package.json`
    - Configured tsc with `--module esnext --moduleResolution node`
-   - Added new `typecheck` job to CI workflow
-   - Gated as required check before merge
 
 3. **Documentation** (this file):
    - Documents the consistent ESM module pattern
@@ -96,7 +94,6 @@ Three inconsistencies in environment variable naming:
 ### Acceptance Criteria ✓
 - ✓ All scripts use consistent ESM (import.meta.url guards, top-level awaits, .js imports)
 - ✓ `tsc --noEmit` added to package.json as typecheck gate
-- ✓ CI workflow runs typecheck as required job
 
 ## Files Modified
 
@@ -109,11 +106,10 @@ Three inconsistencies in environment variable naming:
 
 ### Tests
 - `scripts/config.test.ts` — NEW: Tests for env var normalization
-- `scripts/__tests__/alert-failed-charges.test.ts` — NEW: E2E fixture test for charge failure alerting
+- `scripts/tests/alert-failed-charges.test.ts` — NEW: E2E fixture test for charge failure alerting
 
-### CI/CD
+### Tooling
 - `scripts/package.json` — Added typecheck:esm script
-- `.github/workflows/scripts.yml` — Added typecheck job to CI
 
 ### Documentation
 - `CHANGELOG.md` — Updated with changes and fixes
@@ -130,9 +126,6 @@ If using `.env.local` or `.env`:
 
 ### For Alert Recipients
 Charge failure alerts now trigger on `batch_charge_skips` events with `allowance_insufficient > 0`. Update any alert parsing/filtering logic to look for this event type instead of the non-existent `charge_failed`.
-
-### For CI/CD Maintainers
-Scripts now gate on TypeScript ESM validation in CI. The workflow requires the `typecheck` job to pass before merge.
 
 ## References
 - Contract events: `contract/src/events.rs`

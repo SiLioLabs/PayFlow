@@ -7,16 +7,58 @@ use crate::grace;
 use crate::merchant_stats;
 use crate::spending_limit;
 use crate::storage;
+use crate::subscription_count;
 use crate::subscription_history;
 use crate::validation;
 use crate::whitelist;
-use crate::{extend_subscription_ttl, DataKey, MAX_AMOUNT, Subscription};
+use crate::{
+    extend_subscription_ttl, DataKey, LastChargeRecord, Subscription, SubscriptionTerms,
+    MAX_AMOUNT, SUBSCRIPTION_TTL_LEDGERS,
+};
+
+/// Sets `merchant`'s per-call maximum `pay_per_use` amount. Enforced
+/// alongside the global `MAX_AMOUNT` cap (`AmountExceedsMaximum`), not in
+/// place of it. The caller must authorize as `merchant`.
+pub fn set_merchant_max_per_use(env: &Env, merchant: &Address, max_amount: i128) {
+    merchant.require_auth();
+    validation::require_valid_amount(env, max_amount);
+    let key = DataKey::MerchantMaxPerUse(merchant.clone());
+    env.storage().persistent().set(&key, &max_amount);
+    env.storage().persistent().extend_ttl(
+        &key,
+        SUBSCRIPTION_TTL_LEDGERS / 2,
+        SUBSCRIPTION_TTL_LEDGERS,
+    );
+    events::publish_merchant_max_per_use_set(env, merchant, max_amount);
+}
+
+/// Returns `merchant`'s configured per-call `pay_per_use` maximum, or `None`
+/// if unset (only the global `MAX_AMOUNT` cap applies).
+pub fn get_merchant_max_per_use(env: &Env, merchant: &Address) -> Option<i128> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::MerchantMaxPerUse(merchant.clone()))
+}
+
+/// Panics with `AmountExceedsMaximum` if `merchant` has configured a
+/// per-call maximum and `amount` exceeds it. No-op if unset.
+pub fn enforce_merchant_max_per_use(env: &Env, merchant: &Address, amount: i128) {
+    if let Some(max_amount) = get_merchant_max_per_use(env, merchant) {
+        if amount > max_amount {
+            env.panic_with_error(crate::errors::ContractError::AmountExceedsMaximum);
+        }
+    }
+}
 
 /// ─────────────────────────────────────────────────────────────
 /// Shared dry-run precheck helper (Issue #801 — Issue 005)
 ///
 /// Full comparison of estimate vs live differences:
-/// docs/architecture/batch-estimate-vs-live.md
+/// docs/architecture/BATCH-ESTIMATE-VS-LIVE.md
+///
+/// Randomized parity property (every chargeable/skip state, boundary
+/// allowances, fees, repeated addresses):
+/// `scenario::scenario_property_estimate_matches_live_batch_outcomes`.
 /// ─────────────────────────────────────────────────────────────
 ///
 /// Both `simulate_charge` and `get_batch_charge_estimate` are
@@ -75,20 +117,6 @@ impl DryRunSkipOutcome {
             DryRunSkipOutcome::NotDue => ChargeSimResult::NotDue,
             DryRunSkipOutcome::GracePeriodElapsed => ChargeSimResult::GracePeriodElapsed,
             DryRunSkipOutcome::ProceedToAllowance => ChargeSimResult::WouldSucceed,
-        }
-    }
-
-    pub(crate) fn into_batch_result(self) -> ChargeResult {
-        match self {
-            DryRunSkipOutcome::NoSubscription => ChargeResult::NoSubscription,
-            DryRunSkipOutcome::ContractPaused => {
-                ChargeResult::Inactive
-            }
-            DryRunSkipOutcome::SubscriptionPaused => ChargeResult::Paused,
-            DryRunSkipOutcome::Inactive => ChargeResult::Inactive,
-            DryRunSkipOutcome::NotDue => ChargeResult::Skipped,
-            DryRunSkipOutcome::GracePeriodElapsed => ChargeResult::GracePeriodElapsed,
-            DryRunSkipOutcome::ProceedToAllowance => ChargeResult::Charged,
         }
     }
 }
@@ -185,6 +213,10 @@ pub(crate) fn dry_run_skip_precheck(
         return (DryRunSkipOutcome::GracePeriodElapsed, None);
     }
 
+    if end_condition_reached(storage::get_subscription_terms(env, user).as_ref(), now) {
+        return (DryRunSkipOutcome::Inactive, None);
+    }
+
     (DryRunSkipOutcome::ProceedToAllowance, Some(sub))
 }
 
@@ -215,11 +247,10 @@ pub enum ChargeSimResult {
 ///     a broken presence invariant yields `ChargeResult::NoSubscription`
 ///     (mapped to `Inactive`) rather than an abort.
 pub fn simulate_charge(env: &Env, user: Address) -> ChargeSimResult {
-    let key = DataKey::Subscription(user.clone());
+    let key = storage::subscription_key(env, &user);
     let sub_opt: Option<Subscription> = env.storage().persistent().get(&key);
 
-    let (outcome, sub_after_precheck) =
-        dry_run_skip_precheck(env, &user, sub_opt, true);
+    let (outcome, sub_after_precheck) = dry_run_skip_precheck(env, &user, sub_opt, true);
 
     match outcome {
         DryRunSkipOutcome::ProceedToAllowance => {
@@ -270,7 +301,7 @@ pub fn simulate_pay_per_use(
         return PayPerUseSimResult::AmountExceedsMaximum;
     }
 
-    let key = DataKey::Subscription(user.clone());
+    let key = storage::subscription_key(env, &user);
     let sub: Option<Subscription> = env.storage().persistent().get(&key);
     let sub = match sub {
         None => return PayPerUseSimResult::Inactive,
@@ -297,9 +328,19 @@ pub fn simulate_pay_per_use(
         }
     }
 
+    if let Some(max_amount) = get_merchant_max_per_use(env, &recipient) {
+        if amount > max_amount {
+            return PayPerUseSimResult::AmountExceedsMaximum;
+        }
+    }
+
     if let Some(limit) = spending_limit::get_daily_limit(env, &user) {
         let spent = spending_limit::get_daily_spent(env, &user);
-        if spent + amount > limit {
+        let exceeds = match spent.checked_add(amount) {
+            Some(new_spent) => new_spent > limit,
+            None => true,
+        };
+        if exceeds {
             return PayPerUseSimResult::DailyLimitExceeded;
         }
     }
@@ -318,7 +359,7 @@ pub fn compute_next_charge_at(sub: &Subscription) -> Option<u64> {
     if !sub.active || sub.paused {
         return None;
     }
-    Some(sub.last_charged + sub.interval)
+    sub.last_charged.checked_add(sub.interval)
 }
 
 /// Attempts to auto-resume a paused subscription if the pause expiry has passed.
@@ -333,7 +374,7 @@ pub fn try_auto_resume(env: &Env, user: &Address, sub: &mut Subscription, now: u
                 sub.active = true;
                 env.storage()
                     .persistent()
-                    .set(&DataKey::Subscription(user.clone()), sub);
+                    .set(&storage::subscription_key(env, user), sub);
                 storage::clear_pause_expiry(env, user);
                 events::publish_subscription_auto_resumed(env, user);
                 return true;
@@ -344,8 +385,12 @@ pub fn try_auto_resume(env: &Env, user: &Address, sub: &mut Subscription, now: u
 }
 
 /// Batch pre-check: returns `Ok(())` when a charge may proceed, or the skip result.
+///
+/// `terms` are the subscriber's fixed-term end conditions, if any (see
+/// [`end_condition_reached`]).
 pub fn precheck_charge(
     sub: &Subscription,
+    terms: Option<&SubscriptionTerms>,
     now: u64,
     grace_period: u64,
 ) -> Result<(), ChargeResult> {
@@ -362,28 +407,116 @@ pub fn precheck_charge(
     if grace_period > 0 && now > next.saturating_add(grace_period) {
         return Err(ChargeResult::GracePeriodElapsed);
     }
+    if end_condition_reached(terms, now) {
+        return Err(ChargeResult::Inactive);
+    }
     Ok(())
 }
 
-/// Fee-aware transfer, bookkeeping, and persistence shared by `charge()` and `batch_charge()`.
-/// Returns the protocol fee deducted from the subscription amount.
+/// Returns `true` when a fixed-term subscription may not be charged any more:
+/// its `end_at` is in the past or it has already collected `max_cycles`
+/// charges. Open-ended subscriptions (`terms == None`) never reach an end.
+///
+/// Every charge path (`charge`, `charge_with_tip`, `batch_charge`) and every
+/// dry run (`simulate_charge`, `get_batch_charge_estimate`) consults this, so
+/// they agree on when a subscription has run its course.
+pub fn end_condition_reached(terms: Option<&SubscriptionTerms>, now: u64) -> bool {
+    let Some(terms) = terms else {
+        return false;
+    };
+    terms.end_at.is_some_and(|end| now > end)
+        || terms
+            .max_cycles
+            .is_some_and(|max| terms.charges_made >= max)
+}
+
+/// Fee-aware transfer, bookkeeping, and persistence shared by `charge()`,
+/// `charge_with_tip()` and `batch_charge()`.
+///
+/// `keeper` is `Some` only for `charge_with_tip`; it names the address that receives
+/// the keeper tip out of the protocol fee (see `fee::transfer_subscription_charge`).
+/// Returns the protocol fee deducted from the subscription amount, tip included.
 pub fn execute_charge(
     env: &Env,
     user: &Address,
     key: &DataKey,
     sub: &mut Subscription,
     now: u64,
+    keeper: Option<&Address>,
 ) -> i128 {
-    let (fee_amount, net, paid_to) = fee::transfer_subscription_charge(env, user, sub);
+    // Checks: allowance preflight plus the fee split.
+    //
+    // Checks-effects-interactions (issue #1434): `plan_subscription_charge`
+    // only computes amounts and books fee-side state (protocol-fee accrual,
+    // referral accrual). Every remaining effect below is written before the
+    // token interaction, which is deferred to `settle_subscription_charge` at
+    // the end of this function. No state is written after the transfers.
+    let plan = fee::plan_subscription_charge(env, user, sub, keeper, true);
 
     crate::check_and_update_global_volume(env, sub.amount);
-    merchant_stats::increment_revenue_with_daily(env, &sub.merchant, net);
+    merchant_stats::increment_revenue_with_daily(env, &sub.merchant, plan.net);
+    storage::set_last_charge(
+        env,
+        user,
+        &LastChargeRecord {
+            merchant: sub.merchant.clone(),
+            token: sub.token.clone(),
+            amount: sub.amount,
+            fee: plan.fee_amount,
+            net: plan.net,
+            charged_at: now,
+        },
+    );
 
     sub.last_charged = now;
+
+    // Fixed-term subscriptions count this charge and complete once it uses up
+    // `max_cycles` or lands at/after `end_at` (issue #1400).
+    let mut completed_after: Option<u32> = None;
+    if let Some(mut terms) = storage::get_subscription_terms(env, user) {
+        terms.charges_made = terms.charges_made.saturating_add(1);
+        let cycles_done = terms
+            .max_cycles
+            .is_some_and(|max| terms.charges_made >= max);
+        let past_end = terms.end_at.is_some_and(|end| now >= end);
+        if cycles_done || past_end {
+            sub.active = false;
+            completed_after = Some(terms.charges_made);
+        }
+        storage::set_subscription_terms(env, user, &terms);
+    }
+
     env.storage().persistent().set(key, sub);
     extend_subscription_ttl(env, user);
     subscription_history::record_charge(env, user, now);
-    events::publish_charged(env, user, sub, fee_amount, net, now, paid_to);
+    events::publish_charged(
+        env,
+        user,
+        sub,
+        plan.fee_amount,
+        plan.net,
+        now,
+        plan.paid_to.clone(),
+        fee::effective_fee_bps(env, &sub.merchant),
+    );
 
-    fee_amount
+    if let Some(total_charges) = completed_after {
+        // Same counter bookkeeping as `cancel_inner` on the active -> inactive edge.
+        subscription_count::decrement(env);
+        subscription_count::remove_subscriber_index(env, user);
+        merchant_stats::decrement_subscriber_count_with_user(env, &sub.merchant, user);
+        crate::referral::remove_referral(env, user);
+        events::publish_subscription_completed(env, user, total_charges);
+    }
+
+    if plan.tip > 0 {
+        if let Some(keeper_addr) = keeper {
+            events::publish_keeper_tip(env, keeper_addr, user, plan.tip);
+        }
+    }
+
+    // Interaction: transfers last.
+    fee::settle_subscription_charge(env, user, sub, &plan);
+
+    plan.fee_amount
 }

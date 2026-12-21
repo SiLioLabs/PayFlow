@@ -106,7 +106,7 @@ function saveToSession(notifications: Notification[]): void {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-function createLocalToastState() {
+function useLocalToastState() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>(loadFromSession);
 
@@ -311,6 +311,39 @@ function createLocalToastState() {
   };
 }
 
+/**
+ * useToast - Access the toast queue and notification-centre API.
+ *
+ * Returns the shared toast state from the nearest `ToastProvider` when one is
+ * mounted, and otherwise falls back to an isolated local queue so the hook can
+ * be used (and mocked) outside a provider.
+ *
+ * Side effects:
+ * - Queues a `setTimeout` per toast that auto-dismisses it after
+ *   {@link TOAST_DURATION_MS}; timers are paused on hover/focus and while the
+ *   document is hidden or the window is unfocused, and are cleared on unmount.
+ * - Persists the notification history to `sessionStorage` (key
+ *   `flowpay_notifications`) on every change, restoring it on mount.
+ * - Caps the notification list at 50 entries, replacing the oldest with a
+ *   single "X older notifications cleared" sentinel.
+ *
+ * @returns {Object} Toast queue and notification-centre API
+ * @returns {Toast[]}         returns.toasts                    - Active (visible) toasts
+ * @returns {Notification[]}  returns.notifications             - Full session history
+ * @returns {number}          returns.unreadCount               - Count of unread notifications
+ * @returns {Function}        returns.addToast                  - Queues a new toast & notification
+ * @returns {Function}        returns.removeToast               - Immediately removes a toast by id
+ * @returns {Function}        returns.pauseToast                - Suspends a toast's dismiss countdown
+ * @returns {Function}        returns.resumeToast               - Restarts a paused countdown with its remaining time
+ * @returns {Function}        returns.markAllRead               - Marks all notifications as read
+ * @returns {Function}        returns.clearNotifications        - Empties the notification list
+ * @returns {Object}          returns.notificationPreferences   - Per-variant notification toggles
+ * @returns {Function}        returns.setNotificationPreference - Updates a variant's notification preference
+ *
+ * @example
+ * const { addToast, toasts, unreadCount } = useToast();
+ * addToast("Payment sent", "success", txHash);
+ */
 export function useToast() {
   // Try to use the shared context first
   try {
@@ -318,6 +351,12 @@ export function useToast() {
   } catch {
     // Fall back to local state if not within a ToastProvider
     // This maintains backward compatibility with tests that mock useToast directly
-    return createLocalToastState();
+    return {
+      // Provider presence is stable for a component's lifetime, so hook order is too.
+      // eslint-disable-next-line react-hooks/rules-of-hooks
+      ...useLocalToastState(),
+      notificationPreferences: { success: true, error: true, info: true },
+      setNotificationPreference: () => true,
+    };
   }
 }

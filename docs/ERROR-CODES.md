@@ -1,6 +1,12 @@
+---
+verified_against: 0.1.0
+---
+
 # Error Codes Reference & Recovery Playbook
 
 This document is the complete reference for all error codes returned by the FlowPay smart contract (`contract/src/errors.rs`). Each error includes when it occurs, the immediate cause, numbered recovery steps, and prevention advice.
+
+Plain-language Q&A for non-operators: [`FAQ.md`](FAQ.md) (every code below is reachable from an FAQ answer via its coverage table).
 
 Use the [quick-reference table](#quick-reference-table) for lookups, then jump to the detailed recovery section for that code. Audience-specific walkthroughs are at the end:
 
@@ -34,7 +40,7 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 18   | `ContractPaused`            | State        | Op while protocol paused           |
 | 19   | `IntervalTooShort`          | Validation   | Interval below min floor           |
 | 20   | `BatchTooLarge`             | Limit        | Batch size above max               |
-| 21   | `ZeroBalanceAvailable`              | Compatibility | Legacy withdraw path; never emitted by current WASM |
+| 21   | `ZeroBalanceAvailable`              | State        | Merchant withdraw attempted with no accrued revenue |
 | 22   | `MerchantFrozen`            | Auth         | Subscribe to frozen merchant       |
 | 23   | `NoPendingProposal`         | State        | Commit without proposal            |
 | 24   | `SubscriptionAlreadyActive` | State        | Transfer target already subscribed |
@@ -44,13 +50,13 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 28   | `GlobalVolumeExceeded`      | Limit        | Protocol volume cap hit            |
 | 29   | `InvalidBatchSize`          | Validation   | Configured batch limit invalid     |
 | 30   | `ContractPausedError` (deprecated) | Compatibility | Deprecated alias; never emitted by current WASM |
-| 31   | *(reserved)*                | Reserved     | Historical gap; never emitted      |
+| 31   | `Reserved31` (deprecated)   | Reserved     | Reserved compatibility variant; not emitted |
 | 32   | `InvalidRecipient`          | Validation   | Recipient address invalid           |
 | 33   | `InvalidVolumeCap`          | Validation   | Volume cap override not positive   |
 | 34   | `InvalidFeeBounds`          | Validation   | Fee bounds min/max invalid         |
 | 35   | `FeeOutOfBoundsAtCommit`    | Validation   | Pending fee outside bounds         |
 | 36   | `ArithmeticOverflow`        | State        | Checked arithmetic would overflow  |
-| 37   | *(unassigned)*              | Reserved     | Gap in the sequence; never emitted |
+| 37   | `Reserved37` (deprecated)   | Reserved     | Reserved slot; never emitted       |
 | 38   | `RefundMerchantMismatch`    | Validation   | Refund caller is not merchant     |
 | 39   | `RefundAmountMustBePositive`| Validation   | Prorated refund is zero           |
 | 40   | `InsufficientMerchantBalance`| Limit       | Merchant cannot fund refund       |
@@ -61,8 +67,34 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 45   | `NoPendingAdmin`            | State        | `accept_admin` with no staged transfer |
 | 46   | `IntervalExceedsMaximum`    | Validation   | Interval above `MAX_SUBSCRIPTION_INTERVAL` (400 yr) |
 | 47   | `FreezeReasonTooLong`       | Validation   | Merchant freeze reason > 128 bytes |
+| 48   | `TrialExtensionExceedsMaximum` | Validation | Trial extension over the per-call or total cap |
+| 49   | `SkipCooldownActive`        | Limit / timing | Second `skip_next_charge` before one interval elapsed |
+| 50   | `NoLastChargeToRefund`      | State        | No refundable scheduled charge recorded |
+| 51   | `TrialAlreadyUsed`          | State        | `subscribe`/`subscribe_with_referral` trial requested for a (user, merchant) pair that already consumed its one trial |
+| 52   | `MigrationIncomplete`       | State        | `finalize_migration` called before `expected_total` accounts were migrated |
+| 53   | `InvalidKeeperTipBps`       | Validation   | `set_keeper_tip_bps` above the 5000 bps cap |
+| 54   | `InvalidAdminAddress`       | Validation   | New admin is current admin or contract address |
+| 55   | `InvalidMerchantFeeBps`     | Validation   | Merchant override (or referral reward policy) is outside configured bounds |
+| 56   | `SubscriptionIdAlreadyExists` | State      | A live record already occupies the next allocated subscription ID |
+| 57   | `Unauthorized`              | Auth         | The named emergency actor is neither the operator nor the admin |
+| 58   | `NonceAlreadyUsed`          | State        | `pay_per_use_with_nonce` replayed a (user, nonce) pair |
+| 59   | `InvalidOperatorAddress`    | Validation   | Operator cannot be the contract itself |
+| 60   | `PauseExceedsMaxDuration`   | Limit / timing | `pause_until` expiry is more than `max_pause_seconds` away |
+| 61   | `InvalidEndCondition`       | Validation   | `subscribe_with_end_conditions` with `max_cycles = 0` or `end_at` not in the future |
 
-> **Compatibility:** code 18 (`ContractPaused`) is the sole canonical contract-paused error and is emitted by every pause guard. `ContractPausedError` remains a deprecated Rust enum variant at code 30 only for source/wire compatibility with clients that published that value; it is never emitted by current WASM. Code 31 is intentionally reserved and has no enum variant in the published map. Code 37 remains unassigned; new errors must use a new code and update this table, frontend handling, and mapping tests together. Source of truth: [`contract/src/errors.rs`](../contract/src/errors.rs).
+> **Two enums, one catalog:** Soroban limits an exported error enum to 50 cases. Codes 1–50 and 54 are `ContractError`; codes 51–53 and 55+ are `ContractErrorExt`. Both are in the contract spec, and codes are unique across them. Earlier branches reused several of these numbers for different errors; the table above is the single resolved assignment and matches `contract/src/errors.rs`. See [ADR 0004](adr/0004-SPLIT-THE-ERROR-ENUM-AT-50-CASES.md).
+
+> **Compatibility:** code 18 (`ContractPaused`) is the sole canonical contract-paused error and is emitted by every pause guard. `ContractPausedError` remains a deprecated Rust enum variant at code 30 only for source/wire compatibility with clients that published that value; it is never emitted by current WASM. Codes 31 and 37 have deprecated `Reserved31` / `Reserved37` Rust enum variants that claim the reserved wire-map slots; neither is emitted by contract logic. The numeric sequence has **no undeclared gaps**: `scripts/check-error-codes.mjs` fails if a code between 1 and the highest code is missing from `errors.rs`, and fails if any deprecated variant is referenced outside `errors.rs`. New errors must use the next free code and update this table, frontend handling, and mapping tests together. Removal timeline for 30 and 31: [Deprecation schedule](#deprecation-schedule). Source of truth: [`contract/src/errors.rs`](../contract/src/errors.rs).
+
+## Deprecation Schedule
+
+| Code | Variant | Status | Removal criteria | Earliest removal |
+| ---- | ------- | ------ | ---------------- | ---------------- |
+| 30 | `ContractPausedError` | Deprecated alias of `ContractPaused` (18); never emitted | (1) No WASM that can emit 30 is deployed on any network listed in `deployments/` (every instance runs a build where all pause guards emit 18), **and** (2) the frontend and keeper treat 30 only as a legacy alias of 18, **and** (3) one full MINOR release has shipped with this schedule published | The first MAJOR release after both criteria hold, and no earlier than 2027-06-01 |
+| 31 | `Reserved31` | Reserved slot; never emitted | Same as code 30. Removing the variant must not free the number: the code stays listed here as `*(retired)*` so it is never reassigned | Same as code 30 |
+| 37 | `Reserved37` | Reserved slot; never emitted | Not scheduled for removal. It exists only to stop code 37 from being reused | n/a |
+
+Removing a deprecated variant is a **BREAKING** change (it alters the Rust enum and the published ABI). The removal PR must note it in `CHANGELOG.md` and keep the numeric code reserved in this table. Until then, the guard blocks any new emission: `check-error-codes.mjs` fails if `ContractError::ContractPausedError`, `ContractError::Reserved31` or `ContractError::Reserved37` appears in contract code outside `errors.rs`. Tests are exempt when they compare against the deprecated code.
 
 ---
 
@@ -380,7 +412,7 @@ batch. See [`EVENTS.md`](EVENTS.md#batch_charge_skips).
 2. Contact protocol admin / follow incident runbook — only admin can `unpause_contract()`.
 3. Keepers should stop cycling and alert (do not spam failed txs).
 
-**Prevention:** Announce maintenance windows; use [keeper incident response](operations/keeper_runbook.md).
+**Prevention:** Announce maintenance windows; use [keeper incident response](operations/KEEPER-RUNBOOK.md).
 
 ---
 
@@ -417,16 +449,16 @@ batch. See [`EVENTS.md`](EVENTS.md#batch_charge_skips).
 
 ---
 
-### 21 — `ZeroBalanceAvailable` (legacy)
+### 21 — `ZeroBalanceAvailable`
 
 | Field               | Detail                                                  |
 | ------------------- | ------------------------------------------------------- |
-| **When it occurs**  | Legacy / unused error variant (formerly emitted by `withdraw_merchant_revenue` before migration to non-custodial direct payouts). Kept for discriminant compatibility. |
-| **Immediate cause** | N/A — merchant revenue is non-custodial and settles directly on charge. |
+| **When it occurs**  | A merchant calls `withdraw_merchant_revenue` with no accrued revenue. |
+| **Immediate cause** | The available withdrawal amount is zero or negative. |
 
 **Recovery steps**
 
-1. No action needed; charges settle directly into merchant wallets without withdrawal.
+1. Confirm the merchant has accrued revenue before retrying the withdrawal.
 
 ---
 
@@ -457,7 +489,7 @@ batch. See [`EVENTS.md`](EVENTS.md#batch_charge_skips).
 
 1. Re-run the propose step (`transfer_admin` / `propose_fee` / `propose_grace_period`, etc.).
 2. Complete commit/accept before proposal TTL expires.
-3. See [two-step auth](architecture/two-step-auth.md).
+3. See [two-step auth](architecture/TWO-STEP-AUTH.md).
 
 **Prevention:** Automate propose→commit within the same ops window; monitor proposal TTL.
 
@@ -665,9 +697,9 @@ is not representable at all.
 ---
 
 
-### 37 — *(unassigned)*
+### 37 — `Reserved37` (deprecated)
 
-Code 37 is an intentional gap in the sequence. No error variant is defined for this discriminant. Do not use code 37 in clients or fork-contracts; new errors must take the next available code after 46. If you see code 37 from a contract, it is from a custom fork, not the canonical PayFlow WASM.
+Code 37 was skipped when the catalog was extended and has never been emitted by a released WASM. It is now claimed by the deprecated `Reserved37` variant so that no future error can reuse the number and change what existing clients decode. Do not use code 37 in clients or forked contracts; new errors take the next free code. If you see code 37 from a contract, it comes from a custom fork, not the canonical PayFlow WASM.
 
 ---
 
@@ -809,7 +841,7 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 1. Re-run `transfer_admin(new_admin)` to stage a new transfer.
 2. Call `accept_admin()` from the new admin address before the proposal TTL expires (~24 hours).
 
-**Prevention:** Complete the `transfer_admin` → `accept_admin` flow within one window; automate in tooling. See [architecture/two-step-auth.md](architecture/two-step-auth.md).
+**Prevention:** Complete the `transfer_admin` → `accept_admin` flow within one window; automate in tooling. See [architecture/TWO-STEP-AUTH.md](architecture/TWO-STEP-AUTH.md).
 
 ---
 
@@ -827,7 +859,7 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 2. If you truly need a longer billing cycle (unusual), discuss protocol governance — the constant is a compile-time value in `lib.rs`.
 3. For **legacy subscriptions** created before this cap was enforced (e.g. via direct storage injection in tests), the subscription can still be cancelled via `cancel(user)`; it cannot be charged. Re-subscribe with a valid interval to restore chargeability.
 
-**Prevention:** Validate the interval on the client side before calling `subscribe`. The maximum is exported as `MAX_SUBSCRIPTION_INTERVAL` in the contract source and documented in [`docs/limits.md`](limits.md).
+**Prevention:** Validate the interval on the client side before calling `subscribe`. The maximum is exported as `MAX_SUBSCRIPTION_INTERVAL` in the contract source and documented in [`docs/LIMITS.md`](LIMITS.md).
 
 ---
 
@@ -847,14 +879,189 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 
 ---
 
+### 48 — `TrialExtensionExceedsMaximum`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `extend_trial()` adds more than `MAX_TRIAL_EXTENSION` (90 days) in one call, or would push `last_charged` past `now + MAX_TOTAL_TRIAL` (365 days). |
+| **Immediate cause** | The bounded trial policy rejects the extension before writing storage or emitting `trial_extended`. |
+
+**Recovery steps**
+
+1. Retry with `additional_seconds <= MAX_TRIAL_EXTENSION`.
+2. If the total-trial cap is already reached, wait until the current trial elapses instead of chaining more extensions.
+
+---
+
+### 49 — `SkipCooldownActive`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `skip_next_charge()` is called again before one full billing interval has elapsed since the last skip. |
+| **Immediate cause** | The per-subscriber `last_skip_at` cooldown guard in `BillingState` rejects the call. |
+
+**Recovery steps**
+
+1. Wait until `last_skip_at + interval`.
+2. Retry `skip_next_charge()`; each accepted call advances the schedule by exactly one interval.
+
+---
+
+### 50 — `NoLastChargeToRefund`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `refund_last_charge()` is called when no scheduled `charge` has been recorded, or the recorded charge was already refunded. |
+| **Immediate cause** | The `BillingState` last-charge snapshot is absent; the record is cleared after a successful refund to prevent double refunds. |
+
+**Recovery steps**
+
+1. Confirm a scheduled `charge` or `batch_charge` has succeeded for the subscriber.
+2. Refund only once per charge; a new charge creates a new refundable snapshot.
+### 51 — `TrialAlreadyUsed`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `subscribe` or `subscribe_with_referral` requests a trial for a (user, merchant) pair that already used its one trial. |
+| **Immediate cause** | The `TrialUsed(user, merchant)` marker is written when a trial is granted and survives cancel and re-subscribe. |
+
+**Recovery steps**
+
+1. Re-subscribe with `trial_duration = 0` (no trial) to start paid billing immediately.
+2. Pick a different merchant if a fresh trial is wanted.
+
+### 52 — `MigrationIncomplete`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `finalize_migration` is called before `expected_total` accounts have been migrated. |
+| **Immediate cause** | Fewer accounts have been processed by `migrate` than the operator-supplied total. |
+
+**Recovery steps**
+
+1. Call `migrate` with the remaining accounts until the migrated count reaches `expected_total`.
+2. Retry `finalize_migration`; repeated calls after completion are no-ops.
+
+### 53 — `InvalidKeeperTipBps`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `set_keeper_tip_bps` is called with a value above the 5000 bps cap (half of the protocol fee). |
+| **Immediate cause** | The requested tip exceeds `MAX_KEEPER_TIP_BPS`; nothing is stored. |
+
+**Recovery steps**
+
+1. Choose a value from 0 to 5000.
+2. Call `set_keeper_tip_bps` again.
+
+### 54 — `InvalidAdminAddress`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `transfer_admin(new_admin)` targets the current admin or the contract itself. |
+| **Immediate cause** | The proposed address would make the two-step handoff a no-op or leave no usable account to call `accept_admin()`. |
+
+**Recovery steps**
+
+1. Choose a reachable account or multisig that differs from both the current admin and the FlowPay contract address.
+2. Call `transfer_admin(new_admin)` again, then have the proposed address call `accept_admin()`.
+
+**Prevention:** Verify the proposed address during the admin-rotation preflight. See [the two-step admin playbooks](operations/TWO-STEP-ADMIN-PLAYBOOKS.md#playbook-c--admin-rotation).
+
+### 55 — `InvalidMerchantFeeBps`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | A merchant fee override or referral reward policy is outside the configured protocol fee bounds. |
+| **Immediate cause** | The requested basis points are below the minimum or above the maximum set by `set_fee_bounds`. |
+
+**Recovery steps**
+
+1. Read the bounds with `get_fee_bounds`.
+2. Resubmit a value within them.
+
+### 56 — `SubscriptionIdAlreadyExists`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | A live record already occupies the next allocated subscription ID. |
+| **Immediate cause** | The per-user ID counter points at an ID that is already stored (for example after a partial migration). |
+
+**Recovery steps**
+
+1. Do not retry blindly; inspect `get_subscription_ids` for the user.
+2. Contact the admin so the counter can be reconciled before subscribing again.
+
+### 57 — `Unauthorized`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | An emergency entrypoint named an actor that is neither the operator nor the admin. |
+| **Immediate cause** | The `actor` argument does not match the configured operator or the admin. |
+
+**Recovery steps**
+
+1. Call as the operator (or the admin).
+2. Check the configured operator with `get_operator`.
+
+### 58 — `NonceAlreadyUsed`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `pay_per_use_with_nonce` is replayed with a (user, nonce) pair that was already recorded. |
+| **Immediate cause** | The nonce is stored in temporary storage; replaying it is rejected so the charge is not applied twice. |
+
+**Recovery steps**
+
+1. Treat the earlier call as the result; do not retry with the same nonce.
+2. Use a fresh nonce for a genuinely new payment.
+
+### 59 — `InvalidOperatorAddress`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `set_operator` is called with the contract's own address. |
+| **Immediate cause** | An operator that is the contract itself could never authorize a call. |
+
+**Recovery steps**
+
+1. Choose an externally owned account or multisig.
+2. Call `set_operator` again.
+
+### 60 — `PauseExceedsMaxDuration`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `pause_until` is called with an expiry further away than the admin-configured `max_pause_seconds`. |
+| **Immediate cause** | A non-zero cap is set and `expiry - now` exceeds it. |
+
+**Recovery steps**
+
+1. Read the cap with `get_max_pause_seconds`.
+2. Choose an earlier expiry, or ask the admin to raise the cap.
+
+### 61 — `InvalidEndCondition`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `subscribe_with_end_conditions` is called with `max_cycles = Some(0)` or an `end_at` that is not in the future. |
+| **Immediate cause** | The terms would end the subscription before any charge could happen. |
+
+**Recovery steps**
+
+1. Use `max_cycles >= 1` and an `end_at` later than the current ledger time.
+2. Call `subscribe_with_end_conditions` again.
+
+---
+
 ## Error Categories
 
 | Category       | Codes                                                        | Typical owners                |
 | -------------- | ------------------------------------------------------------ | ----------------------------- |
-| Auth / access  | 8, 10, 22                                                    | User + admin                  |
-| State          | 1, 4, 5, 7, 16, 17, 18, 21, 23, 24, 30, 36, 41, 42, 44, 45 | Deployer, user, admin, keeper |
-| Validation     | 2, 3, 11, 12, 13, 14, 19, 26, 27, 29, 32, 33, 34, 35, 38, 39, 46, 47 | Client / admin tooling   |
-| Limit / timing | 6, 9, 15, 20, 25, 28, 40                                     | Keeper + user                 |
+| Auth / access  | 8, 10, 22, 57                                                | User + admin                  |
+| State          | 1, 4, 5, 7, 16, 17, 18, 21, 23, 24, 30, 36, 41, 42, 44, 45, 50, 51, 52, 56, 58 | Deployer, user, admin, keeper |
+| Validation     | 2, 3, 11, 12, 13, 14, 19, 26, 27, 29, 32, 33, 34, 35, 38, 39, 46, 47, 48, 53, 54, 55, 59, 61 | Client / admin tooling   |
+| Limit / timing | 6, 9, 15, 20, 25, 28, 40, 49, 60                             | Keeper + user                 |
 
 ---
 
@@ -914,7 +1121,7 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 
 1. Parse error code from logs / simulation.
 2. Apply the table above — never infinite-retry grace or pause errors.
-3. For DLQ / advanced failover, see [operations/keeper_runbook.md](operations/keeper_runbook.md) and [KEEPER.md](KEEPER.md).
+3. For DLQ / advanced failover, see [operations/KEEPER-RUNBOOK.md](operations/KEEPER-RUNBOOK.md) and [KEEPER.md](KEEPER.md).
 
 ---
 
@@ -929,6 +1136,14 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 | 11           | “You cannot refer yourself.”                                  |
 | 14           | “Label must be 64 bytes or fewer.”                            |
 | 47           | “Merchant freeze reason must be 128 bytes or fewer.”          |
+| 48           | “Trial extension exceeds the maximum allowed duration.”       |
+| 49           | “You can only skip one billing cycle per interval.”           |
+| 50           | “There is no charge available to refund.”                     |
+| 52           | “Storage migration is not finished yet; process every account first.” |
+| 53           | “Keeper tip must be at most 5000 bps (half of the protocol fee).” |
+| 54           | “Choose an admin address different from the current admin and contract.” |
+| 55           | “Merchant fee must be within the configured protocol fee bounds.” |
+| 59           | “Operator cannot be the contract address.” |
 | 17           | “Resume your subscription to continue.”                       |
 | 22           | “This merchant is temporarily unavailable.”                   |
 | 24           | “Destination already has an active subscription.”             |
@@ -961,7 +1176,7 @@ Always map numeric Soroban contract errors to this document before inventing new
 
 - Contract source: [`contract/src/errors.rs`](../contract/src/errors.rs)
 - Schema write-denial invariant: [`docs/DEPLOYMENT.md` — SchemaMigrationRequired](DEPLOYMENT.md#schemamigrationrequired-error-42) (`contract/src/migration.rs`)
-- Troubleshooting runbook: [`docs/operations/troubleshooting.md`](operations/troubleshooting.md)
+- Troubleshooting runbook: [`docs/operations/TROUBLESHOOTING.md`](operations/TROUBLESHOOTING.md)
 - Keeper guide: [`docs/KEEPER.md`](KEEPER.md)
 - API reference: [`docs/API.md`](API.md)
 - Security model: [`docs/SECURITY.md`](SECURITY.md)

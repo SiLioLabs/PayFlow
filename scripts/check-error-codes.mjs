@@ -2,7 +2,7 @@
 /**
  * check-error-codes.mjs
  *
- * CI guard: verifies that docs/ERROR-CODES.md lists every numeric error code
+ * Guard: verifies that docs/ERROR-CODES.md lists every numeric error code
  * defined in contract/src/errors.rs and that no code appears more than once
  * in the quick-reference table.
  *
@@ -13,18 +13,16 @@
  *   0 — all codes accounted for and table is consistent
  *   1 — one or more codes are missing, duplicated, or the files cannot be read
  *
- * Add to CI:
- *   - run: node scripts/check-error-codes.mjs
- *     working-directory: .
- *
- * Intentional gaps (codes that exist in errors.rs as deprecated/reserved but
- * are NOT assigned to an active variant) are handled by scanning for comments
- * in errors.rs that mark a code as "reserved" or "unassigned".  The script
- * treats them as documented-gaps and only requires they appear in the
- * quick-reference table (even as "*(reserved)*" or "*(unassigned)*").
+ * It also fails when:
+ *   - the numeric sequence in errors.rs has an undeclared gap (every code from
+ *     1 to the highest one must be declared; reserved slots use a deprecated
+ *     `ReservedN` variant), and
+ *   - a #[deprecated] variant is referenced as `ContractError::Name` in
+ *     contract sources outside errors.rs and test-only files, i.e. could be
+ *     emitted (see the deprecation schedule in docs/ERROR-CODES.md).
  */
 
-import { readFileSync } from 'fs';
+import { readdirSync, readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
@@ -129,7 +127,40 @@ if (docCodes.size === 0) {
   process.exit(1);
 }
 
-// ── 3. Compute the expected set of documented codes ─────────────────────────
+// ── 3. Check that API.md does not re-introduce an error-codes table ─────────
+
+const apiMdPath = join(ROOT, 'docs', 'API.md');
+let apiMdSrc;
+try {
+  apiMdSrc = readFileSync(apiMdPath, 'utf8');
+} catch (e) {
+  console.error(`[check-error-codes] Cannot read ${apiMdPath}: ${e.message}`);
+  process.exit(1);
+}
+
+// Check for error-code table pattern in API.md (table with error codes in first column)
+// We look for markdown table rows that start with a numeric code in the first column
+// and contain typical error-related keywords in adjacent columns
+const errorTablePattern = /^\|\s*(\d+)\s*\|\s*`?\w+`?\s*\|/gm;
+const potentialErrorTableRows = [];
+let match;
+while ((match = errorTablePattern.exec(apiMdSrc)) !== null) {
+  potentialErrorTableRows.push(match[0]);
+}
+
+// If we find multiple rows (suggesting a table), check if they're in an error codes section
+if (potentialErrorTableRows.length > 3) {
+  // Look for "## Error Codes" heading followed by table content
+  const errorCodesSectionPattern = /##\s+Error\s+Codes[\s\S]{0,500}^\|\s*\d+\s*\|/mi;
+  if (errorCodesSectionPattern.test(apiMdSrc)) {
+    console.error('\n[check-error-codes] FAIL — API.md contains an "## Error Codes" section with a table.');
+    console.error('  The error codes table must only exist in ERROR-CODES.md (single source of truth).');
+    console.error('  Replace the table in API.md with a link to ERROR-CODES.md instead.\n');
+    process.exit(1);
+  }
+}
+
+// ── 4. Compute the expected set of documented codes ─────────────────────────
 //
 // The full set to document = all codes in errors.rs PLUS any intentional gap
 // codes that appear in the quick-reference table (e.g. 31, 37).
@@ -145,7 +176,7 @@ for (const [code, name] of rustCodes.entries()) {
   }
 }
 
-// ── 4. Check detailed recovery section coverage ─────────────────────────────
+// ── 5. Check detailed recovery section coverage ─────────────────────────────
 //
 // Every code in errors.rs should also have a "### <code> —" heading in the
 // recovery section. Gap codes (31, 37, …) only need the quick-reference row.
@@ -168,9 +199,69 @@ for (const [code, name] of rustCodes.entries()) {
   }
 }
 
-// ── 5. Report ────────────────────────────────────────────────────────────────
+// ── 5b. No undeclared numeric gaps (#1410) ──────────────────────────────────
+//
+// Every code from 1 to the highest code must be declared in errors.rs. A
+// reserved slot is declared with a deprecated `ReservedN` variant, so an
+// unexplained hole (which a future variant could silently reuse) fails here.
+
+const maxCode = Math.max(...rustCodes.keys());
+const undeclaredGaps = [];
+for (let code = 1; code <= maxCode; code++) {
+  if (!rustCodes.has(code)) undeclaredGaps.push(code);
+}
+
+// ── 5c. Deprecated variants must never be emitted (#1411) ───────────────────
+//
+// Variants marked #[deprecated] in errors.rs are kept only for wire
+// compatibility. Referencing one as `ContractError::Name` anywhere else in
+// the contract sources (outside errors.rs and test-only files) means the
+// contract could emit it, which the deprecation schedule forbids.
+
+function parseDeprecatedVariants(src) {
+  const names = [];
+  const re = /#\[deprecated[^\]]*\]\s*(?:\/\/[^\n]*\s*|#\[[^\]]*\]\s*)*(\w+)\s*=\s*\d+/g;
+  let d;
+  while ((d = re.exec(src)) !== null) names.push(d[1]);
+  return names;
+}
+
+const deprecatedVariants = parseDeprecatedVariants(errorsRs);
+const contractSrcDir = join(ROOT, 'contract', 'src');
+const TEST_ONLY_FILE = /^(test[\w-]*|bench)\.rs$/;
+const deprecatedEmissions = [];
+for (const file of readdirSync(contractSrcDir)) {
+  if (!file.endsWith('.rs') || file === 'errors.rs' || TEST_ONLY_FILE.test(file)) continue;
+  const lines = readFileSync(join(contractSrcDir, file), 'utf8').split(/\r?\n/);
+  lines.forEach((line, i) => {
+    const code = line.replace(/\/\/.*$/, '');
+    for (const name of deprecatedVariants) {
+      if (new RegExp(`ContractError::${name}\\b`).test(code)) {
+        deprecatedEmissions.push({ file, line: i + 1, name });
+      }
+    }
+  });
+}
+
+// ── 6. Report ────────────────────────────────────────────────────────────────
 
 let failures = 0;
+
+if (undeclaredGaps.length > 0) {
+  failures++;
+  console.error('\n[check-error-codes] FAIL — undeclared gaps in the errors.rs numeric sequence:');
+  for (const code of undeclaredGaps) console.error(`  code ${code}`);
+  console.error('\n  Use the next free code for new errors, or reserve the slot with a deprecated `ReservedN` variant and document it.\n');
+}
+
+if (deprecatedEmissions.length > 0) {
+  failures++;
+  console.error('\n[check-error-codes] FAIL — deprecated error variants referenced in contract code (they must never be emitted):');
+  for (const { file, line, name } of deprecatedEmissions) {
+    console.error(`  contract/src/${file}:${line}: ContractError::${name}`);
+  }
+  console.error('\n  Emit the canonical replacement instead (e.g. ContractPaused, code 18). See docs/ERROR-CODES.md#deprecation-schedule.\n');
+}
 
 if (missingFromDoc.length > 0) {
   failures++;

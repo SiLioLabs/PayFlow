@@ -2,11 +2,12 @@ import React, { useRef, useState, useCallback } from "react";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import {
-  STORAGE_KEY,
   validateAddressBookEntry,
   isValidEd25519Address,
 } from "../utils/addressValidation";
+import { STORAGE_KEYS } from "../services/storage";
 import { MAX_ADDRESS_BOOK_ENTRIES } from "../constants";
+import { useI18n } from "../i18n";
 import ConfirmModal from "./ConfirmModal";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -26,6 +27,11 @@ interface Props {
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function AddressBook({ onSelect, onClose }: Props) {
+  const [entries, setEntries] = useLocalStorage<AddressEntry[]>(
+    STORAGE_KEYS.addressBook,
+    []
+  );
+  const { t } = useI18n();
   const [entries, setEntries] = useLocalStorage<AddressEntry[]>(STORAGE_KEY, []);
 
   // Search / filter
@@ -71,7 +77,7 @@ export default function AddressBook({ onSelect, onClose }: Props) {
     }
     if (entries.length >= MAX_ADDRESS_BOOK_ENTRIES) {
       setAddError(
-        `Address book is full (${MAX_ADDRESS_BOOK_ENTRIES} entries max). Delete an entry before adding a new one.`
+        t("addressBook.fullError", { max: MAX_ADDRESS_BOOK_ENTRIES })
       );
       return;
     }
@@ -81,12 +87,12 @@ export default function AddressBook({ onSelect, onClose }: Props) {
       { name: trimmedName, address: trimmedAddress },
     ]);
     if (!ok) {
-      setAddError("Could not save entry — browser storage is full.");
+      setAddError(t("addressBook.storageFullError"));
       return;
     }
     setNewName("");
     setNewAddress("");
-  }, [newName, newAddress, entries, setEntries]);
+  }, [newName, newAddress, entries, setEntries, t]);
 
   const handleDeleteConfirmed = useCallback(() => {
     if (pendingDelete === null) return;
@@ -138,12 +144,12 @@ export default function AddressBook({ onSelect, onClose }: Props) {
         try {
           parsed = JSON.parse(text);
         } catch {
-          setImportError("Invalid JSON file.");
+          setImportError(t("addressBook.invalidJsonError"));
           return;
         }
 
         if (!Array.isArray(parsed)) {
-          setImportError("Expected a JSON array of { name, address } entries.");
+          setImportError(t("addressBook.expectedArrayError"));
           return;
         }
 
@@ -170,7 +176,7 @@ export default function AddressBook({ onSelect, onClose }: Props) {
         });
 
         if (valid.length === 0) {
-          setImportError("No valid entries found in the file.");
+          setImportError(t("addressBook.noValidEntriesError"));
           return;
         }
 
@@ -178,27 +184,34 @@ export default function AddressBook({ onSelect, onClose }: Props) {
         // imports, so the persisted store never contains a truncated subset.
         if (entries.length + valid.length > MAX_ADDRESS_BOOK_ENTRIES) {
           setImportError(
-            `Import rejected: ${valid.length} entries would exceed the ${MAX_ADDRESS_BOOK_ENTRIES} entry cap (currently ${entries.length}). No entries were imported.`
+            t("addressBook.importCapError", {
+              count: valid.length,
+              max: MAX_ADDRESS_BOOK_ENTRIES,
+              current: entries.length,
+            })
           );
           return;
         }
 
         const ok = setEntries([...entries, ...valid]);
         if (!ok) {
-          setImportError("Import failed — browser storage is full.");
+          setImportError(t("addressBook.importStorageFullError"));
           return;
         }
 
         if (skipped.length > 0) {
           setImportError(
-            `Imported ${valid.length} entries. Skipped ${skipped.length} invalid row(s).`
+            t("addressBook.importPartialSuccess", {
+              imported: valid.length,
+              skipped: skipped.length,
+            })
           );
         }
       };
 
       reader.readAsText(file);
     },
-    [entries, setEntries]
+    [entries, setEntries, t]
   );
 
   const handleKeyDown = useCallback(
@@ -227,7 +240,7 @@ export default function AddressBook({ onSelect, onClose }: Props) {
           {/* ── Header ── */}
           <div className="address-book__header flex-between">
             <h3 id="address-book-title" className="address-book__title">
-              Address Book
+              {t("addressBook.title")}
               {entries.length > 0 && (
                 <span className="text-sm text-muted" style={{ marginLeft: "0.5rem" }}>
                   ({entries.length}/{MAX_ADDRESS_BOOK_ENTRIES})
@@ -236,7 +249,7 @@ export default function AddressBook({ onSelect, onClose }: Props) {
             </h3>
             <button
               className="btn-icon address-book__close"
-              aria-label="Close address book"
+              aria-label={t("addressBook.closeAriaLabel")}
               onClick={onClose}
             >
               ✕
@@ -246,15 +259,15 @@ export default function AddressBook({ onSelect, onClose }: Props) {
           {/* ── Search ── */}
           <div className="form-group address-book__search">
             <label htmlFor="address-book-search" className="sr-only">
-              Search by name or address
+              {t("addressBook.searchLabel")}
             </label>
             <input
               id="address-book-search"
               type="search"
-              placeholder="Search by name or address…"
+              placeholder={t("addressBook.searchPlaceholder")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              aria-label="Search address book"
+              aria-label={t("addressBook.searchAriaLabel")}
               className="address-book__search-input"
             />
           </div>
@@ -262,12 +275,14 @@ export default function AddressBook({ onSelect, onClose }: Props) {
           {/* ── Entries List ── */}
           <ul
             className="address-book__list"
-            aria-label="Saved merchant addresses"
+            aria-label={t("addressBook.listAriaLabel")}
             aria-live="polite"
           >
             {filtered.length === 0 ? (
               <li className="address-book__empty text-muted">
-                {entries.length === 0 ? "No saved addresses yet." : "No results match your search."}
+                {entries.length === 0
+                  ? t("addressBook.emptyState")
+                  : t("addressBook.noResults")}
               </li>
             ) : (
               filtered.map((entry, idx) => {
@@ -285,16 +300,16 @@ export default function AddressBook({ onSelect, onClose }: Props) {
                       <button
                         className="btn-secondary btn-sm"
                         onClick={() => handleSelect(entry.address)}
-                        aria-label={`Select ${entry.name}`}
+                        aria-label={t("addressBook.selectAriaLabel", { name: entry.name })}
                       >
-                        Select
+                        {t("addressBook.select")}
                       </button>
                       <button
                         className="btn-danger btn-sm"
                         onClick={() => setPendingDelete(trueIdx)}
-                        aria-label={`Delete ${entry.name}`}
+                        aria-label={t("addressBook.deleteAriaLabel", { name: entry.name })}
                       >
-                        Delete
+                        {t("addressBook.delete")}
                       </button>
                     </div>
                   </li>
@@ -305,43 +320,43 @@ export default function AddressBook({ onSelect, onClose }: Props) {
 
           {/* ── Add Entry Form ── */}
           <fieldset className="address-book__add-form">
-            <legend className="form-label">Add new entry</legend>
+            <legend className="form-label">{t("addressBook.addNewEntry")}</legend>
             <div className="address-book__add-row">
               <div className="form-group address-book__add-name">
                 <label htmlFor="address-book-new-name" className="sr-only">
-                  Name
+                  {t("addressBook.nameLabel")}
                 </label>
                 <input
                   id="address-book-new-name"
                   type="text"
-                  placeholder="Name"
+                  placeholder={t("addressBook.namePlaceholder")}
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  aria-label="New entry name"
+                  aria-label={t("addressBook.newNameAriaLabel")}
                 />
               </div>
               <div className="form-group address-book__add-address">
                 <label htmlFor="address-book-new-address" className="sr-only">
-                  Stellar address
+                  {t("addressBook.addressLabel")}
                 </label>
                 <input
                   id="address-book-new-address"
                   type="text"
-                  placeholder="G… (Stellar address)"
+                  placeholder={t("addressBook.addressPlaceholder")}
                   value={newAddress}
                   onChange={(e) => setNewAddress(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  aria-label="New entry Stellar address"
+                  aria-label={t("addressBook.newAddressAriaLabel")}
                 />
               </div>
               <button
                 type="button"
                 className="btn-primary btn-sm address-book__add-btn"
                 onClick={handleAdd}
-                aria-label="Add address book entry"
+                aria-label={t("addressBook.addAriaLabel")}
               >
-                Add
+                {t("addressBook.add")}
               </button>
             </div>
             {addError && (
@@ -351,7 +366,7 @@ export default function AddressBook({ onSelect, onClose }: Props) {
             )}
             {atCap && !addError && (
               <p className="text-muted text-sm" role="status">
-                Address book is at its {MAX_ADDRESS_BOOK_ENTRIES}-entry cap.
+                {t("addressBook.atCap", { max: MAX_ADDRESS_BOOK_ENTRIES })}
               </p>
             )}
           </fieldset>
@@ -362,18 +377,18 @@ export default function AddressBook({ onSelect, onClose }: Props) {
               type="button"
               className="btn-secondary btn-sm"
               onClick={handleExport}
-              aria-label="Export address book as JSON"
+              aria-label={t("addressBook.exportAriaLabel")}
               disabled={entries.length === 0}
             >
-              Export JSON
+              {t("addressBook.exportJson")}
             </button>
             <button
               type="button"
               className="btn-secondary btn-sm"
               onClick={handleImportClick}
-              aria-label="Import address book from JSON file"
+              aria-label={t("addressBook.importAriaLabel")}
             >
-              Import JSON
+              {t("addressBook.importJson")}
             </button>
             <input
               ref={fileInputRef}
@@ -391,7 +406,7 @@ export default function AddressBook({ onSelect, onClose }: Props) {
               role="status"
               aria-live="polite"
               style={{
-                color: importError.startsWith("Imported")
+                color: importError.startsWith(t("addressBook.importedPrefix"))
                   ? "var(--color-success)"
                   : "var(--color-danger)",
               }}
@@ -405,7 +420,9 @@ export default function AddressBook({ onSelect, onClose }: Props) {
       {/* ── Delete Confirmation ── */}
       {pendingDelete !== null && (
         <ConfirmModal
-          message={`Delete "${entries[pendingDelete]?.name}" from your address book?`}
+          message={t("addressBook.deleteConfirm", {
+            name: entries[pendingDelete]?.name ?? "",
+          })}
           onConfirm={handleDeleteConfirmed}
           onCancel={() => setPendingDelete(null)}
         />
