@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `subscribe_additional_with_params` so each subscription ID can store its own referrer, trial, fixed-term conditions and metadata. Add by-ID prorated cancellation and last-charge refunds with per-ID charge snapshots and accounting reversal.
 - Add `get_version()`, which returns the release semver embedded from `contract/Cargo.toml` (`CARGO_PKG_VERSION`), and a matching `version` field on `ContractConfig` (`get_contract_config`). `scripts/deploy-pipeline.ts` gains a `contract-version` gate and records `contractVersion`/`buildVersion` in `deployments/manifest.json`. **ABI:** `ContractConfig` has a new trailing field, so clients that decode it must regenerate bindings.
 - Reserve error code 37 with a deprecated `Reserved37` variant so the slot can never be reused. `scripts/check-error-codes.mjs` now fails on any undeclared numeric gap and on any deprecated error variant referenced from contract code. The Documentation Guards workflow now also runs on `contract/src/**` changes.
 - Publish a deprecation schedule for `ContractPausedError` (30) and `Reserved31` (31) in `docs/ERROR-CODES.md`: removal criteria and earliest removal release.

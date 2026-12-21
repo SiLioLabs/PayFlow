@@ -115,6 +115,7 @@
  *   62 AmountBelowMinimum              (ContractErrorExt)
  *   62 PauseReasonTooLong             (ContractErrorExt)
  *   63 PendingProposalExpired        (ContractErrorExt)
+ *   64 ReferralRewardAlreadyWithdrawn (ContractErrorExt)
  *
  * Codes 1–50 and 54 are `ContractError`; codes 51–53 and 55+ are
  * `ContractErrorExt` because Soroban SDK 30 caps an exported error enum at 50
@@ -222,6 +223,8 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   "error(contract, #62)": "Pause reason must be 128 bytes or fewer.",
   // 63 `PendingProposalExpired` — commit_fee after the fee proposal TTL elapsed.
   "error(contract, #63)": "The pending fee proposal expired; propose it again and commit promptly.",
+  // 64 `ReferralRewardAlreadyWithdrawn` — the by-ID refund cannot reverse a paid reward.
+  "error(contract, #64)": "This charge cannot be refunded because its referral reward was already withdrawn.",
   "error(contract, #54)": "errors.contract.invalidAdminAddress",
   "error(contract, #55)": "errors.contract.invalidMerchantFeeBps",
   "error(contract, #56)": "errors.contract.pauseExceedsMaxDuration",

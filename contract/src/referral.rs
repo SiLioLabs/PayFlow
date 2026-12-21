@@ -115,7 +115,26 @@ pub fn accrue_charge_reward(
     let Some(referrer) = get_referrer(env, user) else {
         return 0;
     };
-    let count_key = DataKey::ReferralRewardChargeCount(user.clone());
+    accrue_charge_reward_for_referrer(
+        env,
+        user,
+        &referrer,
+        token_addr,
+        protocol_fee,
+        DataKey::ReferralRewardChargeCount(user.clone()),
+    )
+}
+
+/// Accrues a reward using a subscription's own referrer and charge counter.
+/// Additional subscription IDs must not share the legacy slot's reward limit.
+pub fn accrue_charge_reward_for_referrer(
+    env: &Env,
+    user: &Address,
+    referrer: &Address,
+    token_addr: &Address,
+    protocol_fee: i128,
+    count_key: DataKey,
+) -> i128 {
     let count: u32 = env.storage().persistent().get(&count_key).unwrap_or(0);
     if count >= get_reward_max_charges(env) || protocol_fee <= 0 {
         return 0;
@@ -145,6 +164,44 @@ pub fn accrue_charge_reward(
         events::publish_referral_reward_accrued(env, user, &referrer, reward);
     }
     reward
+}
+
+/// Reverses one subscription-scoped referral reward during a charge refund.
+/// Returns false if the reward has already been withdrawn, since then the
+/// original fee split cannot be restored atomically.
+pub fn reverse_charge_reward_by_id(
+    env: &Env,
+    token_addr: &Address,
+    referrer: Option<&Address>,
+    reward: i128,
+    user: &Address,
+    id: u64,
+) -> bool {
+    let Some(referrer) = referrer else {
+        return reward <= 0;
+    };
+    if reward > 0 {
+        let balance_key = DataKey::ReferralReward(token_addr.clone(), referrer.clone());
+        let current: i128 = env.storage().persistent().get(&balance_key).unwrap_or(0);
+        if current < reward {
+            return false;
+        }
+        env.storage()
+            .persistent()
+            .set(&balance_key, &(current - reward));
+        env.storage().persistent().extend_ttl(
+            &balance_key,
+            SUBSCRIPTION_TTL_LEDGERS / 2,
+            SUBSCRIPTION_TTL_LEDGERS,
+        );
+    }
+
+    let count_key = DataKey::ReferralRewardChargeCountById(user.clone(), id);
+    let count: u32 = env.storage().persistent().get(&count_key).unwrap_or(0);
+    if count > 0 {
+        env.storage().persistent().set(&count_key, &(count - 1));
+    }
+    true
 }
 
 pub fn get_reward_balance(env: &Env, token_addr: &Address, referrer: &Address) -> i128 {

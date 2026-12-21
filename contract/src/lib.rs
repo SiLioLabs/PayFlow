@@ -451,6 +451,16 @@ impl FlowPay {
         multi_subscription::create(&env, user, merchant, amount, interval, token, trial_period)
     }
 
+    /// Creates an additional subscription with the same optional settings as
+    /// `subscribe_with_params`, including its own referrer, terms and label.
+    pub fn subscribe_additional_with_params(
+        env: Env,
+        user: Address,
+        params: SubscribeParams,
+    ) -> u64 {
+        multi_subscription::create_with_params(&env, user, params)
+    }
+
     pub fn get_subscription_by_id(env: Env, user: Address, id: u64) -> Option<Subscription> {
         env.storage()
             .persistent()
@@ -476,6 +486,46 @@ impl FlowPay {
         } else {
             multi_subscription::cancel(&env, &user, id);
         }
+    }
+
+    /// Cancels one subscription ID and returns its unused-period refund.
+    pub fn cancel_subscription_and_refund_prorated(
+        env: Env,
+        user: Address,
+        merchant: Address,
+        id: u64,
+    ) {
+        multi_subscription::cancel_and_refund_prorated(&env, &user, &merchant, id);
+    }
+
+    /// Reverses the latest scheduled charge for one subscription ID.
+    pub fn refund_last_charge_by_id(
+        env: Env,
+        user: Address,
+        merchant: Address,
+        id: u64,
+    ) {
+        if id == 0 {
+            Self::refund_last_charge(env, user, merchant);
+        } else {
+            multi_subscription::refund_last_charge(&env, &user, &merchant, id);
+        }
+    }
+
+    pub fn get_subscription_terms_by_id(
+        env: Env,
+        user: Address,
+        id: u64,
+    ) -> Option<SubscriptionTerms> {
+        storage::get_subscription_terms_by_id(&env, &user, id)
+    }
+
+    pub fn get_subscription_metadata_by_id(
+        env: Env,
+        user: Address,
+        id: u64,
+    ) -> Option<String> {
+        multi_subscription::metadata(&env, &user, id)
     }
 
     pub fn next_charge_at_by_id(env: Env, user: Address, id: u64) -> Option<u64> {
@@ -929,170 +979,6 @@ impl FlowPay {
     // returns `0` because Soroban does not expose `get_ttl()` on-chain.
     pub fn get_storage_footprint(env: Env, user: Address) -> StorageFootprint {
         storage::get_storage_footprint(&env, &user)
-    }
-
-    /// Refunds the last charge to a subscriber. Only the merchant can call this.
-    ///
-    /// # Parameters
-    ///
-    /// - `user`: Subscriber address who received the original charge.
-    /// - `merchant`: The merchant address. Must authorize the call.
-    ///
-    /// # Returns
-    ///
-    /// Returns the refund amount in stroops.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from `merchant`.
-    ///
-    /// # Errors
-    ///
-    /// Panics if:
-    /// - No subscription exists for `user`
-    /// - The subscription is not active
-    /// - The merchant does not match the subscription's merchant
-    /// - No charges have been recorded (nothing to refund)
-    ///
-    /// # Side Effects
-    ///
-    /// Transfers the subscription amount back to the subscriber from the merchant.
-    /// Updates charge history to remove the last charge record.
-    pub fn refund_last_charge(env: Env, user: Address, merchant: Address) -> i128 {
-        merchant.require_auth();
-
-        let key = DataKey::Subscription(user.clone());
-
-        let sub: Subscription = env
-            .storage()
-            .persistent()
-            .get(&key)
-            .unwrap_or_else(|| env.panic_with_error(ContractError::NoSubscriptionFound));
-
-        if !sub.active {
-            env.panic_with_error(ContractError::SubscriptionNotActive);
-        }
-
-        if sub.merchant != merchant {
-            env.panic_with_error(ContractError::InsufficientAllowance);
-        }
-
-        // Check that charge history is not empty
-        let charge_history = subscription_history::get_charge_history(&env, &user);
-        if charge_history.is_empty() {
-            env.panic_with_error(ContractError::ZeroBalanceAvailable);
-        }
-
-        let token = token::Client::new(&env, &sub.token);
-
-        // Transfer refund back to subscriber
-        token.transfer_from(
-            &env.current_contract_address(),
-            &merchant,
-            &user,
-            &sub.amount,
-        );
-
-        // Decrement merchant revenue
-        merchant_stats::decrement_revenue(&env, &merchant, sub.amount);
-        subscription_history::remove_last_charge(&env, &user);
-
-        events::publish_refund_issued(&env, &user, &merchant, sub.amount);
-
-        sub.amount
-    }
-
-    /// Cancels the subscription and issues a prorated refund to the subscriber.
-    ///
-    /// # Parameters
-    ///
-    /// - `user`: Subscriber address. Must authorize the call.
-    ///
-    /// # Returns
-    ///
-    /// Returns the prorated refund amount in stroops.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from `user`.
-    ///
-    /// # Errors
-    ///
-    /// Panics if:
-    /// - No subscription exists for `user`
-    /// - The subscription is already inactive
-    /// - No charges have been recorded (nothing to refund)
-    ///
-    /// # Side Effects
-    ///
-    /// Marks subscription as inactive, calculates prorated amount based on time since
-    /// last charge, transfers refund to subscriber, and decrements merchant revenue.
-    pub fn cancel_and_refund_prorated(env: Env, user: Address) -> i128 {
-        user.require_auth();
-
-        let key = DataKey::Subscription(user.clone());
-
-        let mut sub: Subscription = env
-            .storage()
-            .persistent()
-            .get(&key)
-            .unwrap_or_else(|| env.panic_with_error(ContractError::NoSubscriptionFound));
-
-        if !sub.active {
-            env.panic_with_error(ContractError::SubscriptionNotActive);
-        }
-
-        // Check that charge history is not empty
-        let charge_history = subscription_history::get_charge_history(&env, &user);
-        if charge_history.is_empty() {
-            env.panic_with_error(ContractError::ZeroBalanceAvailable);
-        }
-
-        let now = env.ledger().timestamp();
-        let last_charged = sub.last_charged;
-        let interval = sub.interval as i128;
-
-        // Calculate time elapsed since last charge
-        let elapsed = (now - last_charged) as i128;
-
-        // Calculate prorated amount: (elapsed / interval) * amount
-        let prorated_amount = if interval > 0 && elapsed > 0 {
-            let prorated = (elapsed * sub.amount) / interval;
-            if prorated > sub.amount {
-                sub.amount
-            } else {
-                prorated
-            }
-        } else {
-            0
-        };
-
-        sub.active = false;
-
-        env.storage().persistent().set(&key, &sub);
-
-        subscription_count::decrement(&env);
-        merchant_stats::decrement_subscriber_count(&env, &sub.merchant);
-        referral::remove_referral(&env, &user);
-
-        if prorated_amount > 0 {
-            let token = token::Client::new(&env, &sub.token);
-
-            // Transfer refund to subscriber from merchant's account
-            token.transfer_from(
-                &env.current_contract_address(),
-                &sub.merchant,
-                &user,
-                &prorated_amount,
-            );
-
-            // Decrement merchant revenue
-            merchant_stats::decrement_revenue(&env, &sub.merchant, prorated_amount);
-        }
-
-        events::publish_cancel_refund(&env, &user, prorated_amount);
-
-        prorated_amount
     }
 
     /// Pauses `user`'s subscription without cancelling it.
@@ -3401,7 +3287,7 @@ fn charge_inner(env: Env, user: Address, keeper: Option<Address>, id: u64) {
     }
 
     if charge_exec::end_condition_reached(
-        storage::get_subscription_terms(&env, &user).as_ref(),
+        storage::get_subscription_terms_by_id(&env, &user, id).as_ref(),
         now,
     ) {
         env.panic_with_error(ContractError::SubscriptionInactive);

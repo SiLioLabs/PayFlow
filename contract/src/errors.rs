@@ -182,4 +182,7 @@ pub enum ContractErrorExt {
     /// Distinct from `NoPendingProposal` (23), which means no proposal was ever
     /// staged (or the proposal was explicitly overwritten/removed).
     PendingProposalExpired = 63,
+    /// A by-ID charge's referral reward was already withdrawn, so its original
+    /// fee accounting cannot be reversed safely.
+    ReferralRewardAlreadyWithdrawn = 64,
 }

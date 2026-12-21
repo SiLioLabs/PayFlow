@@ -148,6 +148,11 @@ pub enum DataKey {
     ContractPauseInfo,
     // Ledger sequence at which a `PendingFee` proposal expires; instance storage
     PendingFeeExpiresAt,
+    // Per-subscription options and refund snapshots for non-legacy IDs.
+    SubscriptionTermsById(Address, u64),
+    SubscriptionMetaById(Address, u64),
+    LastChargeById(Address, u64),
+    ReferralRewardChargeCountById(Address, u64),
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -280,6 +285,16 @@ pub struct LastChargeRecord {
     pub net: i128,
     /// Ledger timestamp at which the charge executed.
     pub charged_at: u64,
+}
+
+/// Last-charge accounting for a by-ID subscription, including referral rewards
+/// so a refund can reverse the fee split and the subscription-scoped reward.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ByIdLastChargeRecord {
+    pub charge: LastChargeRecord,
+    pub referrer: Option<Address>,
+    pub referral_reward: i128,
 }
 
 /// One per-subscriber storage key in the rent footprint returned by

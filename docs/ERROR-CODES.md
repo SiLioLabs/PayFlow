@@ -84,6 +84,7 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 62   | `AmountBelowMinimum`        | Validation   | Recurring or pay-per-use amount below the configured floor |
 | 62   | `PauseReasonTooLong`        | Validation   | Contract pause reason > 128 bytes |
 | 63   | `PendingProposalExpired`    | State        | `commit_fee` after the pending fee proposal's TTL elapsed |
+| 64   | `ReferralRewardAlreadyWithdrawn` | State   | By-ID last-charge refund after the associated referral reward was withdrawn |
 
 ## ContractError / ContractErrorExt split
 
@@ -1094,6 +1095,15 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 3. Budget the propose → verify → commit ceremony inside one ~24-hour window; see [two-step admin playbooks](operations/TWO-STEP-ADMIN-PLAYBOOKS.md).
 
 **Prevention:** Do not stage a fee proposal until the collector, bps, and bounds review are ready. Re-proposing overwrites the marker and restarts the TTL window.
+
+### 64 — `ReferralRewardAlreadyWithdrawn`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `refund_last_charge_by_id` targets a charge whose referral reward has already been withdrawn. |
+| **Immediate cause** | Reversing the charge would leave the referrer with a paid reward while removing the corresponding protocol-fee accounting. |
+
+**Recovery:** The merchant can issue a separate goodwill payment. The contract keeps the original charge and referral records intact.
 
 ---
 

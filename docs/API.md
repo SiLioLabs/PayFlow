@@ -3151,6 +3151,22 @@ subscribe_additional(env: Env, user: Address, merchant: Address, amount: i128, i
 
 Creates an independent subscription. ID zero addresses the legacy slot.
 
+### `subscribe_additional_with_params`
+
+> Summary: Creates an additional subscription with trial, referral, fixed-term and metadata options.
+
+```
+subscribe_additional_with_params(env: Env, user: Address, params: SubscribeParams) -> u64
+```
+
+Allocates an independent nonzero ID and stores `referrer` on that subscription.
+`max_cycles` and `end_at` are stored under ID-scoped `SubscriptionTerms`;
+`label` is stored under ID-scoped metadata. A charge reaching the cycle limit
+deactivates only that subscription ID. `get_subscription_terms_by_id` and
+`get_subscription_metadata_by_id` read these options. Errors match
+`subscribe_with_params`, including `InvalidEndCondition` and
+`MetadataLabelTooLong`.
+
 ### `get_subscription_by_id`
 
 ```
@@ -3192,6 +3208,44 @@ cancel_subscription(env: Env, user: Address, id: u64)
 ```
 
 See the contract source for behavior.
+
+### `cancel_subscription_and_refund_prorated`
+
+```
+cancel_subscription_and_refund_prorated(env: Env, user: Address, merchant: Address, id: u64)
+```
+
+Requires both subscriber and merchant authorization. Cancels the selected ID
+and returns the unused portion of its current billing interval from the
+merchant's balance. Other subscription IDs remain active.
+
+### `refund_last_charge_by_id`
+
+```
+refund_last_charge_by_id(env: Env, user: Address, merchant: Address, id: u64)
+```
+
+Requires merchant authorization. Refunds the selected subscription's latest
+scheduled charge, reverses its settled token revenue and protocol-fee total,
+and reverses its unwithdrawn referral reward. A reward already withdrawn makes
+the refund fail with `ReferralRewardAlreadyWithdrawn` (64). Clearing the
+per-ID charge snapshot prevents double refunds.
+
+### `get_subscription_terms_by_id`
+
+```
+get_subscription_terms_by_id(env: Env, user: Address, id: u64) -> Option<SubscriptionTerms>
+```
+
+Returns terms and the number of scheduled charges for one subscription ID.
+
+### `get_subscription_metadata_by_id`
+
+```
+get_subscription_metadata_by_id(env: Env, user: Address, id: u64) -> Option<String>
+```
+
+Returns the metadata label for one subscription ID.
 
 ### `next_charge_at_by_id`
 
