@@ -1,13 +1,15 @@
-import React, { useMemo, useRef, useState } from "react";
-import { useContractEvents } from "../hooks/useContractEvents";
+import React, { useState } from "react";
 import { ChargeEvent } from "../types";
 import { STROOPS_PER_XLM } from "../constants";
 import { explorerTxUrl, NETWORK_PASSPHRASE } from "../stellar";
 import Spinner from "./Spinner";
 import CopyButton from "./CopyButton";
-import { ChargeHistorySkeleton } from "./Skeleton";
 import ChargeReceipt from "./ChargeReceipt";
 import { formatDate } from "../utils/format";
+import { useSubscriptionHistory } from "../hooks/useSubscriptionHistory";
+import { exportToCsv, truncateHash } from "../utils/subscriptionHistory";
+import { SubscriptionHistoryFilterPanel } from "./SubscriptionHistoryFilterPanel";
+import { SubscriptionHistoryStates } from "./SubscriptionHistoryStates";
 import { useI18n } from "../i18n";
 
 interface Props {
@@ -124,23 +126,36 @@ function applyFilters(events: ChargeEvent[], f: FilterState): ChargeEvent[] {
 export default function SubscriptionHistory({ userKey }: Props) {
   const { t } = useI18n();
   const {
-    events: contractEvents,
     loading,
     error,
     refresh,
     loadMore,
     hasMore,
-  } = useContractEvents("charged", userKey);
-
-  // Cache of the last successfully fetched events for stale-while-revalidate.
-  const cachedEventsRef = useRef<ChargeEvent[]>([]);
-
-  // Client-side pagination state.
-  const [page, setPage] = useState(1);
+    filters,
+    filterError,
+    hasActiveFilters,
+    displayEvents,
+    filteredEvents,
+    pageEvents,
+    pageStart,
+    safePage,
+    totalPages,
+    hasData,
+    handleFilterChange,
+    clearFilters,
+    setPage,
+  } = useSubscriptionHistory(userKey);
 
   // Receipt modal state: holds the event whose receipt is currently open.
   const [receiptEvent, setReceiptEvent] = useState<ChargeEvent | null>(null);
 
+  if (!hasData) {
+    return (
+      <SubscriptionHistoryStates
+        loading={loading}
+        error={error}
+        onRetry={refresh}
+      />
   // Filter state — persists while component is mounted.
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
 
@@ -291,6 +306,15 @@ export default function SubscriptionHistory({ userKey }: Props) {
         </button>
       </div>
 
+      <SubscriptionHistoryFilterPanel
+        filters={filters}
+        filterError={filterError}
+        hasActiveFilters={hasActiveFilters}
+        filteredCount={filteredEvents.length}
+        totalCount={displayEvents.length}
+        onFilterChange={handleFilterChange}
+        onClearFilters={clearFilters}
+      />
       {/* ── Filter panel ───────────────────────────────────────────────────── */}
       <div
         className="history-filters"
@@ -468,7 +492,7 @@ export default function SubscriptionHistory({ userKey }: Props) {
       )}
 
       {/* Empty state after filtering */}
-      {filteredEvents.length === 0 && hasActiveFilters(filters) && !filterError && (
+      {filteredEvents.length === 0 && hasActiveFilters && !filterError && (
         <div
           data-testid="filter-empty-state"
           style={{ padding: "var(--space-4) 0", textAlign: "center" }}

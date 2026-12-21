@@ -10,23 +10,20 @@
  *
  * Issue #660
  */
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  buildCancelAndRefundTx,
-  calculateProratedRefund,
-  type MerchantSubscriber,
-} from "../stellar";
-import { formatAddress, formatDateTimeShort, formatXlm } from "../utils/format";
-import { debounce } from "../utils/debounce";
-import { friendlyError } from "../utils/errors";
-import { SECONDS_PER_DAY, SECONDS_PER_WEEK, SECONDS_PER_MONTH } from "../constants";
-import CopyButton from "./CopyButton";
+import React from "react";
+import { type MerchantSubscriber } from "../stellar";
+import { formatAddress, formatXlm } from "../utils/format";
 import ConfirmModal from "./ConfirmModal";
+import { useMerchantSubscriberTable } from "../hooks/useMerchantSubscriberTable";
+import { deriveStatus, calculateRefundPreview, parseStroops } from "../utils/subscriberTable";
+import SubscriberTableFilters from "./SubscriberTableFilters";
+import SubscriberTableHeader from "./SubscriberTableHeader";
+import SubscriberTableRow from "./SubscriberTableRow";
 import { useVirtualList } from "../hooks/useVirtualList";
 import { useI18n } from "../i18n";
 
-const ROW_HEIGHT = 56;
-const CONTAINER_HEIGHT = 480;
+export { formatInterval, deriveStatus, calculateRefundPreview } from "../utils/subscriberTable";
+=======
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -49,66 +46,6 @@ export interface MerchantSubscriberTableProps {
   isPaused?: boolean;
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function formatDate(unixSec: number): string {
-  if (!unixSec) return "—";
-  return formatDateTimeShort(new Date(unixSec * 1000));
-}
-
-/**
- * Human-readable interval label. Buckets are derived from the shared
- * SECONDS_PER_* constants so the table stays in sync with BILLING_INTERVALS.
- */
-export function formatInterval(secs: number): string {
-  if (secs >= SECONDS_PER_MONTH) return `${Math.round(secs / SECONDS_PER_MONTH)}mo`;
-  if (secs >= SECONDS_PER_WEEK) return `${Math.round(secs / SECONDS_PER_WEEK)}w`;
-  if (secs >= SECONDS_PER_DAY) return `${Math.round(secs / SECONDS_PER_DAY)}d`;
-  return `${secs}s`;
-}
-
-export function deriveStatus(nextChargeAt: number): "active" | "overdue" {
-  const now = Math.floor(Date.now() / 1000);
-  return nextChargeAt >= now ? "active" : "overdue";
-}
-
-function parseStroops(amount: string): bigint {
-  try {
-    return BigInt(amount || "0");
-  } catch {
-    return 0n;
-  }
-}
-
-export function calculateRefundPreview(
-  sub: MerchantSubscriber,
-  nowSec: number = Math.floor(Date.now() / 1000)
-): bigint {
-  return calculateProratedRefund(
-    parseStroops(sub.amount),
-    sub.interval,
-    sub.lastCharged,
-    nowSec
-  );
-}
-
-// ── Sort icon ─────────────────────────────────────────────────────────────────
-
-function SortIcon({ field, sort }: { field: SortField; sort: SortState }) {
-  if (sort.field !== field) {
-    return (
-      <span className="sort-icon sort-icon--inactive" aria-hidden="true">
-        ⇅
-      </span>
-    );
-  }
-  return (
-    <span className="sort-icon sort-icon--active" aria-hidden="true">
-      {sort.dir === "asc" ? "↑" : "↓"}
-    </span>
-  );
-}
-
 // ── Main component ────────────────────────────────────────────────────────────
 
 export default function MerchantSubscriberTable({
@@ -119,6 +56,34 @@ export default function MerchantSubscriberTable({
   onRefunded,
   isPaused = false,
 }: MerchantSubscriberTableProps) {
+  const {
+    sort,
+    filter,
+    refundTarget,
+    refunded,
+    refundError,
+    refunding,
+    scrollContainerRef,
+    sorted,
+    visibleItems,
+    offsetY,
+    bottomSpacerHeight,
+    onScroll,
+    activeCount,
+    overdueCount,
+    toggleSort,
+    handleFilterClick,
+    walletMatches,
+    openRefund,
+    handleConfirmRefund,
+    closeRefundModal,
+  } = useMerchantSubscriberTable({
+    subscribers,
+    debounceMs,
+    merchantKey,
+    onSign,
+    onRefunded,
+  });
   const [sort, setSort] = useState<SortState>({ field: "nextCharge", dir: "asc" });
   const [filter, setFilter] = useState<StatusFilter>("all");
   const [appliedFilter, setAppliedFilter] = useState<StatusFilter>("all");
@@ -288,6 +253,13 @@ export default function MerchantSubscriberTable({
     <>
       <div className="mst-wrapper">
         {/* Filter tabs */}
+      <SubscriberTableFilters
+        total={subscribers.length}
+        activeCount={activeCount}
+        overdueCount={overdueCount}
+        filter={filter}
+        onFilterClick={handleFilterClick}
+      />
       <div
         className="mst-filters"
         role="group"
@@ -340,6 +312,7 @@ export default function MerchantSubscriberTable({
             aria-label={t("merchant.table.tableAriaLabel")}
             aria-rowcount={sorted.length}
           >
+            <SubscriberTableHeader sort={sort} onToggleSort={toggleSort} />
             <thead>
               <tr className="mst-head-row">
                 <th scope="col" className="mst-th">
@@ -401,6 +374,19 @@ export default function MerchantSubscriberTable({
                   <td colSpan={7} style={{ padding: 0, border: "none" }} />
                 </tr>
               )}
+              {visibleItems.map(({ item: sub, index }) => (
+                <SubscriberTableRow
+                  key={sub.subscriber}
+                  sub={sub}
+                  index={index}
+                  isRefunded={refunded.has(sub.subscriber)}
+                  walletMatchesRow={walletMatches(sub)}
+                  isPaused={isPaused}
+                  refunding={refunding}
+                  canRefund={Boolean(merchantKey && onSign)}
+                  onRefund={openRefund}
+                />
+              ))}
               {visibleItems.map(({ item: sub, index }) => {
                 const status = deriveStatus(sub.nextChargeAt);
                 const preview = calculateRefundPreview(sub);
@@ -518,12 +504,7 @@ export default function MerchantSubscriberTable({
         <ConfirmModal
           message={t("merchant.table.confirmMessage")}
           onConfirm={handleConfirmRefund}
-          onCancel={() => {
-            if (!refunding) {
-              setRefundTarget(null);
-              setRefundError(null);
-            }
-          }}
+          onCancel={closeRefundModal}
           confirmDisabled={
             refunding ||
             isPaused ||

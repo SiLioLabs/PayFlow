@@ -1,39 +1,17 @@
-import React, { useEffect, useState } from "react";
-import {
-  buildSubscribeTx,
-  calculateProtocolFee,
-  DEFAULT_TOKEN,
-  getAllowance,
-  getProtocolFee,
-} from "../stellar";
-import {
-  useFormValidation,
-  validateAddress,
-  validateInterval,
-  validateStroopAmount,
-  type FormFields,
-} from "../hooks/useFormValidation";
-import { isValidStellarAddress } from "../utils/addressValidation";
-import { formatAddress, formatXlm } from "../utils/format";
-import { parseSubscribeLinkParams, type SubscribeLinkParams } from "../utils/subscribeLink";
-import {
-  BILLING_INTERVALS,
-  CONTRACT_LIMITS,
-  SECONDS_PER_DAY,
-  STROOPS_PER_XLM,
-} from "../constants";
+import React, { useState } from "react";
+import { DEFAULT_TOKEN } from "../stellar";
+import { formatAddress } from "../utils/format";
+import { BILLING_INTERVALS, STROOPS_PER_XLM } from "../constants";
 import IntervalSelector from "./IntervalSelector";
 import BalanceDisplay from "./BalanceDisplay";
 import AllowanceDisplay from "./AllowanceDisplay";
 import AddressBook from "./AddressBook";
 import ReferralPanel from "./ReferralPanel";
 import ToastContainer from "./Toast";
-import { useToast } from "../hooks/useToast";
-import { friendlyError } from "../utils/errors";
-import { useDirtyPreroute } from "../hooks/useDirtyPreroute";
 import StroopInput from "./StroopInput";
 import { useTranslation } from "../i18n";
-import ConfirmModal from "./ConfirmModal";
+import { useSubscribeForm } from "../hooks/useSubscribeForm";
+import SubscribeConfirmSummary from "./SubscribeConfirmSummary";
 
 interface Props {
   userKey: string;
@@ -45,44 +23,6 @@ interface Props {
   isOffline?: boolean;
 }
 
-type TouchedFields = {
-  merchant: boolean;
-  amount: boolean;
-  interval: boolean;
-  referrer: boolean;
-  tokenAddress: boolean;
-};
-
-function validateReferrer(referrer: string, userKey: string, invalidAddressMsg: string, selfReferralMsg: string): { valid: boolean; error?: string } {
-  if (!referrer.trim()) {
-    // Referrer is optional
-    return { valid: true };
-  }
-
-  const trimmed = referrer.trim();
-
-  // Check if it's a valid Stellar address
-  if (!isValidStellarAddress(trimmed)) {
-    return { valid: false, error: invalidAddressMsg };
-  }
-
-  // Check for self-referral client-side
-  if (trimmed === userKey) {
-    return { valid: false, error: selfReferralMsg };
-  }
-
-  return { valid: true };
-}
-
-function fieldsAreValid(fields: FormFields, referrerValid: boolean): boolean {
-  return (
-    validateAddress(fields.merchant).valid &&
-    validateStroopAmount(fields.amount, CONTRACT_LIMITS.MAX_SUBSCRIPTION_AMOUNT).valid &&
-    validateInterval(fields.interval, CONTRACT_LIMITS.MIN_INTERVAL_SECONDS).valid &&
-    referrerValid
-  );
-}
-
 export default function SubscribeForm({
   userKey,
   onSign,
@@ -92,85 +32,50 @@ export default function SubscribeForm({
   isOffline = false,
 }: Props) {
   const { t } = useTranslation();
-  const [linkParams] = useState<SubscribeLinkParams>(() =>
-    parseSubscribeLinkParams(window.location.search, userKey)
-  );
-  const [merchant, setMerchant] = useState(linkParams.merchant ?? "");
-  const [amountStroops, setAmountStroops] = useState<bigint | null>(null);
-  const [interval, setInterval] = useState(BILLING_INTERVALS[2].value);
-  const [referrer, setReferrer] = useState(linkParams.referrer ?? "");
-  const [tokenAddress, setTokenAddress] = useState(DEFAULT_TOKEN);
-  const [linkNotice] = useState<string | null>(
-    linkParams.notices.length ? linkParams.notices.join(" ") : null
-  );
-  const [touched, setTouched] = useState<TouchedFields>({
-    merchant: false,
-    amount: false,
-    interval: false,
-    referrer: linkParams.selfReferral,
-    tokenAddress: false,
-  });
   const [showAddressBook, setShowAddressBook] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
-  const [feeBps, setFeeBps] = useState(0);
-  const [allowanceStroops, setAllowanceStroops] = useState<bigint | null>(null);
-  const [firstChargeAt, setFirstChargeAt] = useState(0);
-  const [trialDays, setTrialDays] = useState("0");
-  const [pending, setPending] = useState(false);
-  const [status, setStatus] = useState<string | null>(null);
-
-  const { errors, validate, validateAsync, isValidating, cancelValidation } = useFormValidation();
-  const { toasts, addToast, removeToast, pauseToast, resumeToast } = useToast();
-
-  const amountString =
-    amountStroops !== null ? (Number(amountStroops) / STROOPS_PER_XLM).toString() : "";
-  const fields: FormFields = { merchant, amount: amountString, interval, tokenAddress };
-  const referrerValidation = validateReferrer(
-    referrer,
-    userKey,
-    t("subscribe.validation.invalidAddress"),
-    t("subscribe.validation.selfReferral"),
-  );
-  const trialDaysValue = Number(trialDays);
-  const trialValid =
-    trialDays.trim() !== "" &&
-    Number.isInteger(trialDaysValue) &&
-    trialDaysValue >= 0 &&
-    trialDaysValue <= 3650;
-  const trialSeconds = trialValid ? BigInt(trialDaysValue) * BigInt(SECONDS_PER_DAY) : 0n;
-  const feeStroops = amountStroops === null ? 0n : calculateProtocolFee(amountStroops, feeBps);
-  const canSubmit =
-    fieldsAreValid(fields, referrerValidation.valid) &&
-    trialValid &&
-    !pending &&
-    !isValidating &&
-    !isPaused &&
-    !isOffline;
-
-  const isDirty =
-    merchant.trim() !== "" ||
-    amountStroops !== null ||
-    referrer.trim() !== "" ||
-    interval !== BILLING_INTERVALS[2].value ||
-    tokenAddress !== DEFAULT_TOKEN ||
-    trialDays !== "0";
-
-  useDirtyPreroute(isDirty && !pending);
-
-  // Re-validate when touched fields change so errors clear as the user corrects them.
-  useEffect(() => {
-    if (touched.merchant || touched.amount || touched.interval || touched.tokenAddress) {
-      validate(fields);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally keyed on field values + touched
-  }, [
+  const form = useSubscribeForm({ userKey, onSign, onSuccess, announce, isPaused, isOffline });
+  const {
+    linkParams,
+    linkNotice,
     merchant,
+    setMerchant,
     amountStroops,
+    setAmountStroops,
     interval,
-    touched.merchant,
-    touched.amount,
-    touched.interval,
+    setInterval,
+    referrer,
+    setReferrer,
     tokenAddress,
+    setTokenAddress,
+    trialDays,
+    setTrialDays,
+    trialValid,
+    trialDaysValue,
+    showConfirm,
+    setShowConfirm,
+    feeBps,
+    allowanceStroops,
+    firstChargeAt,
+    feeStroops,
+    pending,
+    status,
+    canSubmit,
+    isValidating,
+    toasts,
+    removeToast,
+    pauseToast,
+    resumeToast,
+    amountString,
+    merchantError,
+    amountError,
+    intervalError,
+    referrerError,
+    tokenAddressError,
+    handleBlur,
+    handleReferrerBlur,
+    handleSubmit,
+    handleConfirm,
+  } = form;
     touched.tokenAddress,
     validate,
   ]);
@@ -311,7 +216,7 @@ export default function SubscribeForm({
           className="input"
           placeholder={t("subscribe.merchant.placeholder")}
           value={merchant}
-          onChange={handleMerchantChange}
+          onChange={(e) => setMerchant(e.target.value)}
           onBlur={() => handleBlur("merchant")}
           aria-invalid={merchantError ? true : undefined}
           aria-describedby={merchantError ? "merchant-error" : undefined}
@@ -447,7 +352,7 @@ export default function SubscribeForm({
           className="input"
           placeholder={t("subscribe.referrer.placeholder")}
           value={referrer}
-          onChange={handleReferrerChange}
+          onChange={(e) => setReferrer(e.target.value)}
           onBlur={handleReferrerBlur}
           aria-invalid={referrerError ? true : undefined}
           aria-describedby={referrerError ? "referrer-error" : undefined}
@@ -510,6 +415,20 @@ export default function SubscribeForm({
       )}
 
       {showConfirm && amountStroops !== null && (
+        <SubscribeConfirmSummary
+          amountStroops={amountStroops}
+          feeBps={feeBps}
+          feeStroops={feeStroops}
+          interval={interval}
+          trialDays={trialDays}
+          trialValid={trialValid}
+          trialDaysValue={trialDaysValue}
+          firstChargeAt={firstChargeAt}
+          allowanceStroops={allowanceStroops}
+          pending={pending}
+          onConfirm={handleConfirm}
+          onCancel={() => setShowConfirm(false)}
+        />
         <ConfirmModal
           message={t("subscribe.confirm.message")}
           onConfirm={handleConfirm}
