@@ -142,6 +142,9 @@ pub enum DataKey {
     PayPerUseNonce(Address, u64),
     // Feature: per-merchant maximum pay_per_use amount
     MerchantMaxPerUse(Address),
+    // Feature: merchant-defined subscription plans (issue #1600)
+    Plan(Address, u64),
+    SubscriptionPlanRef(Address),
     // Feature: contract-wide minimum recurring and pay_per_use amount
     MinAmount,
     // Contract-wide pause provenance (reason, actor, timestamp); instance storage
@@ -343,6 +346,41 @@ pub struct StorageEntryFootprint {
     /// `testutils` feature; always `0` in production because Soroban does not
     /// expose `get_ttl()` on-chain. `0` must not be read as "expired".
     pub ttl_ledgers: u32,
+}
+
+/// A merchant-defined subscription plan (issue #1600).
+///
+/// Stored under `DataKey::Plan(merchant, plan_id)` in persistent storage.
+/// Subscribing copies `amount`, `interval`, and `token` into the subscriber's
+/// own `Subscription`, so later plan updates never change existing terms.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubscriptionPlan {
+    pub merchant: Address,
+    pub plan_id: u64,
+    pub amount: i128,
+    pub interval: u64,
+    pub token: Address,
+    /// Starts at 1; increments on every `update_plan`.
+    pub version: u32,
+    /// `true` after `deprecate_plan`. Deprecated plans accept no new
+    /// subscribers and cannot be updated.
+    pub deprecated: bool,
+    pub created_at: u64,
+    pub updated_at: u64,
+}
+
+/// Which plan version a subscriber's primary subscription came from.
+///
+/// Stored under `DataKey::SubscriptionPlanRef(user)`. The subscription keeps
+/// its own copy of the terms, so this record is informational (for views and
+/// indexers) and is not read by the charge path.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanBinding {
+    pub merchant: Address,
+    pub plan_id: u64,
+    pub version: u32,
 }
 
 /// Per-subscriber auxiliary billing state, stored under a single key so the

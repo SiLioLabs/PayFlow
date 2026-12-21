@@ -174,6 +174,13 @@ pub enum ContractErrorExt {
     /// Returned by `subscribe_with_end_conditions` when `max_cycles` is
     /// `Some(0)` or `end_at` is not in the future.
     InvalidEndCondition = 61,
+    /// Returned when a plan lookup finds no record for `(merchant, plan_id)`.
+    PlanNotFound = 62,
+    /// Returned by `create_plan` when `(merchant, plan_id)` already exists.
+    PlanAlreadyExists = 63,
+    /// Returned when a deprecated plan is used for `subscribe_to_plan` or
+    /// changed by `update_plan`.
+    PlanDeprecated = 64,
     /// Returned when a recurring or pay-per-use amount is below the configured floor.
     AmountBelowMinimum = 62,
     /// Returned by `commit_fee` when the temporary fee proposal has expired.

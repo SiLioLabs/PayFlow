@@ -149,6 +149,10 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   "error(contract, #59)": "Operator cannot be the contract address.",
   "error(contract, #60)": "Pause length exceeds the maximum the admin has configured.",
   "error(contract, #61)": "Subscription end conditions must allow at least one future charge.",
+  // 62–64 `ContractErrorExt` — merchant-defined plans (issue #1600).
+  "error(contract, #62)": "This subscription plan was not found.",
+  "error(contract, #63)": "This plan ID is already used by this merchant.",
+  "error(contract, #64)": "This subscription plan is no longer available to new subscribers.",
   // 62 `AmountBelowMinimum` — amount is below the configured contract minimum.
   "error(contract, #62)": "Amount is below the contract's configured minimum.",
   // 63 `PendingProposalExpired` — commit_fee after the fee proposal TTL elapsed.

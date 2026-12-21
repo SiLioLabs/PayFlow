@@ -593,6 +593,57 @@ Events related to subscription configuration changes.
 
 ---
 
+## Subscription Plan Events
+
+Events emitted by the merchant-defined plan entrypoints (`contract/src/plans.rs`, issue #1600).
+
+### plan_created
+
+- **Trigger**: `create_plan()`
+- **Topic keys**: `["plan_created", merchant_address, plan_id]`
+- **Payload schema**:
+  ```rust
+  {
+    amount: i128,
+    interval: u64,
+    token: Address,
+    version: u32
+  }
+  ```
+
+### plan_updated
+
+- **Trigger**: `update_plan()`
+- **Topic keys**: `["plan_updated", merchant_address, plan_id]`
+- **Payload schema**:
+  ```rust
+  {
+    amount: i128,
+    interval: u64,
+    token: Address,
+    version: u32
+  }
+  ```
+
+### plan_deprecated
+
+- **Trigger**: `deprecate_plan()` (first call only)
+- **Topic keys**: `["plan_deprecated", merchant_address, plan_id]`
+- **Payload schema**: `()`
+
+### plan_subscribed
+
+- **Trigger**: `subscribe_to_plan()`, after the standard `subscribed` event
+- **Topic keys**: `["plan_subscribed", user_address]`
+- **Payload schema**:
+  ```rust
+  {
+    merchant: Address,
+    plan_id: u64,
+    version: u32
+  }
+  ```
+
 ## Admin Events
 
 Events related to admin operations.

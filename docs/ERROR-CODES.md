@@ -81,6 +81,9 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 59   | `InvalidOperatorAddress`    | Validation   | Operator cannot be the contract itself |
 | 60   | `PauseExceedsMaxDuration`   | Limit / timing | `pause_until` expiry is more than `max_pause_seconds` away |
 | 61   | `InvalidEndCondition`       | Validation   | `subscribe_with_end_conditions` with `max_cycles = 0` or `end_at` not in the future |
+| 62   | `PlanNotFound`              | State        | No plan exists for `(merchant, plan_id)` |
+| 63   | `PlanAlreadyExists`         | State        | `create_plan` reuses an existing `(merchant, plan_id)` |
+| 64   | `PlanDeprecated`            | State        | `subscribe_to_plan` or `update_plan` targets a deprecated plan |
 | 62   | `AmountBelowMinimum`        | Validation   | Recurring or pay-per-use amount below the configured floor |
 | 63   | `PendingProposalExpired`    | State        | `commit_fee` after the pending fee proposal's TTL elapsed |
 | 64   | `PauseReasonTooLong`        | Validation   | Contract pause reason > 128 bytes |
@@ -1068,6 +1071,41 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 1. Use `max_cycles >= 1` and an `end_at` later than the current ledger time.
 2. Call `subscribe_with_end_conditions` again.
 
+### 62 — `PlanNotFound`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `subscribe_to_plan`, `update_plan`, or `deprecate_plan` is called for a `(merchant, plan_id)` with no stored plan. |
+| **Immediate cause** | The plan ID is wrong, the merchant address is wrong, or the plan entry has archived. |
+
+**Recovery steps**
+
+1. Read the plan with `get_plan(merchant, plan_id)` to confirm the ID and merchant.
+2. Ask the merchant to publish the plan, or subscribe with `subscribe`.
+
+### 63 — `PlanAlreadyExists`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `create_plan` is called with a `(merchant, plan_id)` that already has a record, including a deprecated one. |
+| **Immediate cause** | Plan IDs are unique per merchant and are never reused. |
+
+**Recovery steps**
+
+1. Read the existing plan with `get_plan`.
+2. Choose a new `plan_id`, or update the existing plan with `update_plan` if it is active.
+
+### 64 — `PlanDeprecated`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `subscribe_to_plan` or `update_plan` targets a plan that `deprecate_plan` has retired. |
+| **Immediate cause** | The merchant stopped new subscribers or changes for this plan ID. Existing subscriptions keep their terms and keep charging. |
+
+**Recovery steps**
+
+1. Read the plan with `get_plan` and check `deprecated`.
+2. Subscribe to a newer plan ID from the same merchant, or use `subscribe`.
 ### 62 — `AmountBelowMinimum`
 
 | Field               | Detail |
