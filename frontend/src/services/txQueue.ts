@@ -8,6 +8,7 @@
 
 import { useState, useEffect } from "react";
 import type { TxSimulationPreview } from "../stellar";
+import { STORAGE_KEYS, storage } from "./storage";
 
 export type TxEntryStatus = "pending" | "submitted" | "confirmed" | "failed";
 export interface TxEntry {
@@ -34,8 +35,8 @@ export interface TxEntry {
 export type TxQueueListener = (entries: TxEntry[], open: boolean) => void;
 
 const MAX_ENTRIES = 10;
-export const TX_QUEUE_STORAGE_KEY = "flowpay_tx_queue";
-export const TX_PANEL_STORAGE_KEY = "flowpay_tx_panel_open";
+export const TX_QUEUE_STORAGE_KEY = STORAGE_KEYS.TX_QUEUE;
+export const TX_PANEL_STORAGE_KEY = STORAGE_KEYS.TX_PANEL_OPEN;
 
 export interface PersistedTxEntry {
   id: number;
@@ -95,6 +96,38 @@ function persist() {
   } catch {
     // localStorage unavailable or quota exceeded
   }
+  const parsed = storage.get<PersistedTxEntry[]>(TX_QUEUE_STORAGE_KEY, []);
+  const panelRaw = storage.get<boolean | null>(TX_PANEL_STORAGE_KEY, null);
+  if (!Array.isArray(parsed)) return { entries: [], panelOpen: false, nextId: 1 };
+  const restored: TxEntry[] = parsed.map((e) => ({
+    ...e,
+    retry: null,
+  }));
+  const maxId = restored.reduce((m, e) => Math.max(m, e.id), 0);
+  // Respect an explicit persisted panel state; only auto-open when the key
+  // was never written (legacy/first run with existing entries).
+  const panelOpenRestored =
+    panelRaw === null ? restored.length > 0 : panelRaw === true;
+  return {
+    entries: restored.slice(0, MAX_ENTRIES),
+    panelOpen: panelOpenRestored,
+    nextId: maxId + 1,
+  };
+}
+
+function persist() {
+  const toPersist: PersistedTxEntry[] = entries.map(
+    ({ id, operation, hash, timestamp, status, error }) => ({
+      id,
+      operation,
+      hash,
+      timestamp,
+      status,
+      error,
+    })
+  );
+  storage.set(TX_QUEUE_STORAGE_KEY, toPersist);
+  storage.set(TX_PANEL_STORAGE_KEY, panelOpen);
 }
 
 const _loaded = loadPersisted();
@@ -223,14 +256,8 @@ export function _reset(): void {
   entries = [];
   panelOpen = false;
   listeners.clear();
-  try {
-    if (typeof window !== "undefined" && window.localStorage) {
-      window.localStorage.removeItem(TX_QUEUE_STORAGE_KEY);
-      window.localStorage.removeItem(TX_PANEL_STORAGE_KEY);
-    }
-  } catch {
-    // ignore
-  }
+  storage.remove(TX_QUEUE_STORAGE_KEY);
+  storage.remove(TX_PANEL_STORAGE_KEY);
   // Also clear queue serialization state
   queuePromise = Promise.resolve();
   queueDepth = 0;

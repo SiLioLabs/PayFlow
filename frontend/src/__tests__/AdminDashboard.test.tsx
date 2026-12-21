@@ -1,8 +1,14 @@
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 
 vi.mock("../hooks/useAdmin");
+vi.mock("../utils/errorReporter", () => ({
+  errorReporter: {
+    report: vi.fn(),
+    captureError: vi.fn(),
+  },
+}));
 vi.mock("../stellar");
 vi.mock("../hooks/useSubscription", () => ({
   useSubscription: vi.fn(() => ({
@@ -29,11 +35,24 @@ vi.mock("../hooks/useToast", () => ({
 }));
 
 import { useAdmin } from "../hooks/useAdmin";
+import { errorReporter } from "../utils/errorReporter";
 import AdminDashboard from "../pages/AdminDashboard";
+
+let shouldThrowInProtocolFee = false;
+
+vi.mock("../components/ProtocolFeePanel", () => ({
+  default: () => {
+    if (shouldThrowInProtocolFee) {
+      throw new Error("SECRET_RAW_PROTOCOL_FEE_ERROR");
+    }
+    return <div>Protocol Fee</div>;
+  },
+}));
 
 describe("AdminDashboard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    shouldThrowInProtocolFee = false;
     vi.mocked(useAdmin).mockReturnValue({
       adminAddress: "GADMIN123",
       pendingAdminAddress: null,
@@ -84,6 +103,13 @@ describe("AdminDashboard", () => {
     render(<AdminDashboard publicKey="GADMIN123" onSign={vi.fn()} />);
     await waitFor(() => {
       expect(screen.getByText("Admin Transfer")).toBeTruthy();
+    });
+  });
+
+  it("renders the protocol limits section", async () => {
+    render(<AdminDashboard publicKey="GADMIN123" onSign={vi.fn()} />);
+    await waitFor(() => {
+      expect(screen.getByText("Protocol Limits")).toBeTruthy();
     });
   });
 
@@ -198,5 +224,63 @@ describe("AdminDashboard", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /add to whitelist/i })).toBeDisabled();
     });
+  });
+
+  it("limits panel actions are disabled for non-admin", async () => {
+    vi.mocked(useAdmin).mockReturnValue({
+      adminAddress: "GADMIN123",
+      pendingAdminAddress: null,
+      isAdmin: false,
+      isPendingAdmin: false,
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    });
+
+    render(<AdminDashboard publicKey="GUSER456" onSign={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Protocol Limits")).toBeTruthy();
+    });
+
+    const limitsButtons = screen.getAllByRole("button", { name: /update|apply|submit/i });
+    expect(limitsButtons.length).toBeGreaterThan(0);
+    limitsButtons.forEach((button) => {
+      expect(button).toBeDisabled();
+    });
+  it("isolates a thrown error in one admin panel with a retryable fallback", async () => {
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    shouldThrowInProtocolFee = true;
+
+    render(<AdminDashboard publicKey="GADMIN123" onSign={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /try again/i })).toBeTruthy();
+    });
+
+    // Raw error text must not be exposed in the fallback
+    expect(screen.queryByText(/SECRET_RAW_PROTOCOL_FEE_ERROR/)).toBeNull();
+
+    // Other admin panels remain usable
+    expect(screen.getByText("Subscription Repair")).toBeTruthy();
+    expect(screen.getByText("Batch Pause Subscriptions")).toBeTruthy();
+    expect(screen.getByText("Batch Whitelist Management")).toBeTruthy();
+    expect(screen.getByText("Admin Transfer")).toBeTruthy();
+
+    // Error reported exactly once
+    const reportCalls =
+      vi.mocked(errorReporter.report).mock.calls.length +
+      vi.mocked(errorReporter.captureError).mock.calls.length;
+    expect(reportCalls).toBe(1);
+
+    // Retry resets the section state
+    shouldThrowInProtocolFee = false;
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Protocol Fee")).toBeTruthy();
+    });
+
+    consoleErrorSpy.mockRestore();
   });
 });

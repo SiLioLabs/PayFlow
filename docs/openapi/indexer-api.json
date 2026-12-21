@@ -3,8 +3,16 @@
   "info": {
     "title": "FlowPay Indexer API",
     "version": "1.0.0",
-    "description": "Read-only HTTP API over the FlowPay event indexer database. All amounts are stroop strings."
+    "description": "Read-only HTTP API over the FlowPay event indexer database. All amounts are stroop strings. Authentication (API_KEYS) and per-client rate limiting are optional and disabled by default; when enabled, requests must supply a valid API key and are subject to token-bucket limits."
   },
+  "security": [
+    {
+      "ApiKeyAuth": []
+    },
+    {
+      "ApiKeyHeader": []
+    }
+  ],
   "paths": {
     "/health": {
       "get": {
@@ -72,6 +80,35 @@
           },
           "400": {
             "description": "Invalid path or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key (only when API_KEYS is configured).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded (only when rate limiting is enabled).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -169,6 +206,35 @@
               }
             }
           },
+          "401": {
+            "description": "Missing or invalid API key (only when API_KEYS is configured).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded (only when rate limiting is enabled).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal error.",
             "content": {
@@ -220,6 +286,35 @@
           },
           "400": {
             "description": "Invalid path or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key (only when API_KEYS is configured).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded (only when rate limiting is enabled).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -317,6 +412,35 @@
               }
             }
           },
+          "401": {
+            "description": "Missing or invalid API key (only when API_KEYS is configured).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded (only when rate limiting is enabled).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal error.",
             "content": {
@@ -342,6 +466,20 @@
     }
   },
   "components": {
+    "securitySchemes": {
+      "ApiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key",
+        "description": "API key sent in the X-API-Key header. Required only when API_KEYS is configured."
+      },
+      "ApiKeyHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Authorization",
+        "description": "API key sent as a Bearer token in the Authorization header. Required only when API_KEYS is configured."
+      }
+    },
     "schemas": {
       "Error": {
         "type": "object",
