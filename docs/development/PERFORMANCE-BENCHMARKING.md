@@ -1,6 +1,6 @@
 # Performance Benchmarking Guide
 
-The FlowPay contract ships a benchmark suite in [`contract/src/bench.rs`](../../contract/src/bench.rs) that measures the Soroban CPU-instruction and memory cost of the four core entry points: `subscribe()`, `charge()`, `pay_per_use()`, and `batch_charge()`. This guide explains how to run those benchmarks, how to read the numbers they print, what each existing benchmark actually measures, how to catch a performance regression, and how to add a new benchmark.
+The FlowPay contract ships a benchmark suite in [`contract/src/test/bench.rs`](../../contract/src/test/bench.rs) that measures the Soroban CPU-instruction and memory cost of the core entry points and scan paths. This guide explains how to run those benchmarks, how to read the numbers they print, what each existing benchmark actually measures, how to catch a performance regression, and how to add a new benchmark.
 
 For day-to-day unit testing (not performance), see [`docs/TESTING.md`](../TESTING.md). For the Rust/Soroban contribution workflow in general, see [`docs/CONTRIBUTING-CONTRACT.md`](../CONTRIBUTING-CONTRACT.md#benchmarks).
 
@@ -23,11 +23,11 @@ The benchmarks are ordinary `#[test]` functions gated by `#![cfg(test)]` at the 
 
 ```bash
 cd contract
-cargo test --features testutils bench -- --nocapture
+cargo test -p flowpay --features bench bench -- --nocapture
 ```
 
-- `--features testutils` enables the Soroban SDK's test utilities (`Env::default()`, `mock_all_auths()`, `budget()`, etc.). It's technically already pulled in as a `dev-dependency` for `cargo test` in this crate, but pass it explicitly so the command is correct if that ever changes.
-- `bench` filters to test functions whose name contains `bench` (all five live in the `bench` module: `bench_subscribe`, `bench_charge`, `bench_pay_per_use`, `bench_batch_charge_10_users`, `bench_charge_vs_subscribe_ratio`).
+- `--features bench` enables the benchmark module. Soroban test utilities are already pulled in as a dev-dependency for `cargo test`.
+- `bench` filters to benchmark test functions whose name contains `bench`.
 - `-- --nocapture` tells the Rust test harness to print `println!` output even for passing tests — without it, Cargo swallows stdout for green tests and you won't see the instruction counts.
 
 ### Expected output format
@@ -112,6 +112,34 @@ This gap is expected and not a bug: the threshold constants exist to catch _regr
 
 ## Existing Benchmarks
 
+### Merchant ranking scan bound
+
+`get_top_merchants_by_subs(limit)` reads no more than 100 entries from the
+merchant index per call, even when the index contains 200 or 1,000 merchants.
+This keeps per-call scan work bounded; for an index larger than 100, the result
+is the ranking within the first 100 indexed merchants, not a global ranking.
+The index currently has no cursor-based ranking endpoint, so callers needing a
+global ranking must fetch merchant counts in bounded pages and combine them
+off-chain.
+
+The benchmarks below create 50, 200, and 1,000 indexed merchants, then measure
+the same top-10 query. Setup cost is excluded from the measurement. Run them
+with:
+
+```bash
+cargo test -p flowpay --features bench bench_get_top_merchants_by_subs -- --nocapture
+```
+
+| Index entries | Maximum entries scanned | CPU instructions | Memory bytes | Threshold |
+| -------------:| -----------------------: | ---------------: | -----------: | --------: |
+| 50 | 50 | Record from benchmark run | Record from benchmark run | 11,100,000 |
+| 200 | 100 | Record from benchmark run | Record from benchmark run | 11,100,000 |
+| 1,000 | 100 | Record from benchmark run | Record from benchmark run | 11,100,000 |
+
+These are deterministic Soroban costs for the checked-in benchmark fixture and
+SDK version. Update the measured cells after running the benchmark when this
+query changes.
+
 ### `bench_subscribe`
 
 Measures a single `subscribe()` call for a brand-new user against a freshly funded token balance and approval. This is close to the cheapest possible `subscribe()` call — no existing subscription, no referral, no trial. Measured: **261,022 CPU instructions / 45,019 memory bytes**.
@@ -192,7 +220,7 @@ Keep the "Actual measured baselines" table in this document current. When you de
 Use this template — it mirrors the existing benchmarks' structure so results stay comparable across the suite.
 
 ```rust
-// contract/src/bench.rs
+// contract/src/test/bench.rs
 
 /// Measures the instruction cost of a single `my_function()` call.
 ///
@@ -235,7 +263,7 @@ fn bench_my_function() {
 
 Steps:
 
-1. Add the `#[test]` function to `contract/src/bench.rs`, following the template above.
+1. Add the `#[test]` function to `contract/src/test/bench.rs`, following the template above.
 2. Reuse the shared `bench_setup()` (or `add_funded_user()`) helper rather than hand-rolling environment setup — this keeps every benchmark's baseline environment identical.
 3. Call `env.budget().reset_unlimited()` **immediately before** the call you're measuring, and `env.budget().reset_default()` immediately after reading the cost — anything outside that window pollutes the measurement with setup cost.
 4. Run it once with `cargo test --features testutils bench_my_function -- --nocapture` to get the actual baseline number, then fill in the doc comment and add a `MAX_MY_FUNCTION_INSTRUCTIONS` constant near the top of the file with ~10% headroom over the measured value.
@@ -258,7 +286,7 @@ Failing on any regression (rather than only on crossing the absolute threshold) 
 
 ## Related
 
-- [`contract/src/bench.rs`](../../contract/src/bench.rs) — the benchmark suite itself
+- [`contract/src/test/bench.rs`](../../contract/src/test/bench.rs) — the benchmark suite itself
 - [`docs/TESTING.md`](../TESTING.md) — general test suite guide, including snapshot files
 - [`docs/CONTRIBUTING-CONTRACT.md`](../CONTRIBUTING-CONTRACT.md#benchmarks) — contribution checklist requirement to run benchmarks when touching hot-path functions
 - [`docs/development/LOCAL-CHECKS.md`](LOCAL-CHECKS.md) — local checks to run before opening a PR

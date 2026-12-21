@@ -1,0 +1,383 @@
+/* ==========================================================================
+   Base styles — global reset, document defaults, shared element styles
+   Extracted from index.css. Keep this file under 400 lines.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   Reset
+   -------------------------------------------------------------------------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  line-height: 1.5;
+  -moz-tab-size: 4;
+  tab-size: 4;
+}
+
+body {
+  min-height: 100vh;
+  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, 'Noto Sans', sans-serif);
+  font-size: var(--font-size-base, 16px);
+  line-height: var(--line-height-base, 1.5);
+  color: var(--color-text, #1f2937);
+  background-color: var(--color-bg, #ffffff);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+#root {
+  min-height: 100vh;
+  isolation: isolate;
+}
+
+/* --------------------------------------------------------------------------
+   Media & embedded content
+   -------------------------------------------------------------------------- */
+
+img,
+picture,
+video,
+canvas,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+img,
+video {
+  height: auto;
+}
+
+svg {
+  fill: currentColor;
+}
+
+iframe {
+  border: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Typography
+   -------------------------------------------------------------------------- */
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-weight: var(--font-weight-semibold, 600);
+  line-height: 1.25;
+  color: var(--color-text-strong, inherit);
+  overflow-wrap: break-word;
+}
+
+h1 {
+  font-size: var(--font-size-3xl, 2rem);
+}
+
+h2 {
+  font-size: var(--font-size-2xl, 1.5rem);
+}
+
+h3 {
+  font-size: var(--font-size-xl, 1.25rem);
+}
+
+h4 {
+  font-size: var(--font-size-lg, 1.125rem);
+}
+
+h5,
+h6 {
+  font-size: var(--font-size-base, 1rem);
+}
+
+p {
+  overflow-wrap: break-word;
+}
+
+small {
+  font-size: var(--font-size-sm, 0.875rem);
+}
+
+strong,
+b {
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+code,
+kbd,
+samp,
+pre {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas,
+    'Liberation Mono', monospace);
+  font-size: 0.9em;
+}
+
+pre {
+  overflow: auto;
+}
+
+a {
+  color: var(--color-link, #2563eb);
+  text-decoration: none;
+  transition: color 0.15s ease-in-out;
+}
+
+a:hover {
+  color: var(--color-link-hover, #1d4ed8);
+  text-decoration: underline;
+}
+
+a:focus-visible {
+  outline: 2px solid var(--color-focus-ring, #2563eb);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+ul,
+ol {
+  list-style-position: inside;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--color-border, #e5e7eb);
+  margin: 1rem 0;
+}
+
+table {
+  border-collapse: collapse;
+  border-spacing: 0;
+  width: 100%;
+}
+
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+}
+
+/* --------------------------------------------------------------------------
+   Form element inheritance
+   -------------------------------------------------------------------------- */
+
+button,
+input,
+optgroup,
+select,
+textarea {
+  font-family: inherit;
+  font-size: 100%;
+  line-height: inherit;
+  color: inherit;
+  margin: 0;
+}
+
+button,
+[type='button'],
+[type='reset'],
+[type='submit'] {
+  -webkit-appearance: button;
+  appearance: button;
+  background-color: transparent;
+  background-image: none;
+  cursor: pointer;
+}
+
+button:disabled,
+[type='button']:disabled,
+[type='reset']:disabled,
+[type='submit']:disabled {
+  cursor: not-allowed;
+}
+
+textarea {
+  resize: vertical;
+}
+
+fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+legend {
+  padding: 0;
+}
+
+::-webkit-file-upload-button {
+  -webkit-appearance: button;
+  appearance: button;
+  font: inherit;
+}
+
+/* --------------------------------------------------------------------------
+   Shared button styles
+   -------------------------------------------------------------------------- */
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--color-border, #d1d5db);
+  border-radius: var(--radius-md, 6px);
+  background-color: var(--color-surface, #ffffff);
+  color: var(--color-text, #1f2937);
+  font-size: var(--font-size-sm, 0.875rem);
+  font-weight: var(--font-weight-medium, 500);
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+  user-select: none;
+  transition: background-color 0.15s ease-in-out, border-color 0.15s ease-in-out,
+    color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+}
+
+button:hover:not(:disabled) {
+  background-color: var(--color-surface-hover, #f3f4f6);
+  border-color: var(--color-border-strong, #9ca3af);
+}
+
+button:active:not(:disabled) {
+  background-color: var(--color-surface-active, #e5e7eb);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--color-focus-ring, #2563eb);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+/* --------------------------------------------------------------------------
+   Shared input & select styles
+   -------------------------------------------------------------------------- */
+
+input,
+select {
+  display: block;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-border, #d1d5db);
+  border-radius: var(--radius-md, 6px);
+  background-color: var(--color-surface, #ffffff);
+  color: var(--color-text, #1f2937);
+  font-size: var(--font-size-sm, 0.875rem);
+  line-height: 1.5;
+  transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--color-text-muted, #9ca3af);
+  opacity: 1;
+}
+
+input:hover:not(:disabled),
+select:hover:not(:disabled) {
+  border-color: var(--color-border-strong, #9ca3af);
+}
+
+input:focus,
+select:focus {
+  outline: none;
+  border-color: var(--color-focus-ring, #2563eb);
+  box-shadow: 0 0 0 3px var(--color-focus-ring-soft, rgba(37, 99, 235, 0.2));
+}
+
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--color-focus-ring, #2563eb);
+  outline-offset: 1px;
+}
+
+input:disabled,
+select:disabled {
+  background-color: var(--color-surface-disabled, #f3f4f6);
+  color: var(--color-text-disabled, #9ca3af);
+  cursor: not-allowed;
+  opacity: 0.8;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  display: inline-block;
+  width: auto;
+  padding: 0;
+  border-radius: 0;
+  accent-color: var(--color-primary, #2563eb);
+}
+
+input[type='checkbox']:focus,
+input[type='radio']:focus {
+  box-shadow: none;
+}
+
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 2rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%236b7280' d='M1.41 0 6 4.59 10.59 0 12 1.41 6 7.41 0 1.41z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  background-size: 0.75rem;
+  cursor: pointer;
+}
+
+select:disabled {
+  cursor: not-allowed;
+}
+
+/* --------------------------------------------------------------------------
+   Accessibility helpers
+   -------------------------------------------------------------------------- */
+
+:focus-visible {
+  outline: 2px solid var(--color-focus-ring, #2563eb);
+  outline-offset: 2px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+::selection {
+  background-color: var(--color-selection-bg, rgba(37, 99, 235, 0.2));
+  color: inherit;
+}
+
+/* --------------------------------------------------------------------------
+   Reduced motion
+   -------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

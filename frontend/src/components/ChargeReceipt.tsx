@@ -25,6 +25,8 @@ import type { ChargeEvent } from "../types";
 import { explorerTxUrl } from "../stellar";
 import { formatAmount } from "../utils/format";
 import { readTokenDecimals } from "../utils/tokenDecimals";
+import { STROOPS_PER_XLM } from "../constants";
+import { useI18n } from "../i18n";
 
 // ── Protocol fee constants ─────────────────────────────────────────────────────
 // The on-chain fee rate is not surfaced in charge events directly; we use the
@@ -84,6 +86,7 @@ export default function ChargeReceipt({
     feeStroops !== null ? amountStroops - feeStroops : null;
 
   const explorerLink = explorerTxUrl(event.txHash);
+  const { t } = useI18n();
 
   function handlePrint() {
     window.print();
@@ -94,36 +97,36 @@ export default function ChargeReceipt({
       className="charge-receipt"
       data-testid="charge-receipt"
       role="document"
-      aria-label="Charge receipt"
+      aria-label={t("merchant.receipt.ariaLabel")}
     >
       {/* ── Print-only header ───────────────────────────────────────────── */}
       <div className="receipt-print-only receipt__letterhead">
-        <p className="receipt__app-name">PayFlow</p>
-        <p className="receipt__app-tagline">Decentralized Subscription Billing on Stellar</p>
+        <p className="receipt__app-name">{t("merchant.receipt.appName")}</p>
+        <p className="receipt__app-tagline">{t("merchant.receipt.appTagline")}</p>
       </div>
 
       {/* ── Title row ───────────────────────────────────────────────────── */}
       <div className="receipt__title-row">
-        <h2 className="receipt__title">Charge Receipt</h2>
+        <h2 className="receipt__title">{t("merchant.receipt.title")}</h2>
         <div className="receipt-screen-only receipt__actions">
           <button
             type="button"
             className="btn-secondary"
             onClick={handlePrint}
-            aria-label="Print receipt"
+            aria-label={t("merchant.receipt.printAriaLabel")}
             data-testid="receipt-print-button"
           >
-            🖨 Print / Save PDF
+            {t("merchant.receipt.printButton")}
           </button>
           {onClose && (
             <button
               type="button"
               className="btn-secondary"
               onClick={onClose}
-              aria-label="Close receipt"
+              aria-label={t("merchant.receipt.closeAriaLabel")}
               data-testid="receipt-close-button"
             >
-              ✕ Close
+              {t("merchant.receipt.closeButton")}
             </button>
           )}
         </div>
@@ -139,7 +142,7 @@ export default function ChargeReceipt({
           {/* Date */}
           <tr>
             <th scope="row" className="receipt__label">
-              Date
+              {t("merchant.receipt.date")}
             </th>
             <td className="receipt__value" data-testid="receipt-date">
               {formatDate(event.date)}
@@ -149,7 +152,7 @@ export default function ChargeReceipt({
           {/* Merchant */}
           <tr>
             <th scope="row" className="receipt__label">
-              Merchant
+              {t("merchant.receipt.merchant")}
             </th>
             <td className="receipt__value" data-testid="receipt-merchant">
               {merchantName ?? event.merchant}
@@ -158,7 +161,7 @@ export default function ChargeReceipt({
           {merchantName && (
             <tr>
               <th scope="row" className="receipt__label receipt__label--secondary">
-                Merchant address
+                {t("merchant.receipt.merchantAddress")}
               </th>
               <td
                 className="receipt__value receipt__value--mono receipt__value--break"
@@ -172,7 +175,7 @@ export default function ChargeReceipt({
           {/* Charged amount */}
           <tr>
             <th scope="row" className="receipt__label">
-              Amount charged
+              {t("merchant.receipt.amountCharged")}
             </th>
             <td
               className="receipt__value receipt__value--amount"
@@ -187,7 +190,7 @@ export default function ChargeReceipt({
             <>
               <tr>
                 <th scope="row" className="receipt__label">
-                  Protocol fee ({FEE_BPS! / 100}%)
+                  {t("merchant.receipt.protocolFee", { percent: FEE_BPS! / 100 })}
                 </th>
                 <td className="receipt__value" data-testid="receipt-fee">
                   {formatXlm(feeStroops, tokenDecimals)}
@@ -195,7 +198,7 @@ export default function ChargeReceipt({
               </tr>
               <tr className="receipt__row--total">
                 <th scope="row" className="receipt__label">
-                  Net to merchant
+                  {t("merchant.receipt.netToMerchant")}
                 </th>
                 <td
                   className="receipt__value receipt__value--amount"
@@ -210,7 +213,7 @@ export default function ChargeReceipt({
           {/* Transaction hash */}
           <tr>
             <th scope="row" className="receipt__label">
-              Transaction hash
+              {t("merchant.receipt.transactionHash")}
             </th>
             <td
               className="receipt__value receipt__value--mono receipt__value--break"
@@ -223,7 +226,7 @@ export default function ChargeReceipt({
           {/* Explorer link */}
           <tr>
             <th scope="row" className="receipt__label">
-              Explorer
+              {t("merchant.receipt.explorer")}
             </th>
             <td className="receipt__value" data-testid="receipt-explorer-link">
               <a
@@ -241,10 +244,7 @@ export default function ChargeReceipt({
 
       {/* ── Print-only footer ───────────────────────────────────────────── */}
       <div className="receipt-print-only receipt__footer">
-        <p>
-          This is a system-generated record. The Stellar ledger is the authoritative source of
-          truth for all transactions. See the explorer link above for the on-chain event.
-        </p>
+        <p>{t("merchant.receipt.footer")}</p>
       </div>
     </div>
   );
@@ -263,7 +263,7 @@ export default function ChargeReceipt({
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label="Charge receipt"
+        aria-label={t("merchant.receipt.ariaLabel")}
       >
         {receipt}
       </div>

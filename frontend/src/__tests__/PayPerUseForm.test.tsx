@@ -5,6 +5,17 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import PayPerUseForm from "../components/PayPerUseForm";
 import { formatAmount } from "../utils/format";
 
+const mockBuildPayPerUseWithNonce = vi.fn();
+const mockEnqueueTx = vi.fn();
+
+vi.mock("../services/txQueue", () => ({
+  enqueueTx: (...args: unknown[]) => mockEnqueueTx(...args),
+}));
+
+vi.mock("../services/contractClient", () => ({
+  buildPayPerUseWithNonce: (...args: unknown[]) => mockBuildPayPerUseWithNonce(...args),
+}));
+
 vi.mock("../hooks/useAmountDisplay", () => ({
   useAmountDisplay: () => ({
     displayCurrentAmount: (v: bigint) => `${formatAmount(v, 7)} XLM`,
@@ -106,5 +117,82 @@ describe("PayPerUseForm accessibility and single validation source (Issue #1261,
       expect(screen.queryByTestId("ppu-amount-error")).not.toBeInTheDocument();
     });
     expect(amountInput).not.toHaveAttribute("aria-invalid");
+  });
+});
+
+describe("PayPerUseForm retry-safe nonce behaviour (Issue #1628)", () => {
+  const VALID_RECIPIENT = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+  const onPay = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    onPay.mockResolvedValue(undefined);
+    mockBuildPayPerUseWithNonce.mockResolvedValue({ xdr: "built-xdr" });
+    mockEnqueueTx.mockResolvedValue({ id: "tx-1", status: "queued" });
+  });
+
+  async function fillAndSubmit() {
+    const amountInput = screen.getByRole("spinbutton", { name: /amount/i });
+    const recipientInput = screen.getByRole("textbox", { name: /recipient address/i });
+
+    await userEvent.type(amountInput, "2");
+    await userEvent.type(recipientInput, VALID_RECIPIENT);
+
+    const submitButton = screen.getByRole("button", { name: /pay/i });
+    await userEvent.click(submitButton);
+  }
+
+  it("generates a nonce and passes it to onPay when submitting a payment", async () => {
+    render(<PayPerUseForm onPay={onPay} loading={false} />);
+
+    await fillAndSubmit();
+
+    await waitFor(() => {
+      expect(onPay).toHaveBeenCalledTimes(1);
+    });
+
+    const callArg = onPay.mock.calls[0][0];
+    expect(callArg).toEqual(
+      expect.objectContaining({
+        nonce: expect.anything(),
+      })
+    );
+    expect(callArg.nonce).toBeTruthy();
+  });
+
+  it("reuses the same nonce when the queued transaction is retried after a failure", async () => {
+    onPay.mockRejectedValueOnce(new Error("Request timed out"));
+
+    render(<PayPerUseForm onPay={onPay} loading={false} />);
+
+    await fillAndSubmit();
+
+    await waitFor(() => {
+      expect(onPay).toHaveBeenCalledTimes(1);
+    });
+
+    const firstNonce = onPay.mock.calls[0][0].nonce;
+
+    const retryButton = await screen.findByRole("button", { name: /retry/i });
+    await userEvent.click(retryButton);
+
+    await waitFor(() => {
+      expect(onPay).toHaveBeenCalledTimes(2);
+    });
+
+    const secondNonce = onPay.mock.calls[1][0].nonce;
+    expect(secondNonce).toBe(firstNonce);
+  });
+
+  it("shows a friendly message when the contract reports the nonce as already used", async () => {
+    onPay.mockRejectedValueOnce(new Error("Error(Contract, #12): nonce already used"));
+
+    render(<PayPerUseForm onPay={onPay} loading={false} />);
+
+    await fillAndSubmit();
+
+    const friendlyMessage = await screen.findByText(/already been processed|already used/i);
+    expect(friendlyMessage).toBeInTheDocument();
+    expect(screen.queryByText(/Error\(Contract, #12\)/i)).not.toBeInTheDocument();
   });
 });

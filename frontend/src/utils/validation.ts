@@ -29,6 +29,7 @@
 import { MIN_STROOPS, STROOPS_PER_XLM } from "../constants";
 import { stroopsToXlm } from "./format";
 import type { AmountUnit } from "./format";
+import { t } from "../i18n";
 
 export interface StroopValidationResult {
   /** Parsed stroop value when valid; null when invalid or empty. */
@@ -56,7 +57,7 @@ export function validateStroopAmount(
 
   const num = parseFloat(raw);
   if (isNaN(num) || num <= 0) {
-    return { stroops: null, error: "Must be a positive number" };
+    return { stroops: null, error: t("validation.positiveNumber") };
   }
 
   let stroops: bigint;
@@ -64,18 +65,18 @@ export function validateStroopAmount(
   if (unit === "XLM") {
     const decimals = raw.includes(".") ? raw.split(".")[1].length : 0;
     if (decimals > 7) {
-      return { stroops: null, error: "Max 7 decimal places" };
+      return { stroops: null, error: t("validation.maxDecimals") };
     }
     stroops = BigInt(Math.round(num * STROOPS_PER_XLM));
   } else {
     // STROOP unit — must be a whole number
     if (raw.includes(".")) {
-      return { stroops: null, error: "Stroops must be whole numbers" };
+      return { stroops: null, error: t("validation.wholeNumbers") };
     }
     try {
       stroops = BigInt(raw);
     } catch {
-      return { stroops: null, error: "Invalid integer" };
+      return { stroops: null, error: t("validation.invalidInteger") };
     }
   }
 
@@ -84,8 +85,8 @@ export function validateStroopAmount(
       stroops: null,
       error:
         unit === "XLM"
-          ? `Must be at least ${stroopsToXlm(MIN_STROOPS)} XLM`
-          : `Must be at least ${MIN_STROOPS} STROOP`,
+          ? t("validation.minXlm", { amount: stroopsToXlm(MIN_STROOPS) })
+          : t("validation.minStroop", { amount: MIN_STROOPS }),
     };
   }
 
@@ -94,8 +95,8 @@ export function validateStroopAmount(
       stroops: null,
       error:
         unit === "XLM"
-          ? `Must be at most ${stroopsToXlm(maxStroops)} XLM`
-          : `Must be at most ${maxStroops} STROOP`,
+          ? t("validation.maxXlm", { amount: stroopsToXlm(maxStroops) })
+          : t("validation.maxStroop", { amount: maxStroops }),
     };
   }
 

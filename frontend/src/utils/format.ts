@@ -125,6 +125,8 @@ function groupDigits(digits: string, locale: string): string {
   }
   return groups.join(sep);
 }
+import { STROOPS_PER_XLM_BIGINT } from "../constants";
+import { t } from "../i18n";
 
 /**
  * Truncates a Stellar address or transaction hash for display, keeping the
@@ -281,6 +283,16 @@ export function displayAmount(stroops: string | number | bigint, unit: AmountUni
 
   // STROOP: raw integer with comma separators
   return `${formatAmount(n, 0, { group: true })} STROOP`;
+    const xlmStr = stroopsToXlm(n); // e.g. "1234567.0000001"
+    const dotIdx = xlmStr.indexOf(".");
+    const intPart = xlmStr.slice(0, dotIdx);
+    const fracPart = xlmStr.slice(dotIdx + 1);
+    const formattedInt = formatInteger(BigInt(intPart));
+    return t("common.format.xlmAmount", { amount: `${formattedInt}.${fracPart}` });
+  }
+
+  // STROOP: raw integer with comma separators
+  return t("common.format.stroopAmount", { amount: formatInteger(n) });
 }
 
 /**
@@ -291,6 +303,7 @@ export function displayAmount(stroops: string | number | bigint, unit: AmountUni
 export function formatXlm(stroops: string | bigint): string {
   const n = typeof stroops === "bigint" ? stroops : BigInt(stroops);
   return `${formatAmount(n, TOKEN_DECIMALS, { group: false })} XLM`;
+  return t("common.format.xlmAmount", { amount: stroopsToXlm(n) });
 }
 
 /**

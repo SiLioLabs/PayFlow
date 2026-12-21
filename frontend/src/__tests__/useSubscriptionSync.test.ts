@@ -18,6 +18,8 @@ describe("useSubscriptionSync", () => {
   beforeEach(() => {
     vi.mocked(useSubscription).mockReturnValue({
       subscription: mockSubscription,
+      subscriptions: [mockSubscription],
+      subscriptionIds: [],
       loading: false,
       error: null,
       refresh: vi.fn(),
