@@ -114,6 +114,7 @@ This document tracks the current public contract surface in [contract/src/lib.rs
   - [get\_subscription\_label](#get_subscription_label)
   - [clear\_metadata](#clear_metadata)
   - [get\_charge\_history](#get_charge_history)
+  - [get\_charge\_history\_detailed](#get_charge_history_detailed)
   - [get\_protocol\_stats](#get_protocol_stats)
   - [pause\_contract](#pause_contract)
   - [unpause\_contract](#unpause_contract)
@@ -355,10 +356,13 @@ pub enum DataKey {
   SchemaVersion,
   SubscriptionMeta(Address),
   ChargeHistory(Address),
+  ChargeHistoryV2(Address),
+  MerchantProfile(Address),
   GlobalVolumeWindow,
   ContractPaused,
   MinInterval,
   MerchantRevenueHistory(Address),
+  MerchantRevenueAggregate(Address),
   SubscriberIndex(u64),
   SubscriberIndexSize,
   MerchantSubCount(Address),
@@ -618,6 +622,65 @@ All other parameters match `subscribe`.
 
 **Errors:** everything `subscribe` returns, plus `InvalidEndCondition` (61) when `max_cycles == Some(0)` or `end_at <= now`.
 
+### `create_plan`
+
+Publishes a merchant-defined subscription plan (issue #1600). See [PLAN-SUBSCRIPTIONS.md](architecture/PLAN-SUBSCRIPTIONS.md).
+
+```
+create_plan(env: Env, merchant: Address, plan_id: u64, amount: i128, interval: u64, token: Address) -> SubscriptionPlan
+```
+
+`SubscriptionPlan` has `merchant`, `plan_id`, `amount`, `interval`, `token`, `version` (1 at creation), `deprecated`, `created_at`, and `updated_at`.
+
+**Auth:** `merchant.require_auth()`.
+
+**Errors:** `PlanAlreadyExists` (63) if `(merchant, plan_id)` exists; otherwise the same term checks as `subscribe` (`AmountMustBePositive`, `AmountExceedsMaximum`, `IntervalMustBePositive`, `IntervalTooShort`, `IntervalExceedsMaximum`, `InvalidTokenAddress`, `MerchantNotWhitelisted`, `MerchantFrozen`, `ContractPaused`, `InvalidRecipient`). Emits `plan_created`.
+
+### `update_plan`
+
+```
+update_plan(env: Env, merchant: Address, plan_id: u64, amount: i128, interval: u64, token: Address) -> SubscriptionPlan
+```
+
+Replaces the plan's terms and increments `version`. Existing subscribers keep the terms and version they subscribed under. Deprecated plans cannot be updated.
+
+**Auth:** `merchant.require_auth()`. **Errors:** `PlanNotFound` (62), `PlanDeprecated` (64), and the same term checks as `create_plan`. Emits `plan_updated`.
+
+### `deprecate_plan`
+
+```
+deprecate_plan(env: Env, merchant: Address, plan_id: u64)
+```
+
+Blocks new subscribers and further updates. Existing subscriptions stay active and chargeable. Terminal and idempotent; emits `plan_deprecated` only on the first call.
+
+**Auth:** `merchant.require_auth()`. **Errors:** `PlanNotFound` (62).
+
+### `subscribe_to_plan`
+
+```
+subscribe_to_plan(env: Env, user: Address, merchant: Address, plan_id: u64)
+```
+
+Subscribes `user` using the plan's current `amount`, `interval`, and `token` from storage. The subscriber cannot pass different terms. Validations and side effects match `subscribe`, and the contract stores a `PlanBinding { merchant, plan_id, version }` readable with `get_subscription_plan`. Later plan updates do not change this subscription.
+
+**Auth:** `user.require_auth()`. **Errors:** `PlanNotFound` (62), `PlanDeprecated` (64), plus the `subscribe` validation and allowance errors. Emits `subscribed` and `plan_subscribed`.
+
+### `get_plan`
+
+```
+get_plan(env: Env, merchant: Address, plan_id: u64) -> Option<SubscriptionPlan>
+```
+
+Read-only lookup. No auth.
+
+### `get_subscription_plan`
+
+```
+get_subscription_plan(env: Env, user: Address) -> Option<PlanBinding>
+```
+
+Returns the plan version bound to `user`'s primary subscription, or `None` for a subscription created by `subscribe` or a user with no plan binding. No auth.
 ### `subscribe_with_params`
 
 > Summary: This is the canonical subscription entrypoint. The legacy `subscribe`, `subscribe_with_metadata`, and `subscribe_with_end_conditions` methods remain available as wrappers.
@@ -2727,6 +2790,24 @@ CLI example:
 soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_charge_history --user <USER_ADDRESS>
 ```
 
+### `get_charge_history_detailed`
+
+```
+get_charge_history_detailed(env: Env, user: Address) -> Vec<ChargeRecord>
+```
+
+Auth: none.
+
+Returns: `Vec<ChargeRecord>`, the subscriber's most recent charges (at most 12, oldest first). Each `ChargeRecord` is `{ timestamp: u64, amount: i128, fee: i128 }`: the ledger timestamp, the gross amount charged, and the protocol fee booked for that charge.
+
+For subscribers still on the legacy timestamp-only schema, or for entries converted by the v4 → v5 migration, `amount` and `fee` are `0` because those values were never stored. `get_charge_history` and `get_charge_history_page` continue to return timestamps only.
+
+CLI example:
+
+```bash
+soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_charge_history_detailed --user <USER_ADDRESS>
+```
+
 ### `get_protocol_stats`
 
 > Summary: Returns a snapshot of all protocol-level state in a single call.
@@ -2773,7 +2854,7 @@ pause_contract_with_reason(env: Env, reason: Option<String>)
 
 Auth: admin only. Returns: `()`.
 
-`reason` is optional (`null` to omit) and must be at most 128 bytes; longer values fail with `PauseReasonTooLong` (62). On success the reason, acting admin, and ledger timestamp are stored as instance state, returned by [`get_pause_reason`](#get_pause_reason), and included in the `contract_paused` event payload.
+`reason` is optional (`null` to omit) and must be at most 128 bytes; longer values fail with `PauseReasonTooLong` (64). On success the reason, acting admin, and ledger timestamp are stored as instance state, returned by [`get_pause_reason`](#get_pause_reason), and included in the `contract_paused` event payload.
 
 CLI example:
 
@@ -2970,7 +3051,7 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_charge_histo
 
 #### Pagination Guide
 
-`ChargeHistory(user)` is a `Vec<u64>` of up to 12 charge timestamps, stored **oldest → newest**. Every successful `charge()` appends a timestamp; once the vector holds 12 entries, the next append drops entry `0` (the oldest) before pushing the new one. In other words, storage itself is the ring buffer — `get_charge_history_page` slices whatever is currently in it (in ascending or descending order). There is no separate "total charge count" stored anywhere; the longest history you can ever page through is 12 entries, because older charges are physically gone.
+Schema v5 stores charge history under `ChargeHistoryV2(user)` as a `Vec<ChargeRecord>` of up to 12 entries, stored **oldest → newest**. Every successful `charge()` appends `{ timestamp, amount, fee }`; once the vector holds 12 entries, the next append drops entry `0` (the oldest) before pushing the new one. Legacy `ChargeHistory(user)` (`Vec<u64>` timestamps) is still read for unmigrated subscribers, mapped to records with `amount = 0, fee = 0`, and is removed by the v4 → v5 migration or the next charge. `get_charge_history` / `get_charge_history_page` project these records to timestamps; `get_charge_history_detailed` returns the records. In other words, storage itself is the ring buffer — paging slices whatever is currently in it (in ascending or descending order). There is no separate "total charge count" stored anywhere; the longest history you can ever page through is 12 entries, because older charges are physically gone.
 
 **Slicing algorithm (from [`subscription_history.rs`](../contract/src/subscription_history.rs)):**
 
@@ -3228,16 +3309,19 @@ The following contract methods are smaller configuration, lookup, maintenance, o
 | `set_merchant_fee_recipient` | Merchant | Sets the merchant's custom protocol-fee recipient. |
 | `get_merchant_fee_recipient` | None | Reads a merchant's custom protocol-fee recipient, if set. |
 | `get_merchant_freeze_reason` | None | Returns a merchant's recorded freeze reason, if any. |
+| `set_merchant_profile` | Merchant | Sets or replaces the merchant's optional on-chain profile. |
+| `get_merchant_profile` | None | Returns the merchant's on-chain profile, if set. |
 | `get_merchant_revenue_day_page` | None | Returns a bounded page of daily merchant revenue. |
 | `get_next_charge_batch` | None | Returns the next page of charge-eligible subscribers for a keeper. |
 | `extend_subscriber_index_ttl` | Admin | Extends storage TTLs for the subscriber index. |
 | `extend_merchant_state_ttl` | Admin | Extends storage TTLs for indexed merchant state. |
 | `withdraw_merchant_revenue` | Merchant | Transfers the merchant's available revenue to its account. |
-| `get_merchant_revenue_summary` | None | Returns the merchant's aggregate revenue summary. |
+| `get_merchant_revenue_summary` | None | Returns the merchant's running aggregate revenue summary in O(1) time. Legacy merchants without an aggregate are lazily backfilled on the first read. |
 | `get_subscription_health` | None | Returns health indicators for a subscriber's subscription. |
 | `get_merchant_sub_counts` | None | Returns subscriber counts for multiple merchants. |
 | `get_referral` | None | Compatibility alias for `get_referrer`. |
-| `get_charge_history_count` | None | Returns the number of retained charge timestamps. |
+| `get_charge_history_count` | None | Returns the number of retained charge entries. |
+| `get_charge_history_detailed` | None | Returns retained charge records with timestamp, gross amount and protocol fee. |
 | `prune_charge_history` | Admin | Clears a subscriber's charge history. |
 | `get_global_volume_cap` | None | Returns the effective global hourly volume cap. |
 | `get_global_volume_window` | None | Returns accumulated volume and the current window start. |

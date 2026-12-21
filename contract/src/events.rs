@@ -713,6 +713,36 @@ pub fn publish_merchant_unfrozen(env: &Env, merchant: &Address) {
     );
 }
 
+/// Payload for `merchant_profile_set`. Carries the merchant, display name,
+/// and off-chain metadata hash that were written.
+#[soroban_sdk::contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MerchantProfileSetEventData {
+    pub merchant: Address,
+    pub name: String,
+    pub metadata_hash: String,
+    pub ledger_sequence: u32,
+}
+
+/// Publishes `merchant_profile_set(merchant)` with the new profile fields.
+pub fn publish_merchant_profile_set(
+    env: &Env,
+    merchant: &Address,
+    name: &String,
+    metadata_hash: &String,
+) {
+    publish_versioned(
+        env,
+        (Symbol::new(env, "merchant_profile_set"), merchant.clone()),
+        MerchantProfileSetEventData {
+            merchant: merchant.clone(),
+            name: name.clone(),
+            metadata_hash: metadata_hash.clone(),
+            ledger_sequence: env.ledger().sequence(),
+        },
+    );
+}
+
 pub fn publish_grace_period_proposed(env: &Env, seconds: u64) {
     publish_versioned(env, (Symbol::new(env, "grace_period_proposed"),), seconds);
 }

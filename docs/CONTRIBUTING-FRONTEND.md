@@ -29,8 +29,8 @@ This guide covers developer setup, coding conventions, testing guidelines, styli
 ## Local Development Setup
 
 ### Prerequisites
-- Node.js 18+ (Node 20+ recommended)
-- npm 9+
+- Node.js 22.13.0+
+- npm 10+
 - A Stellar wallet browser extension for testing (Freighter recommended)
 
 ### Quick Start

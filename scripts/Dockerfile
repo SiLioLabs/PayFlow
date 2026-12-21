@@ -1,10 +1,8 @@
 # ── Stage 1: runtime ──────────────────────────────────────────────────────────
 # Minimal image with tsx for runtime TypeScript execution.
 #
-# Node 24 is required: indexer.ts imports `node:sqlite`, which only became
-# flagless in the Node 24 line (Node 20 needs --experimental-sqlite and still
-# lacks APIs the indexer uses).
-FROM node:24-alpine AS runtime
+# Node 22.13+ is required: `node:sqlite` no longer needs an experimental flag.
+FROM node:22-alpine AS runtime
 
 WORKDIR /app
 

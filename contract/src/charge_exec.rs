@@ -493,7 +493,7 @@ pub fn execute_charge(
 
     env.storage().persistent().set(key, sub);
     extend_subscription_ttl(env, user);
-    subscription_history::record_charge(env, user, now);
+    subscription_history::record_charge(env, user, now, sub.amount, plan.fee_amount);
     events::publish_charged(
         env,
         user,

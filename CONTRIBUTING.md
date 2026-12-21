@@ -21,6 +21,7 @@ Thank you for considering a contribution to PayFlow. This document covers everyt
 - [Commit Style](#commit-style)
 - [Generated TypeScript Bindings](#generated-typescript-bindings)
 - [Documentation Naming Convention](#documentation-naming-convention)
+- [Repository root hygiene](#repository-root-hygiene)
 - [Changelog and versioning](#changelog-and-versioning)
 - [Pull Request Checklist](#pull-request-checklist)
 - [Questions](#questions)
@@ -274,6 +275,24 @@ When adding a new doc:
 
 Rationale: one convention keeps links greppable and avoids case-sensitivity surprises across macOS/Windows/Linux checkouts (see issue #1500).
 
+## Repository root hygiene
+
+The repository root holds only project-level files and the top-level directories. Everything else has a home elsewhere:
+
+| What | Where it goes |
+| --- | --- |
+| Project entry points and policies (`README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, `AGENTS.md`, `LICENSE`) | Repository root |
+| Workspace and tooling configuration that tools require at the root (`Cargo.toml`, `Cargo.lock`, `package.json`, `package-lock.json`, `audit.toml`, `.gitleaks.toml`, `.nvmrc`, `.node-version`, `.env.example`, `.gitignore`) | Repository root |
+| Documentation, design notes, design links and specs | `docs/` (see [Documentation Naming Convention](#documentation-naming-convention)); frontend design material in `docs/frontend/` |
+| Deployment records and deploy configuration | `deployments/` |
+| Scripts, keeper, indexer and CI-style checks | `scripts/` |
+| Contract and vesting sources and tests | `contract/`, `vesting/` |
+| Commit-message drafts, PR descriptions, helper `git` scripts, scratch notebooks, TODO lists and generated output (for example `deploy-summary.json` from `deploy-pipeline.ts`) | Nowhere in the repository. Keep them local or in the PR itself; generated output is git-ignored. |
+
+`bash scripts/check-root-hygiene.sh` (or `npm run check:root-hygiene`) enforces this with an explicit allowlist of root files and directories. It fails and lists every unexpected tracked or untracked-but-not-ignored entry; ignored build output such as `target/` and `node_modules/` is not flagged.
+
+A new root-level file or directory has to be justified in the PR description (why it cannot live under `docs/`, `scripts/`, `deployments/` or a crate) and added to `ALLOWED_FILES` or `ALLOWED_DIRS` in `scripts/check-root-hygiene.sh` in the same change, together with a row in the root-files table of [`docs/STRUCTURE.md`](docs/STRUCTURE.md#root-files).
+
 ## Changelog and versioning
 
 Keep [`CHANGELOG.md`](CHANGELOG.md) in Keep a Changelog format with `[Unreleased]` at the top and category headings for `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, and `Security`.
@@ -292,6 +311,7 @@ Before opening a PR, confirm:
 - [ ] `npm run lint` passes with no errors (frontend changes)
 - [ ] `npm run build` passes (frontend changes)
 - [ ] `npm run docs:check-all` passes (documentation changes)
+- [ ] `bash scripts/check-root-hygiene.sh` passes (no new files at the repository root)
 - [ ] New functions have tests
 - [ ] No secrets or `.env` files committed
 - [ ] PR description explains what changed and why

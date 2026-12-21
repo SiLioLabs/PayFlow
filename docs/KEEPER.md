@@ -479,6 +479,37 @@ Track at minimum:
 If `last_ledger` in the DLQ stops advancing, or no new report appears in
 `REPORT_DIR`, the keeper is wedged rather than idle.
 
+### Grafana dashboards
+
+The local observability stack in `scripts/docker-compose.yml` includes
+Prometheus and Grafana. Grafana provisions its dashboards from the repository's
+single source directory, [`scripts/grafana/dashboards/`](../scripts/grafana/dashboards/):
+
+- `payflow-keeper-metrics.json` — keeper metrics overview.
+- `payflow-keeper-fees-alerts.json` — fee and alerting metrics.
+
+The provisioning configuration and Docker bind mount point to this directory.
+Validate the Compose configuration and start the stack with:
+
+```bash
+docker compose -f scripts/docker-compose.yml config
+docker compose -f scripts/docker-compose.yml up -d
+```
+
+Open Grafana at `http://localhost:3000` (default local credentials are
+`admin` / `admin`; change the password on first login).
+
+#### Editing Grafana dashboards
+
+1. Make and save dashboard edits in Grafana.
+2. Export the dashboard JSON and replace the matching file under
+   `scripts/grafana/dashboards/`. Preserve its `uid` and remove Grafana's
+   generated numeric `id` if present.
+3. Validate with `docker compose -f scripts/docker-compose.yml config`, then
+   commit the JSON change. The file provider polls for updates; a Grafana UI
+   edit that is not exported back to this directory is not the source of truth
+   and may be overwritten by provisioning.
+
 ### Build info (`payflow_build_info`)
 
 An info gauge (always `1`) that says which keeper build is talking to which
@@ -554,7 +585,8 @@ restart mid-window is safe.
 
 ### Docker
 
-`scripts/docker-compose.yml` runs keeper, indexer and metrics together.
+`scripts/docker-compose.yml` runs the keeper, indexer, standalone metrics
+exporter, Prometheus, and Grafana together.
 
 ```bash
 cd scripts

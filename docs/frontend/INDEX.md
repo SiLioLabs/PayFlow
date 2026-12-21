@@ -9,6 +9,7 @@ This page is the single entry point for all frontend documentation. Each topic h
 | Application architecture, data flow, provider tree, `stellar.ts` design, hook composition, wallet adapters | [`docs/FRONTEND.md`](../FRONTEND.md) | High-level architecture guide |
 | Component API reference — prop interfaces, types, states, hooks per component | [`docs/FRONTEND-COMPONENTS.md`](../FRONTEND-COMPONENTS.md) | Component API reference |
 | Component inventory — canonical vs unmounted status, validation-rule ownership | [`docs/frontend/COMPONENTS.md`](COMPONENTS.md) | Component inventory and status map |
+| Visual design — Figma file for the PayFlow UI | [`docs/frontend/UI-DESIGN.md`](UI-DESIGN.md) | Link to the Figma design |
 | Contributor workflow — dev setup, coding guidelines, testing, styling, accessibility, PR checklist | [`docs/CONTRIBUTING-FRONTEND.md`](../CONTRIBUTING-FRONTEND.md) | Contributor guide |
 
 ## Component inventory script

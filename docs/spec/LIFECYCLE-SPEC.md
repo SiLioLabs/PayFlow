@@ -750,6 +750,18 @@ blocked row and each exit path.
 **Current implementation:** the guard is `ensure_contract_not_paused` in `contract/src/lib.rs`,
 reached directly or through `subscribe_inner`, `pay_per_use_inner` and `charge_inner`.
 
+### Merchant freeze matrix
+
+Merchant freeze is a separate, per-merchant gate (`DataKey::MerchantFrozen`), not a
+contract pause. It blocks only **new** subscriptions: `subscribe`,
+`subscribe_with_metadata`, `subscribe_with_end_conditions`, and `subscribe_additional`
+panic with `MerchantFrozen` (22). Existing subscribers keep charging, paying per use,
+pausing, cancelling, and refunding; the merchant can still withdraw revenue and change
+its own settings. `batch_cancel` still cancels and returns `CancelResult::MerchantFrozen`.
+Read-only getters are never blocked. The full per-entrypoint table and the test matrix
+in `contract/src/test/test_freeze_matrix.rs` are documented in
+[`docs/architecture/MERCHANT-FREEZE.md`](../architecture/MERCHANT-FREEZE.md).
+
 ---
 
 ## Summary of State Flags
