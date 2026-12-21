@@ -120,6 +120,12 @@ Start here. Documents are grouped by what you are trying to do; every Markdown f
   - [Pause lifecycle](architecture/PAUSE-LIFECYCLE.md)
   - [`batch_charge` estimate vs live execution](architecture/BATCH-ESTIMATE-VS-LIVE.md)
 - [Architecture Decision Records](adr/README.md) — why key design choices were made
+- Design notes (each carries an implementation status line):
+  - [Fee bounds validation](design/FEE-BOUNDS-VALIDATION.md) — partly implemented
+  - [Global volume check ordering](design/GLOBAL-VOLUME-CHECK-ORDERING.md) — implemented
+  - [Keeper health endpoints](design/KEEPER-HEALTH-ENDPOINTS.md) — partly implemented
+  - [Correlation IDs for keeper and indexer logs](design/CORRELATION-IDS.md) — partly implemented
+  - [Post-deploy smoke tests](design/POST-DEPLOY-SMOKE-TESTS.md) — partly implemented
 
 ## Running the keeper and operating a deployment
 

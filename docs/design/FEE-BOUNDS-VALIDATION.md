@@ -1,10 +1,87 @@
-# Fee Bounds Validation Bugfix Design
+# Design: Fee Bounds Validation
 
-## Overview
+> **Status: Partly implemented** (reviewed against `master` for issue #1683)
+>
+> Fee bounds exist and are enforced, but at a different point and under different names than this design specified.
+
+**What is implemented**
+
+- `set_fee_bounds(min_bps, max_bps)` and `get_fee_bounds()` are public entry points (`contract/src/lib.rs`). Bounds live in instance storage under `DataKey::MinFeeBps` / `DataKey::MaxFeeBps` and default to `(0, 10_000)`. `set_fee_bounds` is admin-only, rejects `min_bps > max_bps` or `max_bps > 10_000` with `InvalidFeeBounds` (#34), and emits `fee_bounds_set`.
+- `commit_fee` re-validates the pending bps against the *current* bounds and panics with `FeeOutOfBoundsAtCommit` (#35) when they are violated (`contract/src/fee.rs`). Tests: `test_commit_fee_rejects_when_bounds_tightened_*`, `test_commit_fee_succeeds_*` and the `fee_bounds_set` event tests in `contract/src/test/fees.rs`.
+
+**How the code differs from this design**
+
+- `propose_fee` does **not** check the bounds. It only rejects `bps > 10_000` (`InvalidFeeBps`) and a collector equal to the contract address (`InvalidFeeCollector`). An out-of-bounds proposal is staged and is only rejected when `commit_fee` runs, so the defect described in the bug analysis below still exists at proposal time.
+- No `OutOfBoundsFee` variant exists. The shipped errors are `InvalidFeeBounds` (#34) and `FeeOutOfBoundsAtCommit` (#35).
+- The bounds helpers are not in `fee.rs` as `get_min_fee_bps` / `get_max_fee_bps`; `commit_fee` and `get_fee_bounds` read the storage keys directly.
+
+**Remaining work, if pursued:** add the bounds check to `fee::propose_fee` so out-of-range proposals fail early (this changes the documented `propose_fee` error list), or record the commit-time-only model as an accepted decision and retire the rest of this document.
+
+Sections below are the original bugfix requirements and design, kept for context. Names such as `OutOfBoundsFee` and the "current behavior" statements describe the state of the code when the spec was written, not today's code.
+
+## Bugfix requirements
+
+### Introduction
+
+The PayFlow protocol currently lacks governance guardrails for fee proposals. While `set_fee_bounds` is intended to establish MinFeeBps and MaxFeeBps constraints, the `propose_fee` function does not validate proposals against these bounds, allowing admins to bypass governance controls and propose arbitrary fee values. This bugfix ensures that `propose_fee` rejects out-of-bounds proposals with a typed error before storing the pending fee, while preserving all other contract behavior.
+
+### Bug Analysis
+
+#### Current Behavior (Defect)
+
+1.1 WHEN an admin proposes a fee with bps < MinFeeBps (when bounds are set) THEN the system accepts the proposal without validation and stores it as a pending fee
+
+1.2 WHEN an admin proposes a fee with bps > MaxFeeBps (when bounds are set) THEN the system accepts the proposal without validation and stores it as a pending fee
+
+1.3 WHEN MinFeeBps is equal to MaxFeeBps THEN the system accepts any proposal matching that value, but also accepts proposals outside this exact value without rejection
+
+1.4 WHEN MinFeeBps and MaxFeeBps bounds have been set to specific values (e.g., 50 and 200) THEN a proposal of bps = 25 (below minimum) is stored as pending without error
+
+1.5 WHEN MinFeeBps and MaxFeeBps bounds have been set to specific values (e.g., 50 and 200) THEN a proposal of bps = 250 (above maximum) is stored as pending without error
+
+#### Expected Behavior (Correct)
+
+2.1 WHEN an admin proposes a fee with bps < MinFeeBps (when bounds are set) THEN the system SHALL reject the proposal with a typed ContractError (OutOfBoundsFee or similar) and NOT store the pending fee
+
+2.2 WHEN an admin proposes a fee with bps > MaxFeeBps (when bounds are set) THEN the system SHALL reject the proposal with a typed ContractError (OutOfBoundsFee or similar) and NOT store the pending fee
+
+2.3 WHEN MinFeeBps is equal to MaxFeeBps THEN the system SHALL accept only proposals matching that exact value and reject all others with a typed error
+
+2.4 WHEN MinFeeBps and MaxFeeBps bounds have been set to specific values (e.g., 50 and 200) THEN a proposal of bps = 50 (at minimum boundary) SHALL succeed and be stored as pending
+
+2.5 WHEN MinFeeBps and MaxFeeBps bounds have been set to specific values (e.g., 50 and 200) THEN a proposal of bps = 200 (at maximum boundary) SHALL succeed and be stored as pending
+
+2.6 WHEN MinFeeBps and MaxFeeBps bounds have been set to specific values (e.g., 50 and 200) THEN a proposal of bps = 125 (between min and max) SHALL succeed and be stored as pending
+
+2.7 WHEN an admin proposes a fee with bps < MinFeeBps THEN the system SHALL return a typed ContractError (not a panic)
+
+2.8 WHEN an admin proposes a fee with bps > MaxFeeBps THEN the system SHALL return a typed ContractError (not a panic)
+
+#### Unchanged Behavior (Regression Prevention)
+
+3.1 WHEN bps > 10_000 is proposed (absolute maximum) THEN the system SHALL CONTINUE TO reject with InvalidFeeBps error regardless of bounds settings
+
+3.2 WHEN bounds are unset (defaults: MinFeeBps=0, MaxFeeBps=10_000) THEN the system SHALL CONTINUE TO accept any proposal with 0 <= bps <= 10_000
+
+3.3 WHEN a valid pending fee exists and commit_fee is called THEN the system SHALL CONTINUE TO successfully commit the fee without changes
+
+3.4 WHEN get_fee is called THEN the system SHALL CONTINUE TO return the committed fee (collector, bps) or None if unset
+
+3.5 WHEN a non-admin calls propose_fee THEN the system SHALL CONTINUE TO reject with admin authorization error
+
+3.6 WHEN propose_fee is called with a self-collector (user == collector) THEN the system SHALL CONTINUE TO reject (if this validation exists in current code)
+
+3.7 WHEN charging a subscription with a committed fee THEN the system SHALL CONTINUE TO calculate and deduct fees correctly
+
+3.8 WHEN paying per use with a committed fee THEN the system SHALL CONTINUE TO calculate and deduct fees correctly
+
+## Design
+
+### Overview
 
 The PayFlow protocol currently allows admins to bypass fee governance controls by proposing fee values outside established bounds. The `propose_fee` function accepts any bps value between 0 and 10,000 without validating against MinFeeBps and MaxFeeBps constraints. This design implements bounds validation in `propose_fee` to reject out-of-bounds proposals with a typed error before storing the pending fee. The fix is minimal and targeted, preserving all existing fee calculation, commit, and charge logic.
 
-## Glossary
+### Glossary
 
 - **Bug_Condition (C)**: A fee proposal is made where `bps` is outside the established bounds (bps < MinFeeBps OR bps > MaxFeeBps)
 - **Property (P)**: When the bug condition holds, the proposal is rejected with a typed `OutOfBoundsFee` error and no pending fee is stored
@@ -14,9 +91,9 @@ The PayFlow protocol currently allows admins to bypass fee governance controls b
 - **MaxFeeBps**: The upper bound for allowed fee proposals, stored in instance storage (defaults to 10_000 if unset)
 - **Pending fee**: A proposed fee collector address and bps value stored in temporary storage, not yet active until committed
 
-## Bug Details
+### Bug Details
 
-### Bug Condition
+#### Bug Condition
 
 The bug manifests when an admin calls `propose_fee` with a bps value that falls outside the established MinFeeBps and MaxFeeBps bounds. The `propose_fee` function accepts and stores the out-of-bounds proposal without validation, allowing governance controls to be bypassed. The function only checks if `bps > 10_000` (absolute maximum), but does not validate against the configured bounds.
 
@@ -32,7 +109,7 @@ FUNCTION isBugCondition(input)
 END FUNCTION
 ```
 
-### Examples
+#### Examples
 
 1. **Below-minimum proposal**: MinFeeBps=50, MaxFeeBps=200, admin proposes bps=25
    - Current behavior: Proposal accepted, stored as pending fee
@@ -62,9 +139,9 @@ END FUNCTION
    - Current behavior: Rejected with InvalidFeeBps
    - Expected behavior: Rejected with InvalidFeeBps (existing validation preserved)
 
-## Expected Behavior
+### Expected Behavior
 
-### Preservation Requirements
+#### Preservation Requirements
 
 **Unchanged Behaviors:**
 - Proposals with bps > 10_000 continue to be rejected with InvalidFeeBps error
@@ -82,7 +159,7 @@ All inputs that do NOT involve out-of-bounds proposals (relative to MinFeeBps an
 - Admin authorization checks
 - Absolute maximum validation (bps > 10_000)
 
-## Hypothesized Root Cause
+### Hypothesized Root Cause
 
 Based on the bug description and requirements, the most likely issues are:
 
@@ -94,7 +171,7 @@ Based on the bug description and requirements, the most likely issues are:
 
 4. **Validation Placement**: The bounds check needs to be placed after admin authorization but before storing the pending fee to ensure no partial state changes
 
-## Correctness Properties
+### Correctness Properties
 
 Property 1: Bug Condition - Fee Proposal Bounds Validation
 
@@ -108,9 +185,9 @@ _For any_ fee proposal where the bps is within bounds (MinFeeBps <= bps <= MaxFe
 
 **Validates: Requirements 3.1, 3.2, 3.3, 3.4, 3.5**
 
-## Fix Implementation
+### Fix Implementation
 
-### Changes Required
+#### Changes Required
 
 Assuming our root cause analysis is correct:
 
@@ -151,13 +228,13 @@ Assuming our root cause analysis is correct:
 - Add `set_fee_bounds(min_bps: u32, max_bps: u32)` as a public contract method
 - Add `get_fee_bounds() -> (u32, u32)` as a public contract method to retrieve current bounds
 
-## Testing Strategy
+### Testing Strategy
 
-### Validation Approach
+#### Validation Approach
 
 The testing strategy follows a two-phase approach: first, surface counterexamples that demonstrate the bug on unfixed code, then verify the fix works correctly and preserves existing behavior.
 
-### Exploratory Bug Condition Checking
+#### Exploratory Bug Condition Checking
 
 **Goal**: Surface counterexamples that demonstrate the bug BEFORE implementing the fix. Confirm or refute the root cause analysis. If we refute, we will need to re-hypothesize.
 
@@ -175,7 +252,7 @@ The testing strategy follows a two-phase approach: first, surface counterexample
 - No error is returned for out-of-bounds proposals
 - The buggy behavior allows governance controls to be bypassed
 
-### Fix Checking
+#### Fix Checking
 
 **Goal**: Verify that for all inputs where the bug condition holds, the fixed function produces the expected behavior.
 
@@ -188,7 +265,7 @@ FOR ALL (min_bps, max_bps, proposed_bps) WHERE isBugCondition(proposed_bps) DO
 END FOR
 ```
 
-### Preservation Checking
+#### Preservation Checking
 
 **Goal**: Verify that for all inputs where the bug condition does NOT hold, the fixed function produces the same result as the original function.
 
@@ -215,7 +292,7 @@ END FOR
 5. **Commitment Preservation**: Verify that valid pending fees can still be committed via commit_fee
 6. **Fee Calculation Preservation**: Verify that committed fees are still applied correctly to charges and pay_per_use
 
-### Unit Tests
+#### Unit Tests
 
 - Test bounds retrieval (get_min_fee_bps, get_max_fee_bps) with unset values returning defaults
 - Test out-of-bounds proposal rejection for each bound violation case
@@ -224,7 +301,7 @@ END FOR
 - Test that InvalidFeeBps error is returned for bps > 10_000, not OutOfBoundsFee
 - Test set_fee_bounds function (if implemented) to verify bounds are stored correctly
 
-### Property-Based Tests
+#### Property-Based Tests
 
 - Generate random bounds (min_bps, max_bps) where min_bps <= max_bps <= 10_000
 - Generate random proposal values across the full range [0, 10_001]
@@ -233,10 +310,11 @@ END FOR
 - Verify that in-bounds proposals produce the same behavior as original code
 - Test with unset bounds to ensure defaults apply correctly
 
-### Integration Tests
+#### Integration Tests
 
 - Test the full fee governance flow: set bounds → propose valid fee → commit → verify fee is active
 - Test the full fee governance flow with rejection: set bounds → propose invalid fee → verify rejection → verify no state change
 - Test that after rejecting an out-of-bounds proposal, the next valid proposal can be accepted
 - Test boundary cases: min=max (exact value only), min=0 (any value up to max), max=10_000 (any value from min)
 - Test that existing pending fees work correctly after bounds are set
+
