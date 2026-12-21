@@ -78,6 +78,23 @@ export default [
       globals: { ...globals.browser, ...globals.node },
     },
     plugins: { "@typescript-eslint": tsPlugin, "react-hooks": reactHooks },
+    rules: {
+      ...typescriptRules,
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "CallExpression[callee.name='setInterval']",
+          message:
+            "Raw setInterval is banned. Use PollingManager or usePolling instead.",
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/services/PollingManager.ts"],
+    rules: {
+      "no-restricted-syntax": "off",
+    },
     rules: { ...typescriptRules, ...i18nRules },
   },
   {
