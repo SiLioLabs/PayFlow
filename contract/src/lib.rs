@@ -41,6 +41,8 @@ mod subscription_history;
 mod subscription_metadata;
 mod test;
 #[cfg(test)]
+#[path = "test/test_auth_matrix.rs"]
+mod test_auth_matrix;
 #[path = "test/test_freeze_matrix.rs"]
 mod test_freeze_matrix;
 #[cfg(test)]
