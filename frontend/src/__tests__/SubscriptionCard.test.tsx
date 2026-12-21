@@ -289,6 +289,28 @@ describe("SubscriptionCard", () => {
     mockSimulateCharge.mockResolvedValue("WouldSucceed");
   });
 
+  it("shows remaining cycles and end date from subscription terms", () => {
+    render(
+      <SubscriptionCard
+        subscription={createMockSubscription({
+          terms: {
+            max_cycles: 12,
+            end_at: 1_800_000_000,
+            charges_made: 7,
+          },
+        })}
+        userKey={mockUserKey}
+        onSign={mockOnSign}
+        onRefresh={mockOnRefresh}
+      />
+    );
+
+    expect(screen.getByText("Remaining cycles").parentElement).toHaveTextContent("5");
+    expect(screen.getByText("End date").parentElement).toHaveTextContent(
+      /1\/15\/2027/
+    );
+  });
+
   // ── computeAllowanceHealth unit tests ──────────────────────────────────────
 
   describe("computeAllowanceHealth", () => {

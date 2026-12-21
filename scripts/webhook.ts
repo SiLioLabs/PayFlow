@@ -16,6 +16,11 @@
  *   WEBHOOK_SECRET  Required. HMAC signing secret.
  *   WEBHOOK_TIMEOUT Optional. Per-attempt timeout in ms (default: 10 000).
  *   DLQ_PATH        Optional. Path to the DLQ NDJSON file (default: dlq.ndjson).
+ *   DLQ_BACKEND     Optional. Dead-letter queue storage backend: "file"
+ *                   (default, NDJSON at DLQ_PATH) or "sqlite" (table in the
+ *                   indexer database, shared across instances).
+ *   DLQ_DB_PATH     Optional. SQLite database path when DLQ_BACKEND=sqlite
+ *                   (default: indexer.db).
  *   MAX_RETRIES     Optional. Maximum delivery attempts (default: 3).
  *   WEBHOOK_LEGACY_SIGNATURE  Optional. "false" stops sending the legacy
  *                   body-only signature headers (default: sent).
@@ -43,12 +48,13 @@
  */
 
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { appendFileSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { fetchWithTimeout } from "./utils/fetchWithTimeout.js";
-import { appendJsonLine } from "./soroban-admin.js";
 import { logger } from "./logger.js";
+import { createDlqStore, type DlqStore } from "./dlq-store.js";
 import { z } from "zod";
+import { decodeEvent } from "./generated/contract-events.js";
 
 // ── Configuration ────────────────────────────────────────────────────────────
 
@@ -56,6 +62,8 @@ const WEBHOOK_URL    = process.env.WEBHOOK_URL ?? "";
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET ?? "";
 const TIMEOUT_MS     = parseInt(process.env.WEBHOOK_TIMEOUT ?? "10000", 10);
 const DLQ_PATH       = process.env.DLQ_PATH ?? "dlq.ndjson";
+const DLQ_BACKEND    = process.env.DLQ_BACKEND ?? "file";
+const DLQ_DB_PATH    = process.env.DLQ_DB_PATH ?? "indexer.db";
 const MAX_RETRIES    = parseInt(process.env.MAX_RETRIES ?? "3", 10);
 const SEND_LEGACY_SIGNATURE = process.env.WEBHOOK_LEGACY_SIGNATURE !== "false";
 
@@ -139,10 +147,35 @@ interface DlqEntry {
   attempts: number;
 }
 
-function writeDlqEntry(entry: DlqEntry): void {
+/** Default DLQ store, selected via DLQ_BACKEND / DLQ_PATH / DLQ_DB_PATH. */
+let _defaultDlqStore: DlqStore | null = null;
+
+function getDefaultDlqStore(): DlqStore {
+  if (_defaultDlqStore === null) {
+    _defaultDlqStore = createDlqStore({
+      backend: DLQ_BACKEND,
+      filePath: DLQ_PATH,
+      dbPath: DLQ_DB_PATH,
+    });
+  }
+  return _defaultDlqStore;
+}
+
+/** Override the DLQ store used by deliverWebhook (exported for tests). */
+export function setDlqStore(store: DlqStore | null): void {
+  _defaultDlqStore = store;
+}
+
+async function writeDlqEntry(entry: DlqEntry, store: DlqStore = getDefaultDlqStore()): Promise<void> {
   try {
-    appendFileSync(DLQ_PATH, JSON.stringify(entry) + "\n", "utf-8");
-    logger.error("Payload written to DLQ", { path: DLQ_PATH });
+    await store.append({
+      url: entry.url,
+      payload: entry.payload,
+      lastError: entry.lastError,
+      failedAt: entry.failedAt,
+      attempts: entry.attempts,
+    });
+    logger.error("Payload written to DLQ", { backend: store.backend });
   } catch (err) {
     logger.error("CRITICAL: failed to write to DLQ", { error: String(err) });
   }
@@ -215,7 +248,7 @@ export async function deliverWebhook(url: string, payload: unknown): Promise<voi
     }
   }
 
-  writeDlqEntry({
+  await writeDlqEntry({
     url,
     payload,
     lastError,
@@ -613,6 +646,45 @@ export async function dispatchWebhookEvent(
   );
 }
 
+// ── Typed contract event dispatch (#1651) ────────────────────────────────────
+
+/** Raw contract event shape as emitted by Soroban RPC / the indexer. */
+export interface RawContractEvent {
+  /** Event name / type, when known (e.g. "charged"). */
+  type?: string;
+  /** XDR-decoded topic values. */
+  topics?: unknown[];
+  /** XDR-decoded event data value. */
+  value?: unknown;
+}
+
+/**
+ * Decode an incoming contract event with the generated `decodeEvent`
+ * dispatcher and deliver the typed payload to subscribed endpoints.
+ *
+ * Known events are dispatched using the typed decoded payload. Unknown events
+ * are logged with structured context (raw topics/value plus the event type if
+ * available) and are never silently dropped.
+ */
+export async function dispatchContractEvent(
+  raw: RawContractEvent,
+  endpoints: WebhookEndpoint[],
+  dlqFile: string,
+): Promise<void> {
+  const decoded = decodeEvent(raw);
+
+  if (decoded.kind === "unknown") {
+    logger.warn("Unknown contract event received", {
+      eventType: raw.type ?? decoded.type ?? "unknown",
+      topics: raw.topics ?? [],
+      value: raw.value ?? null,
+    });
+    return;
+  }
+
+  await dispatchWebhookEvent(decoded.type, decoded.payload, endpoints, dlqFile);
+}
+
 // Exported for overriding in tests
 export let sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 export function setSleep(mock: (ms: number) => Promise<void>) {
@@ -620,15 +692,17 @@ export function setSleep(mock: (ms: number) => Promise<void>) {
 }
 
 async function writeConfigDlq(payload: unknown, config: WebhookConfig, error: string | null, attempts: number): Promise<void> {
-  const dlqEntry = {
-    timestamp: new Date().toISOString(),
-    destination: config.url, // Only save URL context, never the secret
-    error,
-    attempts,
-    payload,
-  };
+  // Preserve existing WebhookConfig.dlqFile behaviour: always a file-backed store
+  // at the configured path, regardless of DLQ_BACKEND.
+  const store = createDlqStore({ backend: "file", filePath: config.dlqFile });
   try {
-    await appendJsonLine(config.dlqFile, dlqEntry);
+    await store.append({
+      url: config.url, // Only save URL context, never the secret
+      payload,
+      lastError: error ?? "unknown",
+      failedAt: new Date().toISOString(),
+      attempts,
+    });
   } catch (dlqErr) {
     logger.error(`Failed to write to DLQ (${config.dlqFile}): ${dlqErr}`);
   }

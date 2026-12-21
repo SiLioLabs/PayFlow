@@ -13,6 +13,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { fetchEvents } from "../stellar";
 import { useClipboard } from "../hooks/useClipboard";
+import { useI18n } from "../i18n";
 import { buildReferralUrl, getReferrerFromSearch } from "../utils/subscribeLink";
 
 export { buildReferralUrl, getReferrerFromSearch } from "../utils/subscribeLink";
@@ -66,15 +67,18 @@ interface InlineCopyButtonProps {
 
 function InlineCopyButton({ text, ariaLabel }: InlineCopyButtonProps) {
   const { copied, copy } = useClipboard();
+  const { t } = useI18n();
   return (
     <button
       className="btn-secondary copy-btn referral-copy-btn"
       onClick={() => copy(text)}
       aria-label={ariaLabel}
-      title={copied ? "Copied!" : "Copy to clipboard"}
+      title={copied ? t("merchant.referral.copied") : t("merchant.referral.copyToClipboard")}
     >
       {copied ? <CheckIcon /> : <CopyIcon />}
-      <span className="referral-copy-btn__label">{copied ? "Copied!" : "Copy"}</span>
+      <span className="referral-copy-btn__label">
+        {copied ? t("merchant.referral.copied") : t("merchant.referral.copy")}
+      </span>
     </button>
   );
 }
@@ -89,6 +93,7 @@ interface Props {
 }
 
 export default function ReferralPanel({ publicKey, merchant }: Props) {
+  const { t } = useI18n();
   const [referredCount, setReferredCount] = useState<number | null>(null);
   const [loadingCount, setLoadingCount] = useState(false);
 
@@ -124,11 +129,11 @@ export default function ReferralPanel({ publicKey, merchant }: Props) {
   }, [publicKey]);
 
   return (
-    <section className="referral-panel card" aria-label="Referral program">
+    <section className="referral-panel card" aria-label={t("merchant.referral.ariaLabel")}>
       <div className="referral-panel__header">
-        <h3 className="referral-panel__title">Referral Program</h3>
+        <h3 className="referral-panel__title">{t("merchant.referral.title")}</h3>
         <p className="referral-panel__subtitle text-muted text-sm">
-          Share your referral link to invite others to PayFlow.
+          {t("merchant.referral.subtitle")}
         </p>
       </div>
 
@@ -139,60 +144,72 @@ export default function ReferralPanel({ publicKey, merchant }: Props) {
           role="alert"
           data-testid="self-referral-warning"
         >
-          ⚠ You cannot refer yourself — the contract rejects self-referral (error 11).
+          {t("merchant.referral.selfReferralWarning")}
         </div>
       )}
 
       {/* Referral code (user's own address) */}
       <div className="referral-panel__section">
-        <span className="referral-panel__label text-sm text-muted">Your referral code</span>
+        <span className="referral-panel__label text-sm text-muted">
+          {t("merchant.referral.yourReferralCode")}
+        </span>
         <div className="referral-panel__code-row">
           <code
             className="referral-panel__code"
             data-testid="referral-code"
-            aria-label="Your referral code"
+            aria-label={t("merchant.referral.yourReferralCode")}
           >
-            {publicKey ?? "Connect wallet to see your referral code"}
+            {publicKey ?? t("merchant.referral.connectWalletPrompt")}
           </code>
           {publicKey && (
-            <InlineCopyButton text={publicKey} ariaLabel="Copy referral code (wallet address)" />
+            <InlineCopyButton
+              text={publicKey}
+              ariaLabel={t("merchant.referral.copyReferralCodeAria")}
+            />
           )}
         </div>
       </div>
 
       {/* Share link */}
       <div className="referral-panel__section">
-        <span className="referral-panel__label text-sm text-muted">Share link</span>
+        <span className="referral-panel__label text-sm text-muted">
+          {t("merchant.referral.shareLink")}
+        </span>
         <div className="referral-panel__link-row">
           <a
             href={publicKey ? referralUrl : undefined}
             className="referral-panel__link text-sm"
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="Open referral link in new tab"
+            aria-label={t("merchant.referral.openLinkAria")}
             data-testid="referral-link"
           >
             {referralUrl}
           </a>
           {publicKey && (
-            <InlineCopyButton text={referralUrl} ariaLabel="Copy referral share link" />
+            <InlineCopyButton
+              text={referralUrl}
+              ariaLabel={t("merchant.referral.copyShareLinkAria")}
+            />
           )}
         </div>
       </div>
 
       {/* Referred count */}
       <div className="referral-panel__stats" aria-live="polite" aria-atomic="true">
-        <span className="referral-panel__stat-label text-sm text-muted">Users referred</span>
+        <span className="referral-panel__stat-label text-sm text-muted">
+          {t("merchant.referral.usersReferred")}
+        </span>
         <span
           className="referral-panel__stat-value"
           data-testid="referred-count"
           role="status"
           aria-label={
             loadingCount
-              ? "Loading referred count"
+              ? t("merchant.referral.loadingReferredCount")
               : referredCount === null
-                ? "Referred count unavailable"
-                : `${referredCount} users referred`
+                ? t("merchant.referral.referredCountUnavailable")
+                : t("merchant.referral.usersReferredCount", { count: referredCount })
           }
         >
           {loadingCount ? (

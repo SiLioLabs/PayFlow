@@ -1,13 +1,14 @@
 import React, { useCallback, useRef } from "react";
 import { useResponsive } from "../hooks/useResponsive";
+import { useI18n } from "../i18n";
 
 type Tab = "dashboard" | "subscribe" | "merchant" | "admin";
 
-const TAB_LABELS: Record<Tab, string> = {
-  dashboard: "Dashboard",
-  subscribe: "Subscribe",
-  merchant: "Merchant",
-  admin: "Admin",
+const TAB_LABEL_KEYS: Record<Tab, string> = {
+  dashboard: "common.tabs.dashboard",
+  subscribe: "common.tabs.subscribe",
+  merchant: "common.tabs.merchant",
+  admin: "common.tabs.admin",
 };
 
 interface Props {
@@ -18,6 +19,7 @@ interface Props {
 
 export default function TabBar({ tabs, activeTab, onTabChange }: Props) {
   const { isMobile } = useResponsive();
+  const { t } = useI18n();
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const handleKeyDown = useCallback(
@@ -55,7 +57,7 @@ export default function TabBar({ tabs, activeTab, onTabChange }: Props) {
   return (
     <nav
       className={`tab-bar${isMobile ? " tab-bar--mobile" : ""}`}
-      aria-label="Main navigation"
+      aria-label={t("common.tabs.mainNavigation")}
       role="tablist"
     >
       {tabs.map((t, index) => {
@@ -76,7 +78,7 @@ export default function TabBar({ tabs, activeTab, onTabChange }: Props) {
             // even if CSS is not yet loaded
             style={{ minHeight: 44, minWidth: 44 }}
           >
-            {TAB_LABELS[t]}
+            {t(TAB_LABEL_KEYS[t])}
           </button>
         );
       })}
