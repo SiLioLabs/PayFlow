@@ -469,7 +469,7 @@ Full command reference in [`docs/development/LOCAL-CHECKS.md`](development/LOCAL
 | --- | --- | --- |
 | Contract | `cd contract && cargo clippy -- -D warnings && cargo test` | All contract unit tests; benchmarks require `--features bench` (see [`docs/development/PERFORMANCE-BENCHMARKING.md`](development/PERFORMANCE-BENCHMARKING.md#regression-gating)) |
 | Frontend | `npm run typecheck`, then `cd frontend && npm run lint && npm run test` | Type-checking, linting, and the Vitest suite |
-| Scripts | `cd scripts && npm run typecheck && npm run lint && npm run lint:duplicates && node lint-duplicates.mjs && NODE_OPTIONS=--experimental-sqlite npm test` | Typecheck, lint, duplicate lint and tests for `scripts/` |
+| Scripts | `cd scripts && npm run typecheck && npm run lint && npm run lint:duplicates && npm test` | Typecheck, lint, duplicate lint and tests for `scripts/` |
 | Dependencies | `cargo audit --file contract/Cargo.lock --config audit.toml` and `npm audit --audit-level=high --omit=dev` | Dependency vulnerability audit |
 
 ### What requires manual testing

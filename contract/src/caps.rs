@@ -39,7 +39,7 @@ pub const PENDING_PROPOSAL_TTL_LEDGERS: u32 = 17_280;
 /// Maximum byte length of an optional administrative pause reason.
 ///
 /// Mirrors the merchant freeze-reason cap in `whitelist::freeze`; longer
-/// reasons are rejected with `ContractErrorExt::PauseReasonTooLong` (62).
+/// reasons are rejected with `ContractErrorExt::PauseReasonTooLong` (64).
 pub const MAX_PAUSE_REASON_BYTES: u32 = 128;
 
 /// Cap for the admin `batch_cancel` and `batch_pause_subscriptions` entrypoints.

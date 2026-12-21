@@ -4,6 +4,8 @@ This document describes the two pause mechanisms in FlowPay — `pause` (indefin
 
 Source of truth: `contract/src/lib.rs` (`pause`, `pause_until`, `resume`), `contract/src/storage.rs` (`extend_subscription_ttl`, `set_pause_expiry`, `get_pause_expiry`, `clear_pause_expiry`), `contract/src/charge_exec.rs` (`try_auto_resume`, `dry_run_skip_precheck`).
 
+Merchant freeze is a separate per-merchant gate, not a contract pause. See the [merchant freeze matrix](./MERCHANT-FREEZE.md) next to the pause matrix in [`docs/spec/LIFECYCLE-SPEC.md`](../spec/LIFECYCLE-SPEC.md#pause-matrix).
+
 ---
 
 ## Table of Contents
@@ -338,6 +340,7 @@ Full recovery steps: [`docs/ERROR-CODES.md`](../ERROR-CODES.md).
 - [STORAGE-AND-TTL.md — PauseExpiry row](./STORAGE-AND-TTL.md)
 - [BATCH-ESTIMATE-VS-LIVE.md](./BATCH-ESTIMATE-VS-LIVE.md) — auto-resume side-effects in estimate vs live paths
 - [EVENTS.md](../EVENTS.md) — `paused`, `resumed`, `subscription_auto_resumed` event shapes
+- [MERCHANT-FREEZE.md](./MERCHANT-FREEZE.md) — frozen-merchant behaviour matrix
 - [SUBSCRIBER-LIFECYCLE.md](../SUBSCRIBER-LIFECYCLE.md)
 - [`contract/src/charge_exec.rs`](../../contract/src/charge_exec.rs) — `try_auto_resume`, `dry_run_skip_precheck`
 - [`contract/src/storage.rs`](../../contract/src/storage.rs) — `extend_subscription_ttl`, `set_pause_expiry`
