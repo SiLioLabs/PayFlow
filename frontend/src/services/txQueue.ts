@@ -28,6 +28,8 @@ export interface TxEntry {
   retry: (() => Promise<void>) | null;
   /** Simulation fee/error preview captured before the wallet prompt. */
   preview?: TxSimulationPreview | null;
+  /** Optional per-payment nonce used for idempotent retries. */
+  nonce?: string | null;
 }
 
 export type TxQueueListener = (entries: TxEntry[], open: boolean) => void;
@@ -43,9 +45,57 @@ export interface PersistedTxEntry {
   timestamp: string;
   status: TxEntryStatus;
   error: string | null;
+  nonce?: string | null;
 }
 
 function loadPersisted(): { entries: TxEntry[]; panelOpen: boolean; nextId: number } {
+  if (typeof window === "undefined" || !window.localStorage) {
+    return { entries: [], panelOpen: false, nextId: 1 };
+  }
+  try {
+    const raw = window.localStorage.getItem(TX_QUEUE_STORAGE_KEY);
+    const panelRaw = window.localStorage.getItem(TX_PANEL_STORAGE_KEY);
+    if (!raw) return { entries: [], panelOpen: panelRaw === "true", nextId: 1 };
+    const parsed = JSON.parse(raw) as PersistedTxEntry[];
+    if (!Array.isArray(parsed)) return { entries: [], panelOpen: false, nextId: 1 };
+    const restored: TxEntry[] = parsed.map((e) => ({
+      ...e,
+      retry: null,
+      nonce: e.nonce ?? null,
+    }));
+    const maxId = restored.reduce((m, e) => Math.max(m, e.id), 0);
+    // Respect an explicit persisted panel state; only auto-open when the key
+    // was never written (legacy/first run with existing entries).
+    const panelOpenRestored = panelRaw === null ? restored.length > 0 : panelRaw === "true";
+    return {
+      entries: restored.slice(0, MAX_ENTRIES),
+      panelOpen: panelOpenRestored,
+      nextId: maxId + 1,
+    };
+  } catch {
+    return { entries: [], panelOpen: false, nextId: 1 };
+  }
+}
+
+function persist() {
+  if (typeof window === "undefined" || !window.localStorage) return;
+  try {
+    const toPersist: PersistedTxEntry[] = entries.map(
+      ({ id, operation, hash, timestamp, status, error, nonce }) => ({
+        id,
+        operation,
+        hash,
+        timestamp,
+        status,
+        error,
+        nonce: nonce ?? null,
+      })
+    );
+    window.localStorage.setItem(TX_QUEUE_STORAGE_KEY, JSON.stringify(toPersist));
+    window.localStorage.setItem(TX_PANEL_STORAGE_KEY, JSON.stringify(panelOpen));
+  } catch {
+    // localStorage unavailable or quota exceeded
+  }
   const parsed = storage.get<PersistedTxEntry[]>(TX_QUEUE_STORAGE_KEY, []);
   const panelRaw = storage.get<boolean | null>(TX_PANEL_STORAGE_KEY, null);
   if (!Array.isArray(parsed)) return { entries: [], panelOpen: false, nextId: 1 };
@@ -133,7 +183,8 @@ export function getPendingEntries(): TxEntry[] {
 export function enqueue(
   operation: string,
   retry: (() => Promise<void>) | null = null,
-  preview: TxSimulationPreview | null = null
+  preview: TxSimulationPreview | null = null,
+  nonce: string | null = null
 ): number {
   const id = nextId++;
   const entry: TxEntry = {
@@ -145,6 +196,7 @@ export function enqueue(
     error: null,
     retry,
     preview,
+    nonce,
   };
 
   // Prepend so newest is first; trim to MAX_ENTRIES.
@@ -181,6 +233,16 @@ export function setRetry(id: number, retry: () => Promise<void>): void {
 /** Return a snapshot of the current queue. */
 export function getEntries(): TxEntry[] {
   return [...entries];
+}
+
+/** Return a single entry by id, or null if not found. */
+export function getEntry(id: number): TxEntry | null {
+  return entries.find((e) => e.id === id) ?? null;
+}
+
+/** Return the persisted nonce for an entry, or null if none/not found. */
+export function getNonce(id: number): string | null {
+  return getEntry(id)?.nonce ?? null;
 }
 
 /** Return whether the panel is currently open. */

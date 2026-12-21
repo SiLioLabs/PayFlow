@@ -224,6 +224,7 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   "#21": "You have no withdrawable revenue yet.",
   "#24": "Destination already has an active subscription.",
   "#30": "Payments are temporarily paused by the contract administrator.",
+  "#58": "This nonce has already been used.",
   "#51": "You've already used your free trial with this merchant.",
   "#52": "Storage migration is not finished yet; process every account first.",
   "#53": "Keeper tip must be at most 5000 bps (half of the protocol fee).",
@@ -257,6 +258,18 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   // Pre-`initialize` admin reads now abort with the typed
   // `error(contract, #7)` (NotInitialized) instead of the old
   // "admin not set" host panic string, so no string key is needed here.
+  "merchantnotwhitelisted": "This merchant is not whitelisted. Ask the protocol admin to add them first.",
+  "merchant not whitelisted": "This merchant is not whitelisted. Ask the protocol admin to add them first.",
+  "zerobalanceavailable": "You have no withdrawable revenue yet.",
+  "noncealreadyused": "This nonce has already been used.",
+  "nonce already used": "This nonce has already been used.",
+  require_auth: "Wallet authorization required. Connect as the contract admin.",
+  entryexpired:
+    "Your subscription data has been archived by the Stellar network. Use Restore to recover it.",
+  archived:
+    "Your subscription data has been archived by the Stellar network. Use Restore to recover it.",
+  "-32700":
+    "Your subscription data has been archived by the Stellar network. Use Restore to recover it.",
   "merchantnotwhitelisted": "errors.contract.merchantNotWhitelisted",
   "merchant not whitelisted": "errors.contract.merchantNotWhitelisted",
   "zerobalanceavailable": "errors.contract.zeroBalanceAvailable",

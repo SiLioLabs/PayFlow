@@ -6,10 +6,11 @@ import { useAmountDisplay } from "../hooks/useAmountDisplay";
 import { type AmountUnit, stroopsToXlm, formatInteger } from "../utils/format";
 import { dailyLimitProgress } from "../utils/format";
 import { validateStroopAmount } from "../utils/validation";
+import { friendlyError } from "../utils/errors";
 import { useI18n } from "../i18n";
 
 interface PayPerUseFormProps {
-  onPay: (amount: bigint, recipient?: string) => Promise<void>;
+  onPay: (amount: bigint, recipient?: string, nonce?: bigint) => Promise<void>;
   loading: boolean;
   isPaused?: boolean;
   disabled?: boolean;
@@ -75,6 +76,11 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
     const [amount, setAmount] = useState("");
     const [recipient, setRecipient] = useState("");
     const [recipientError, setRecipientError] = useState<string | null>(null);
+    const [submitError, setSubmitError] = useState<string | null>(null);
+    // Nonce for the current intended payment. Generated once when the user
+    // initiates a payment and reused across retries of the same queued tx so
+    // the contract's idempotent `pay_per_use_with_nonce` can dedupe charges.
+    const pendingNonceRef = React.useRef<bigint | null>(null);
 
     // Note (Issue #1263): Synchronous validation via useMemo is the single authoritative source of truth.
     // The previous debounced error state and effect were deliberately removed to eliminate lag and prevent duplicate error rendering.
@@ -135,6 +141,20 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
       setRecipientError(validateRecipient(value, t));
     }
 
+    function generateNonce(): bigint {
+      // 63-bit random nonce derived from crypto randomness, falling back to
+      // time-based randomness when unavailable.
+      const cryptoObj = typeof globalThis !== "undefined" ? globalThis.crypto : undefined;
+      if (cryptoObj && typeof cryptoObj.getRandomValues === "function") {
+        const buf = new Uint32Array(2);
+        cryptoObj.getRandomValues(buf);
+        const hi = BigInt(buf[0] & 0x7fffffff);
+        const lo = BigInt(buf[1]);
+        return (hi << 32n) | lo;
+      }
+      return BigInt(Date.now()) * 1000n + BigInt(Math.floor(Math.random() * 1000));
+    }
+
     async function handleSubmit() {
       if (convertedStroops === null || payDisabled || exceedsRemaining) return;
       const trimmedRecipient = recipient.trim();
@@ -149,12 +169,26 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
       if (remaining !== null && stroops > remaining) {
         return;
       }
-      if (trimmedRecipient) {
-        await onPay(stroops, trimmedRecipient);
-      } else {
-        await onPay(stroops);
+      setSubmitError(null);
+      // Reuse the pending nonce for retries of the same intended payment;
+      // only generate a fresh one once the previous payment succeeded.
+      if (pendingNonceRef.current === null) {
+        pendingNonceRef.current = generateNonce();
       }
-      setAmount("");
+      const nonce = pendingNonceRef.current;
+      try {
+        if (trimmedRecipient) {
+          await onPay(stroops, trimmedRecipient, nonce);
+        } else {
+          await onPay(stroops, undefined, nonce);
+        }
+        pendingNonceRef.current = null;
+        setAmount("");
+      } catch (err) {
+        const raw = err instanceof Error ? err.message : String(err);
+        const friendly = friendlyError(raw);
+        setSubmitError(friendly);
+      }
     }
 
     const payAriaLabel = disabled
@@ -324,6 +358,11 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
         {limitError && (
           <p className="text-error" data-testid="ppu-limit-error" role="alert">
             {limitError}
+          </p>
+        )}
+        {submitError && (
+          <p className="text-error" data-testid="ppu-submit-error" role="alert">
+            {submitError}
           </p>
         )}
       </div>
