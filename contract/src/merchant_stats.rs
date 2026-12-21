@@ -198,6 +198,7 @@ pub fn increment_revenue_with_daily(env: &Env, merchant: &Address, amount: i128)
     let dropped = if len >= MAX_REVENUE_HISTORY {
         // Safety: `len >= MAX_REVENUE_HISTORY` (100), so index 0 is in range.
         let oldest = history.get(0).unwrap_optimized();
+        let oldest = history.get(0).unwrap();
         history = history.slice(len - (MAX_REVENUE_HISTORY - 1)..len);
         Some(oldest)
     } else {
@@ -675,6 +676,10 @@ fn aggregate_from_history(history: &Vec<i128>, total: i128) -> MerchantRevenueAg
     for i in 1..count {
         // Safety: `i < count == history.len()` by the loop range.
         let val = history.get(i).unwrap_optimized();
+    let mut min_charge = history.get(0).unwrap();
+    let mut max_charge = min_charge;
+    for i in 1..count {
+        let val = history.get(i).unwrap();
         if val < min_charge {
             min_charge = val;
         }
