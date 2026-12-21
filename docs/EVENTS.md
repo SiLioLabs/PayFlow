@@ -4,9 +4,9 @@ This document provides a complete reference for all events emitted by the FlowPa
 
 > **Building on these events?** This file is the payload/schema reference. For polling Soroban RPC, deduplication, reaction patterns (keeper / analytics / notifications / reconciliation), ordering, and reliability, see the companion cookbook: [`docs/EVENT-DRIVEN-GUIDE.md`](EVENT-DRIVEN-GUIDE.md). For delivering events over signed HTTP webhooks with retries and dead-letter queues, see [`docs/WEBHOOKS.md`](WEBHOOKS.md). Reference scripts: [`scripts/watch-events.ts`](../scripts/watch-events.ts), [`scripts/replay-events.ts`](../scripts/replay-events.ts).
 
-> **Catalog version:** Synchronized with `contract/src/events.rs` and `contract/src/multi_subscription.rs` as of 2026-12-20. Every event emitted by the contract is documented below.
+> **Catalog version:** Synchronized with `contract/src/events.rs` and `contract/src/multi_subscription.rs` as of 2026-12-21. Every event emitted by the contract is documented below.
 >
-> **Schema version markers:** Most `events.rs` helpers call `publish_versioned()`, which appends a trailing `"v2"` topic. `charged` appends `"v3"`. Five legacy/unversioned helpers (`refunded`, `charge_skipped`, `keeper_tip_bps_set`, `keeper_tip`, and `migration_progress`) append no marker. Events in `multi_subscription.rs` (`sub_id_created`, `sub_id_cancelled`, `sub_id_paid`) use Soroban `#[contractevent]` encoding.
+> **Schema version markers:** Most `events.rs` helpers call `publish_versioned()`, which appends a trailing `"v2"` topic. `charged` appends `"v3"`. Five legacy/unversioned helpers (`refunded`, `charge_skipped`, `keeper_tip_bps_set`, `keeper_tip`, and `migration_progress`) append no marker. Events in `multi_subscription.rs` (`sub_id_created`, `sub_id_cancelled`, `sub_id_paid`, `sub_id_completed`, `sub_id_refunded`, `sub_id_cancelled_refund`) use Soroban `#[contractevent]` encoding.
 
 ## Permanent abbreviated topics
 
@@ -316,6 +316,32 @@ Events related to subscription lifecycle transitions.
       pub user: Address,
       #[topic]
       pub id: u64,
+  }
+  ```
+
+### sub_id_completed
+
+- **Trigger**: A by-ID scheduled charge reaches `max_cycles` or `end_at`.
+- **Topic keys**: `["sub_id_completed", user, id]`
+- **Payload schema**: `{ charges_made: u32 }`
+
+### sub_id_cancelled_refund
+
+- **Trigger**: `cancel_subscription_and_refund_prorated()` successfully cancels one ID.
+- **Topic keys**: `["sub_id_cancelled_refund", user, id]`
+- **Payload schema**: `{ amount: i128 }`
+
+### sub_id_refunded
+
+- **Trigger**: `refund_last_charge_by_id()` reverses one scheduled charge.
+- **Topic keys**: `["sub_id_refunded", user, id]`
+- **Payload schema**:
+  ```rust
+  {
+    amount: i128,
+    fee: i128,
+    net: i128,
+    charged_at: u64
   }
   ```
 - **JSON example**:

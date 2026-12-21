@@ -51,6 +51,7 @@
  *   62 AmountBelowMinimum              (ContractErrorExt)
  *   62 PauseReasonTooLong             (ContractErrorExt)
  *   63 PendingProposalExpired        (ContractErrorExt)
+ *   64 ReferralRewardAlreadyWithdrawn (ContractErrorExt)
  *   64 InvalidGracePeriodBounds      (ContractErrorExt)
  *   65 MerchantGracePeriodOutOfBounds (ContractErrorExt)
  *   56 SubscriptionIdAlreadyExists    (ContractErrorExt)
@@ -164,6 +165,8 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   "error(contract, #62)": "Amount is below the contract's configured minimum.",
   // 63 `PendingProposalExpired` — commit_fee after the fee proposal TTL elapsed.
   "error(contract, #63)": "The pending fee proposal expired; propose it again and commit promptly.",
+  // 64 `ReferralRewardAlreadyWithdrawn` — the by-ID refund cannot reverse a paid reward.
+  "error(contract, #64)": "This charge cannot be refunded because its referral reward was already withdrawn.",
   // 64 `InvalidGracePeriodBounds` — set_grace_period_bounds with min > max or max above u64::MAX / 2.
   "error(contract, #64)": "Grace period bounds are invalid: the minimum must not exceed the maximum.",
   // 65 `MerchantGracePeriodOutOfBounds` — set_merchant_grace_period outside admin bounds.

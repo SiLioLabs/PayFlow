@@ -126,6 +126,47 @@ pub fn remove_subscription_terms(env: &Env, user: &Address) {
         .remove(&DataKey::SubscriptionTerms(user.clone()));
 }
 
+/// Returns terms scoped to one subscription ID. ID zero preserves the legacy
+/// terms key so existing deployments keep their stored data readable.
+pub fn get_subscription_terms_by_id(
+    env: &Env,
+    user: &Address,
+    id: u64,
+) -> Option<SubscriptionTerms> {
+    if id == 0 {
+        get_subscription_terms(env, user)
+    } else {
+        env.storage()
+            .persistent()
+            .get(&DataKey::SubscriptionTermsById(user.clone(), id))
+    }
+}
+
+pub fn set_subscription_terms_by_id(
+    env: &Env,
+    user: &Address,
+    id: u64,
+    terms: &SubscriptionTerms,
+) {
+    if id == 0 {
+        set_subscription_terms(env, user, terms);
+    } else {
+        env.storage()
+            .persistent()
+            .set(&DataKey::SubscriptionTermsById(user.clone(), id), terms);
+    }
+}
+
+pub fn remove_subscription_terms_by_id(env: &Env, user: &Address, id: u64) {
+    if id == 0 {
+        remove_subscription_terms(env, user);
+    } else {
+        env.storage()
+            .persistent()
+            .remove(&DataKey::SubscriptionTermsById(user.clone(), id));
+    }
+}
+
 #[cfg(test)]
 pub fn set_token(env: &Env, token: &Address) {
     env.storage().instance().set(&DataKey::Token, token);

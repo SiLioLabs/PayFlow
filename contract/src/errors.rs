@@ -187,6 +187,9 @@ pub enum ContractErrorExt {
     /// Distinct from `NoPendingProposal` (23), which means no proposal was ever
     /// staged (or the proposal was explicitly overwritten/removed).
     PendingProposalExpired = 63,
+    /// A by-ID charge's referral reward was already withdrawn, so its original
+    /// fee accounting cannot be reversed safely.
+    ReferralRewardAlreadyWithdrawn = 64,
     /// Returned by `set_grace_period_bounds` when `min_seconds > max_seconds`
     /// or `max_seconds` exceeds the overflow-safe grace cap.
     InvalidGracePeriodBounds = 64,

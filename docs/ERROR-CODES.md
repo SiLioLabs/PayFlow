@@ -86,6 +86,7 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 64   | `PlanDeprecated`            | State        | `subscribe_to_plan` or `update_plan` targets a deprecated plan |
 | 62   | `AmountBelowMinimum`        | Validation   | Recurring or pay-per-use amount below the configured floor |
 | 63   | `PendingProposalExpired`    | State        | `commit_fee` after the pending fee proposal's TTL elapsed |
+| 64   | `ReferralRewardAlreadyWithdrawn` | State   | By-ID last-charge refund after the associated referral reward was withdrawn |
 | 64   | `InvalidGracePeriodBounds`  | Validation   | `set_grace_period_bounds` with `min > max` or `max > u64::MAX / 2` |
 | 65   | `MerchantGracePeriodOutOfBounds` | Validation | `set_merchant_grace_period` outside admin-configured bounds |
 | 64   | `PauseReasonTooLong`        | Validation   | Contract pause reason > 128 bytes |
@@ -1135,6 +1136,16 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 
 **Prevention:** Do not stage a fee proposal until the collector, bps, and bounds review are ready. Re-proposing overwrites the marker and restarts the TTL window.
 
+### 64 — `ReferralRewardAlreadyWithdrawn`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `refund_last_charge_by_id` targets a charge whose referral reward has already been withdrawn. |
+| **Immediate cause** | Reversing the charge would leave the referrer with a paid reward while removing the corresponding protocol-fee accounting. |
+
+**Recovery:** The merchant can issue a separate goodwill payment. The contract keeps the original charge and referral records intact.
+
+---
 ### 64 — `PauseReasonTooLong`
 
 | Field               | Detail |

@@ -155,6 +155,11 @@ pub enum DataKey {
     ContractPauseInfo,
     // Ledger sequence at which a `PendingFee` proposal expires; instance storage
     PendingFeeExpiresAt,
+    // Per-subscription options and refund snapshots for non-legacy IDs.
+    SubscriptionTermsById(Address, u64),
+    SubscriptionMetaById(Address, u64),
+    LastChargeById(Address, u64),
+    ReferralRewardChargeCountById(Address, u64),
     // Feature: detailed charge-history records (issue #1597)
     ChargeHistoryV2(Address),
     // Optional on-chain merchant profile (issue #1599)
@@ -302,6 +307,14 @@ pub struct LastChargeRecord {
     pub charged_at: u64,
 }
 
+/// Last-charge accounting for a by-ID subscription, including referral rewards
+/// so a refund can reverse the fee split and the subscription-scoped reward.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ByIdLastChargeRecord {
+    pub charge: LastChargeRecord,
+    pub referrer: Option<Address>,
+    pub referral_reward: i128,
 /// One charge-history entry: the timestamp plus the gross amount charged and
 /// the protocol fee booked for that charge. Stored under
 /// `DataKey::ChargeHistoryV2` (schema v5). Legacy `Vec<u64>` entries under
