@@ -37,7 +37,7 @@ PayFlow is the product and repository name. It is a decentralized subscription a
 
 - Rust 1.84+ with `wasm32v1-none` target.
 - Soroban CLI.
-- Node.js 18+.
+- Node.js 22.13.0+.
 
 ### Root Commands (using `package.json` scripts)
 

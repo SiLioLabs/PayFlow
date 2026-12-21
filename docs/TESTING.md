@@ -54,7 +54,7 @@ FlowPay tests use the Soroban SDK test utilities:
 
 ## Benchmarks
 
-The benchmark suite lives in [contract/src/bench.rs](../contract/src/bench.rs). It measures instruction cost for the core contract paths:
+The benchmark suite lives in [contract/src/test/bench.rs](../contract/src/test/bench.rs). It measures instruction cost for the core contract paths:
 
 - `bench_subscribe()`
 - `bench_charge()`
@@ -66,10 +66,10 @@ These are not functional tests. They measure CPU and memory cost so regressions 
 
 ### How to run benchmarks
 
-Run the benchmark tests with nocapture so the printed results stay visible:
+Run the benchmark tests with the `bench` feature and `nocapture` so the printed results stay visible:
 
 ```bash
-cargo test -p flowpay bench -- --nocapture
+cargo test -p flowpay --features bench bench -- --nocapture
 ```
 
 That runs the benchmark functions and prints the measured CPU instructions and memory bytes for each one.
@@ -113,7 +113,7 @@ Units:
 
 ### Adding a new benchmark
 
-1. Add a new `#[test]` function in [contract/src/bench.rs](../contract/src/bench.rs).
+1. Add a new `#[test]` function in [contract/src/test/bench.rs](../contract/src/test/bench.rs).
 2. Use the shared `bench_setup()` helper so the new benchmark matches the others.
 3. Reset the budget immediately before the call you want to measure.
 4. Print CPU and memory numbers with a stable label.
@@ -146,11 +146,27 @@ The test suite covers:
 - Charge history
 - TTL extension
 
+## Contract test layout
+
+All standalone test sources are grouped under [`contract/src/test/`](../contract/src/test/).
+[`contract/src/test/README.md`](../contract/src/test/README.md) describes every
+file. Production modules remain directly under `contract/src/`; test-only
+modules are selected with `#[cfg(test)]` (and `bench` additionally requires its
+Cargo feature). The module names declared in `lib.rs` are unchanged, preserving
+libtest test names and generated snapshot filenames.
+
+The grouped unit-test module is `test/mod.rs` with its included files beside it.
+End-to-end scenarios, keeper and migration tests, pause-matrix tests,
+subscription-limit tests, and benchmarks are separate modules in the same
+directory.
+
 ---
 
 ## Writing New Tests
 
-Add new tests to `contract/src/test.rs`. Prefer the shared `setup()` helper to avoid boilerplate.
+Add new grouped tests to `contract/src/test/` and include them from
+[`contract/src/test/mod.rs`](../contract/src/test/mod.rs). Prefer the shared
+`setup()` helper to avoid boilerplate.
 
 ### Template
 
@@ -451,9 +467,9 @@ Full command reference in [`docs/development/LOCAL-CHECKS.md`](development/LOCAL
 
 | Area | Command | Covers |
 | --- | --- | --- |
-| Contract | `cd contract && cargo clippy -- -D warnings && cargo test` | All contract unit tests **and** the benchmark tests in `bench.rs` (they're plain `#[test]` functions, so `cargo test` runs them too — see [`docs/development/PERFORMANCE-BENCHMARKING.md`](development/PERFORMANCE-BENCHMARKING.md#regression-gating)) |
+| Contract | `cd contract && cargo clippy -- -D warnings && cargo test` | All contract unit tests; benchmarks require `--features bench` (see [`docs/development/PERFORMANCE-BENCHMARKING.md`](development/PERFORMANCE-BENCHMARKING.md#regression-gating)) |
 | Frontend | `npm run typecheck`, then `cd frontend && npm run lint && npm run test` | Type-checking, linting, and the Vitest suite |
-| Scripts | `cd scripts && npm run typecheck && npm run lint && npm run lint:duplicates && node lint-duplicates.mjs && NODE_OPTIONS=--experimental-sqlite npm test` | Typecheck, lint, duplicate lint and tests for `scripts/` |
+| Scripts | `cd scripts && npm run typecheck && npm run lint && npm run lint:duplicates && npm test` | Typecheck, lint, duplicate lint and tests for `scripts/` |
 | Dependencies | `cargo audit --file contract/Cargo.lock --config audit.toml` and `npm audit --audit-level=high --omit=dev` | Dependency vulnerability audit |
 
 ### What requires manual testing
@@ -466,7 +482,7 @@ None of the local checks above touch a real network. That means the following ar
 
 ### Adding a new test
 
-- **A new contract unit or benchmark test**: add it to `contract/src/test.rs` (or `bench.rs`) — it's picked up automatically by `cargo test`.
+- **A new contract unit or benchmark test**: add it under `contract/src/test/` and wire it into `mod.rs` (benchmarks require `--features bench`).
 - **A new frontend unit test**: add it under `frontend/src/__tests__/` — picked up automatically by Vitest's default discovery when you run `cd frontend && npm run test`.
 - **A new integration/E2E/keeper check**: these require live testnet access and a funded account. Automating any of them means provisioning a CI secret for a funded testnet keypair and accepting real network flakiness in CI — treat this as a deliberate infrastructure decision, not a drop-in workflow step, and discuss it in an issue before implementing it.
 

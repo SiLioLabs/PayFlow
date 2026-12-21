@@ -18,6 +18,7 @@ This guide covers developer setup, coding conventions, testing guidelines, styli
   - [What to Test](#what-to-test)
   - [Example Test Snippet](#example-test-snippet)
   - [Running Tests](#running-tests)
+  - [End-to-End Tests (Playwright)](#end-to-end-tests-playwright)
 - [Styling & CSS Design Tokens](#styling--css-design-tokens)
 - [Accessibility Requirements (a11y)](#accessibility-requirements-a11y)
 - [Pull Request Checklist](#pull-request-checklist)
@@ -28,8 +29,8 @@ This guide covers developer setup, coding conventions, testing guidelines, styli
 ## Local Development Setup
 
 ### Prerequisites
-- Node.js 18+ (Node 20+ recommended)
-- npm 9+
+- Node.js 22.13.0+
+- npm 10+
 - A Stellar wallet browser extension for testing (Freighter recommended)
 
 ### Quick Start
@@ -193,6 +194,32 @@ cd frontend && npm test
 cd frontend && npm test -- src/__tests__/SubscribeForm.test.tsx
 ```
 
+### End-to-End Tests (Playwright)
+
+The end-to-end suite lives in `frontend/e2e/` and uses Playwright with mocked wallet and RPC layers (`frontend/e2e/rpc-mock.ts`), so no network access or real wallet extension is required.
+
+```bash
+# 1. Install Playwright browsers (one-time setup)
+cd frontend && npx playwright install
+
+# 2. Run the full e2e suite
+cd frontend && npx playwright test
+
+# 3. Run a single spec file
+cd frontend && npx playwright test e2e/flows.spec.ts
+```
+### Contract Error Code Conformance
+
+Contract error codes are documented in [`docs/ERROR-CODES.md`](../docs/ERROR-CODES.md) and surfaced to users through `frontend/src/utils/errors.ts`. A Vitest conformance test parses the documented codes and asserts that every one has a user-facing message and an i18n key.
+
+When adding or changing a contract error code, you must:
+
+1. Add the code to `docs/ERROR-CODES.md`.
+2. Map it to a message in `frontend/src/utils/errors.ts`.
+3. Add the corresponding i18n key to `frontend/src/i18n/en.ts`.
+
+The test fails with a message naming any code that is missing a message or i18n key, so unmapped codes cannot ship silently.
+
 ---
 
 ## Styling & CSS Design Tokens
@@ -237,6 +264,7 @@ Before submitting a frontend PR, confirm:
 - [ ] **Architecture**: Components do not import `@stellar/stellar-sdk` directly; all on-chain logic uses `src/stellar.ts`.
 - [ ] **Single Source of Truth**: Validation rules and limits respect `constants.ts` and `useFormValidation.ts`.
 - [ ] **Tests**: Added or updated Vitest + RTL tests covering new behavior.
+- [ ] **Error Codes**: Any new contract error code is documented in `docs/ERROR-CODES.md`, mapped in `frontend/src/utils/errors.ts`, and has an i18n key in `frontend/src/i18n/en.ts` (enforced by the error-code conformance test).
 - [ ] **Styling**: Styling uses CSS custom properties (`var(--*)`) and renders correctly in light and dark themes.
 - [ ] **Accessibility**: Interactive elements are keyboard navigable and properly labeled for screen readers.
 - [ ] **Quality Gates**: `npm run lint`, `npm run typecheck`, and `npm test` pass with zero errors.

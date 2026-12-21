@@ -181,4 +181,16 @@ pub enum ContractErrorExt {
     /// Returned when a deprecated plan is used for `subscribe_to_plan` or
     /// changed by `update_plan`.
     PlanDeprecated = 64,
+    /// Returned when a recurring or pay-per-use amount is below the configured floor.
+    AmountBelowMinimum = 62,
+    /// Returned by `commit_fee` when the temporary fee proposal has expired.
+    /// Distinct from `NoPendingProposal` (23), which means no proposal was ever
+    /// staged (or the proposal was explicitly overwritten/removed).
+    PendingProposalExpired = 63,
+    /// Returned when a contract-pause reason exceeds `MAX_PAUSE_REASON_BYTES`.
+    PauseReasonTooLong = 64,
+    /// Returned when a merchant profile display name exceeds its length cap.
+    MerchantNameTooLong = 65,
+    /// Returned when a merchant profile metadata hash exceeds its length cap.
+    MerchantMetadataHashTooLong = 66,
 }

@@ -2,8 +2,8 @@ use soroban_sdk::{Address, Env, Symbol, Vec};
 
 use crate::errors::ContractError;
 use crate::{
-    BillingState, DataKey, LastChargeRecord, StorageEntryFootprint, StorageFootprint, Subscription,
-    SubscriptionTerms, SUBSCRIPTION_TTL_LEDGERS,
+    BillingState, ContractPauseInfo, DataKey, LastChargeRecord, StorageEntryFootprint,
+    StorageFootprint, Subscription, SubscriptionTerms, SUBSCRIPTION_TTL_LEDGERS,
 };
 
 /// Number of per-subscriber keys reported by [`get_storage_footprint`].
@@ -172,6 +172,32 @@ pub fn set_contract_paused(env: &Env, paused: bool) {
         .set(&DataKey::ContractPaused, &paused);
 }
 
+/// Records who paused the contract, when, and why (issue #1616).
+pub fn set_contract_pause_info(env: &Env, info: &ContractPauseInfo) {
+    env.storage()
+        .instance()
+        .set(&DataKey::ContractPauseInfo, info);
+}
+
+/// Returns the pause provenance recorded by the latest pause, if still paused.
+pub fn get_contract_pause_info(env: &Env) -> Option<ContractPauseInfo> {
+    env.storage()
+        .instance()
+        .get(&DataKey::ContractPauseInfo)
+}
+
+/// Returns the optional reason from the latest pause, or `None` when unpaused.
+pub fn get_pause_reason(env: &Env) -> Option<soroban_sdk::String> {
+    get_contract_pause_info(env).and_then(|info| info.reason)
+}
+
+/// Clears pause provenance on unpause so stale reasons are never reported.
+pub fn clear_contract_pause_info(env: &Env) {
+    env.storage()
+        .instance()
+        .remove(&DataKey::ContractPauseInfo);
+}
+
 pub fn set_pause_expiry(env: &Env, user: &Address, expiry: u64) {
     env.storage()
         .persistent()
@@ -331,7 +357,7 @@ fn temporary_ttl(_env: &Env, _key: &DataKey) -> u32 {
 pub fn get_storage_footprint(env: &Env, user: &Address) -> StorageFootprint {
     let mut entries = Vec::new(env);
 
-    let mut push_persistent = |name: &str, key: DataKey| {
+    fn push_persistent(env: &Env, entries: &mut Vec<StorageEntryFootprint>, name: &str, key: DataKey) {
         entries.push_back(StorageEntryFootprint {
             key: Symbol::new(env, name),
             present: env.storage().persistent().has(&key),
@@ -346,6 +372,29 @@ pub fn get_storage_footprint(env: &Env, user: &Address) -> StorageFootprint {
     push_persistent("pause_expiry", DataKey::PauseExpiry(user.clone()));
     push_persistent("terms", DataKey::SubscriptionTerms(user.clone()));
     push_persistent("plan_binding", DataKey::SubscriptionPlanRef(user.clone()));
+    }
+    push_persistent(env, &mut entries, "subscription", subscription_key(env, user));
+    push_persistent(env, &mut entries, "referral", DataKey::Referral(user.clone()));
+    push_persistent(env, &mut entries, "metadata", DataKey::SubscriptionMeta(user.clone()));
+
+    // Charge history has two on-chain shapes during the v4 -> v5 transition:
+    // legacy `ChargeHistory` (Vec<u64>) and `ChargeHistoryV2`
+    // (Vec<ChargeRecord>). Report them as one logical per-user entry.
+    let legacy_history = DataKey::ChargeHistory(user.clone());
+    let detailed_history = DataKey::ChargeHistoryV2(user.clone());
+    let has_detailed = env.storage().persistent().has(&detailed_history);
+    entries.push_back(StorageEntryFootprint {
+        key: Symbol::new(env, "charge_history"),
+        present: has_detailed || env.storage().persistent().has(&legacy_history),
+        ttl_ledgers: if has_detailed {
+            persistent_ttl(env, &detailed_history)
+        } else {
+            persistent_ttl(env, &legacy_history)
+        },
+    });
+    push_persistent(env, &mut entries, "index_slot", DataKey::SubscriberIndexSlot(user.clone()));
+    push_persistent(env, &mut entries, "pause_expiry", DataKey::PauseExpiry(user.clone()));
+    push_persistent(env, &mut entries, "terms", DataKey::SubscriptionTerms(user.clone()));
 
     // `last_charge` and `last_skip` share one underlying `BillingState` key, so
     // their presence flags read the inner options while reporting that key's

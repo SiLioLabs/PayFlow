@@ -15,7 +15,7 @@ It contains everything the indexer needs: the `events` and `meta` tables (includ
 
 ## Prerequisites
 
-- Node 22+ and `npm ci` in `scripts/` (uses `node:sqlite`).
+- Node.js 22.13.0+ and `npm ci` in `scripts/` (uses `node:sqlite`).
 - Read access to the database and write access to the backup/destination directories.
 - Enough free disk for the database plus a safety copy of the one being replaced.
 - For restores: the ability to stop the indexer and any API/reader processes (`indexer-api.ts`, dashboards).
@@ -29,7 +29,74 @@ npx tsx backup-indexer-db.ts backup --db data/events.db --out /mnt/backups/event
 
 Expected output ends with `✓ Integrity check passed`, `✓ Checksum written` and
 `✓ Backup completed successfully`. Schedule it (cron/systemd timer) and copy both
-files off the host. Test backups by restoring them (below) — an untested backup is not a backup.
+files off the host (or use the upload hook below). Test backups by restoring them
+(below) — an untested backup is not a backup.
+
+## Retention pruning (`--keep N`)
+
+Pass `--keep N` to keep only the `N` newest backups in the output directory and delete
+the rest:
+
+```bash
+npx tsx backup-indexer-db.ts backup --db data/events.db --out /mnt/backups/events-$(date -u +%F).db --keep 14
+```
+
+- **What is deleted**: only files matching the backup naming pattern (`*.db`) in the
+  destination directory, together with their matching `*.db.sha256` checksum files.
+  Nothing else in the directory is touched.
+- **Ordering**: backups are ordered by the timestamp embedded in the file name (falling
+  back to modification time), newest first. The backup just written always counts as
+  one of the `N` kept, so `--keep 1` leaves only the new backup.
+- **Safety**: pruning runs *after* the new backup has been written, integrity-checked and
+  its checksum written, so a failed backup never deletes older good copies. The newest
+  backup is never deleted. If pruning fails (e.g. permissions), the backup itself is
+  still reported as successful and the error is logged.
+- Without `--keep`, no pruning is performed and old backups accumulate.
+
+## Uploading off-host
+
+Backups can be shipped off the host after they are written and verified. Two options:
+
+### S3-compatible storage (env vars)
+
+Set the following environment variables (any S3-compatible endpoint, e.g. AWS S3, MinIO,
+Backblaze B2, R2):
+
+```bash
+export BACKUP_S3_BUCKET=my-indexer-backups
+export BACKUP_S3_PREFIX=events/            # optional key prefix
+export BACKUP_S3_ENDPOINT=https://s3.example.com   # omit for AWS S3
+export BACKUP_S3_REGION=us-east-1
+export BACKUP_S3_ACCESS_KEY_ID=...
+export BACKUP_S3_SECRET_ACCESS_KEY=...
+```
+
+When `BACKUP_S3_BUCKET` is set, the backup script uploads both the `.db` and its
+`.sha256` file to `s3://<bucket>/<prefix><filename>`.
+
+### Custom upload command (`--upload-command`)
+
+For any other target, pass a shell command template. It is run once per file with the
+placeholders substituted:
+
+```bash
+npx tsx backup-indexer-db.ts backup --db data/events.db --out /mnt/backups/events-$(date -u +%F).db \
+  --upload-command 'rclone copy {file} remote:indexer-backups/'
+```
+
+- `{file}` — absolute path of the file being uploaded (the `.db`, then the `.sha256`).
+- `{checksum}` — absolute path of the matching `.sha256` file.
+- `{name}` — base file name.
+- A non-zero exit status fails the upload step and is reported in the summary.
+
+### Post-upload verification
+
+After uploading, the script re-reads the remote copy (or the local file when the upload
+command does not support reading back) and compares its SHA-256 against the checksum
+written locally. A mismatch is reported as an error and the backup is marked as **not
+verified off-host** — do not rely on it until the upload is repeated. The summary line
+`✓ Upload verified` confirms the remote copy matches.
+=======
 
 ## Verifying a backup without restoring
 
@@ -92,6 +159,22 @@ On any refusal or failure the existing database is left untouched and temporary 
   `horizon-backfill.ts` (see "Ledger gaps and backfill" in `scripts/README.md`, if available in your version).
 - **Restoring on a new host**: install, `npm ci`, copy the backup + `.sha256`, restore with `--db` pointing at the new
   data directory (it is created if missing).
+- **Restoring from a remote copy** (S3 or other off-host storage):
+  1. Download **both** the backup and its `.sha256` file into the same directory, keeping the original file names:
+     ```bash
+     aws s3 cp s3://my-indexer-backups/events/events-2026-11-20.db ./events-2026-11-20.db
+     aws s3 cp s3://my-indexer-backups/events/events-2026-11-20.db.sha256 ./events-2026-11-20.db.sha256
+     ```
+     (For other targets use `rclone copy`, `scp`, etc. — the `.sha256` must sit next to the `.db`.)
+  2. Verify the download before touching the live database:
+     ```bash
+     sha256sum -c events-2026-11-20.db.sha256
+     npx tsx restore-indexer-db.ts --from ./events-2026-11-20.db --dry-run --require-checksum
+     ```
+     If `sha256sum -c` fails, the download is incomplete — re-download rather than restoring.
+  3. Restore as usual with `--from ./events-2026-11-20.db` (add `--force` to replace the live database), following
+     the steps above. Use `--require-checksum` so a missing `.sha256` is an error rather than a warning.
+=======
 - **Rolling back a bad restore**: stop the indexer and restore the `*.pre-restore-*` file with
   `restore-indexer-db.ts --from <that file> --force` (no checksum file → a warning, which is expected).
 
@@ -108,3 +191,7 @@ On any refusal or failure the existing database is left untouched and temporary 
 it to a separate path and asserts schema + content hashes and byte hash equal; it also covers truncated, bit-flipped,
 empty, non-SQLite and wrong-schema backups, `--force`/dry-run behaviour, active-lock refusal, stale WAL handling and
 recovery over a corrupted live database.
+
+`scripts/tests/backup-indexer-db.test.ts` covers `--keep N` retention pruning (newest kept, oldest removed with their
+checksums, unrelated files untouched, failed backup does not prune) and the upload hook using a mock uploader
+(command invocation, placeholder substitution, failure reporting and post-upload checksum verification).

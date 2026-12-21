@@ -12,6 +12,9 @@
  * @returns {Function} returns.setError - Sets status to "error" with message
  * @returns {Function} returns.reset - Resets to "notStarted"
  *
+ * @sideEffects Updates React state (status and error) via useState setters; the
+ * returned callbacks are memoized with useCallback and stable across renders.
+ *
  * @example
  * const { status, error, setConnecting, setConnected, setError, reset } = useWalletStatus();
  *

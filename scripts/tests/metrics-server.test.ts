@@ -24,6 +24,8 @@ import {
   keeperTipsCounter,
   keeperTipStroopsCounter,
   recordKeeperTip,
+  metricsText,
+  setBuildInfo,
   startMetricsServer,
   stopMetricsServer,
 } from "../metrics-server";
@@ -150,7 +152,6 @@ describe("metrics HTTP server", () => {
 
 // ── payflow_build_info (issue #1667) ─────────────────────────────────────────
 
-import { metricsText, setBuildInfo } from "../metrics-server";
 import {
   readKeeperVersion,
   refreshBuildInfo,

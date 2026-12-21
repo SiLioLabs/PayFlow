@@ -9,7 +9,7 @@
  *   npx ts-node scripts/churn-analysis.ts --format csv
  *
  * Usage:
- *   node --experimental-sqlite scripts/subscriber-churn-report.ts \
+ *   node scripts/subscriber-churn-report.ts \
  *     --db <path-to-indexer.db> [--out report.json] [--format json|csv|table] [--from YYYY-MM-DD] [--to YYYY-MM-DD]
  *
  * Expected tables:

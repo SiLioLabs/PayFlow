@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "engines": {
-    "node": ">=22.5.0",
+    "node": ">=22.13.0",
     "npm": ">=10"
   },
   "scripts": {
@@ -13,8 +13,10 @@
     "typecheck": "cd frontend && npm ci && npm exec -- tsc --noEmit",
     "typecheck:scripts": "cd scripts && npx tsc --noEmit",
     "test:scripts": "cd scripts && npm install --prefer-offline && npm test",
+    "secrets:scan": "node scripts/secret-scan.mjs",
     "audit:contrast": "node scripts/contrast-check.mjs",
     "backend:typecheck": "cargo check -p flowpay",
+    "check:root-hygiene": "bash scripts/check-root-hygiene.sh",
     "backend:test": "cargo test -p flowpay",
     "backend:vesting:typecheck": "cargo check -p academy-vesting",
     "backend:vesting:test": "cargo test -p academy-vesting",
@@ -23,9 +25,11 @@
     "backend:vesting:typecheck": "cd vesting && cargo check",
     "backend:vesting:test": "cd vesting && cargo test",
     "check:contract-api": "node scripts/check-contract-api.mjs",
+    "check:wasm-size": "node contract/scripts/check-wasm-size.mjs",
     "docs:check-links": "node check-doc-links.mjs",
+    "docs:check-events": "node scripts/check-events-doc.mjs",
     "docs:check-freshness": "node scripts/check-doc-freshness.mjs",
-    "docs:check-all": "npm run docs:check-links && npm run docs:check-freshness",
+    "docs:check-all": "npm run docs:check-links && npm run docs:check-events && npm run docs:check-freshness",
     "generate:types": "bash scripts/generate-types.sh",
     "generate:env-docs": "tsx scripts/generate-env-reference.ts",
     "check:env-docs": "tsx scripts/generate-env-reference.ts --check",

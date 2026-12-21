@@ -4,16 +4,19 @@ PayFlow includes automated scripts to ensure documentation quality and consisten
 
 ## Overview
 
-Five guard scripts run automatically on every PR that modifies `*.md` files or anything in the `docs/` directory:
+PayFlow includes automated guard scripts to validate documentation links, error codes, events, limits, table formatting, and the contract ABI:
 
 | Guard | File | Purpose |
 |-------|------|---------|
-| **check-doc-links** | `scripts/check-doc-links.mjs` | Validates that all markdown links point to existing files and valid anchors |
+| **check-doc-links** | `check-doc-links.mjs` | Validates Markdown links, anchors, and documentation filenames |
+| **lint-duplicates** | `scripts/lint-duplicates.ts` | Parses scripts and checks duplicate declarations, object keys, JSON keys, and imports |
 | **check-error-codes** | `scripts/check-error-codes.mjs` | Ensures error codes in docs match contract definitions |
 | **check-quicklinks** | `scripts/check-quicklinks.mjs` | Verifies core documentation files exist and common references are valid |
 | **test-limits-claims** | `scripts/test-limits-claims.mjs` | Checks that documented limits match contract constants |
 | **test-caps-table** | `scripts/test-caps-table.mjs` | Validates markdown table structure and formatting |
+| **check-events-doc** | `scripts/check-events-doc.mjs` | Verifies every contract event topic and struct field is documented in `docs/EVENTS.md` |
 | **check-doc-freshness** | `scripts/check-doc-freshness.mjs` | Warns about docs whose `verified_against` marker is older than the contract version, or missing |
+| **check-abi** | `contract/scripts/check-abi.mjs` | Rebuilds release WASM and checks its JSON interface against `contract/abi/flowpay.abi.json` |
 
 ## Running Locally
 
@@ -23,9 +26,15 @@ Five guard scripts run automatically on every PR that modifies `*.md` files or a
 npm run docs:check-all
 ```
 
-This runs the link checker and then the freshness check. If the link checker fails, the command exits with code 1. Freshness findings are warnings only.
+This runs the link checker, the events documentation guard, and then the freshness check. If the link checker or events guard fails, the command exits with code 1. Freshness findings are warnings only.
 
 ### Run Individual Guards
+
+Run the documentation link guard from the repository root with
+`npm run docs:check-links`; its canonical implementation is
+`check-doc-links.mjs`. Run the scripts duplicate guard with
+`cd scripts && npm run lint:duplicates`; it is the single implementation for
+duplicate checks.
 
 ```bash
 # Check for broken documentation links
@@ -43,8 +52,14 @@ npm run docs:test-limits
 # Check table formatting
 npm run docs:test-tables
 
+# Check contract events against docs/EVENTS.md
+npm run docs:check-events
+
 # Check "verified against" markers (warnings only)
 npm run docs:check-freshness
+
+# Check contract ABI snapshot drift (requires stellar CLI)
+node contract/scripts/check-abi.mjs
 ```
 
 ## Running the guards
@@ -181,6 +196,57 @@ The value is the version `get_version` returns, which is the `[package] version`
 ```
 
 **Fix:** Review the page against the current contract and set `verified_against` to the current version. This check never fails the build.
+
+---
+
+### check-events-doc
+
+**What it checks:**
+- Every event topic emitted from `contract/src/events.rs` (excluding trailing schema markers such as `"v2"` and `"v3"`) and every `#[contractevent]` struct in non-test modules under `contract/src/` has a matching `### <topic>` heading in `docs/EVENTS.md`
+- No `### <topic>` heading in `docs/EVENTS.md` is stale (absent from contract sources) or duplicated
+- Every field name on `*EventData` and `#[contractevent]` structs appears inside its documented section
+
+**Example failure:**
+
+```
+[check-events-doc] FAIL — events in contract/src missing from docs/EVENTS.md:
+  my_new_event  (contract/src/events.rs (publish_my_new_event))
+```
+
+**Fix:** Add or remove the `### <topic>` entry in `docs/EVENTS.md` (with trigger, topic keys, payload schema, and JSON example) and re-run `npm run docs:check-events`.
+
+---
+
+### check-abi
+
+**What it checks:**
+- Rebuilds the release WASM via `stellar contract build` (unless `--no-build` is passed)
+- Extracts the public interface JSON via:
+  ```bash
+  stellar contract info interface --wasm target/wasm32v1-none/release/flowpay.wasm --output json-formatted
+  ```
+- Compares every function signature, struct field, enum variant, error number, union, and event against the committed snapshot at `contract/abi/flowpay.abi.json` (preserving array order so reordered variants/fields are caught)
+- Exits with code `1` and lists added, removed, and changed entries (with changed sub-fields) on any drift or when the snapshot file is missing
+
+**Update workflow (when making an intentional ABI change):**
+
+1. Make your contract changes and verify tests pass (`cd contract && cargo test`).
+2. Regenerate the committed ABI snapshot from the release WASM:
+   ```bash
+   node contract/scripts/check-abi.mjs --update
+   ```
+   (If you already built the release WASM, you can add `--no-build`, or specify a custom artifact with `--wasm <path>`.)
+3. Inspect the diff carefully before committing:
+   ```bash
+   git diff contract/abi/flowpay.abi.json
+   ```
+4. Confirm the check passes cleanly:
+   ```bash
+   node contract/scripts/check-abi.mjs --no-build
+   ```
+5. Commit `contract/abi/flowpay.abi.json` alongside the contract change (and note any breaking signature or enum change in the PR description and `docs/API.md` / `docs/ERROR-CODES.md`).
+
+**Requires:** the `stellar` CLI and the `wasm32v1-none` Rust target. Because building a WASM artifact is required, `check-abi` is run locally or in contract release CI rather than as part of `npm run docs:check-all`.
 
 ---
 

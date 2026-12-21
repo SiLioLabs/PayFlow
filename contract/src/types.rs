@@ -145,6 +145,23 @@ pub enum DataKey {
     // Feature: merchant-defined subscription plans (issue #1600)
     Plan(Address, u64),
     SubscriptionPlanRef(Address),
+    // Feature: contract-wide minimum recurring and pay_per_use amount
+    MinAmount,
+    // Contract-wide pause provenance (reason, actor, timestamp); instance storage
+    ContractPauseInfo,
+    // Ledger sequence at which a `PendingFee` proposal expires; instance storage
+    PendingFeeExpiresAt,
+    // Feature: detailed charge-history records (issue #1597)
+    ChargeHistoryV2(Address),
+    // Optional on-chain merchant profile (issue #1599)
+    MerchantProfile(Address),
+    // Feature: paged schema migration v4 -> v5 (charge history). Per-account
+    // marker and counter, separate from the v4 subscription-id migration so a
+    // contract that already holds v4 markers can still migrate to v5.
+    MigratedToV5(Address),
+    MigratedToV5Count,
+    // Feature: running merchant revenue aggregates for O(1) summary reads (issue #1595)
+    MerchantRevenueAggregate(Address),
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -179,6 +196,8 @@ pub const GLOBAL_MAX_VOLUME_PER_HOUR: i128 = 50_000_000_000_000; // 50 trillion 
 pub const HOUR_IN_SECONDS: u64 = 3600;
 pub const MAX_AMOUNT: i128 = 100_000_000_000;
 pub const MAX_SUBSCRIPTION_AMOUNT: i128 = 100_000_000_000_000;
+pub const MAX_MERCHANT_NAME_LEN: u32 = 64;
+pub const MAX_MERCHANT_METADATA_HASH_LEN: u32 = 128;
 /// Maximum permitted subscription billing interval in seconds (400 years).
 ///
 /// Rationale: `last_charged + interval` and `last_charged + interval + grace_period`
@@ -234,6 +253,31 @@ pub struct SubscriptionTerms {
     pub charges_made: u32,
 }
 
+/// All optional settings for creating a subscription through
+/// `subscribe_with_params`.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct SubscribeParams {
+    /// Merchant receiving recurring and pay-per-use transfers.
+    pub merchant: Address,
+    /// Amount transferred per billing period, in stroops.
+    pub amount: i128,
+    /// Billing cadence in seconds.
+    pub interval: u64,
+    /// Stellar Asset Contract used for this subscription.
+    pub token: Address,
+    /// Optional seconds to delay the first scheduled charge.
+    pub trial_period: Option<u64>,
+    /// Optional referrer stored for the subscriber.
+    pub referrer: Option<Address>,
+    /// Optional maximum number of scheduled charges.
+    pub max_cycles: Option<u32>,
+    /// Optional hard end timestamp in Unix seconds.
+    pub end_at: Option<u64>,
+    /// Optional metadata label, limited to 64 bytes.
+    pub label: Option<String>,
+}
+
 /// Snapshot of the most recent scheduled charge, used by
 /// `refund_last_charge` to reverse the merchant's revenue and the protocol's
 /// fee accounting by exactly the amounts booked at charge time.
@@ -252,6 +296,41 @@ pub struct LastChargeRecord {
     pub net: i128,
     /// Ledger timestamp at which the charge executed.
     pub charged_at: u64,
+}
+
+/// One charge-history entry: the timestamp plus the gross amount charged and
+/// the protocol fee booked for that charge. Stored under
+/// `DataKey::ChargeHistoryV2` (schema v5). Legacy `Vec<u64>` entries under
+/// `DataKey::ChargeHistory` read back with `amount = 0, fee = 0` until migrated.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChargeRecord {
+    pub timestamp: u64,
+    pub amount: i128,
+    pub fee: i128,
+}
+
+/// Optional on-chain merchant profile (issue #1599).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MerchantProfile {
+    pub name: String,
+    pub metadata_hash: String,
+}
+
+/// Running aggregate for a merchant's retained revenue history (issue #1595).
+///
+/// `total` is all-time cumulative revenue; `count`, `min` and `max` cover the
+/// retained history window (at most `MAX_REVENUE_HISTORY` entries). Maintained
+/// on every revenue write so `get_merchant_revenue_summary` reads one key in
+/// constant time. Legacy merchants without this key are backfilled lazily.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MerchantRevenueAggregate {
+    pub total: i128,
+    pub count: u32,
+    pub min: i128,
+    pub max: i128,
 }
 
 /// One per-subscriber storage key in the rent footprint returned by
@@ -398,6 +477,23 @@ pub struct ProtocolStats {
     pub contract_paused: bool,
 }
 
+/// Provenance recorded when the contract is paused (issue #1616).
+///
+/// Stored in instance storage alongside the `ContractPaused` boolean and used
+/// as the `contract_paused` event payload. `reason` is optional and capped at
+/// [`crate::caps::MAX_PAUSE_REASON_BYTES`] bytes. The entry is removed on
+/// unpause; `get_pause_reason` returns `None` while the contract is unpaused.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContractPauseInfo {
+    /// Operator-supplied explanation, or `None` when the caller omitted one.
+    pub reason: Option<String>,
+    /// Admin (for `pause_contract`) or named actor (for `set_contract_paused_as`).
+    pub actor: Address,
+    /// Ledger timestamp at which the pause was applied.
+    pub paused_at: u64,
+}
+
 /// Full configuration snapshot returned by `get_contract_config`.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
@@ -406,6 +502,7 @@ pub struct ContractConfig {
     pub fee_collector: Option<Address>,
     pub grace_period: u64,
     pub min_interval: u64,
+    pub min_amount: i128,
     pub max_batch_size: u32,
     pub global_volume_cap: i128,
     pub whitelist_enabled: bool,

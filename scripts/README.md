@@ -44,7 +44,7 @@ instead of duplicating them. See [DLQ, replay, and failover](#dlq-replay-and-fai
 
 ## Prerequisites
 
-- Node.js 20+
+- Node.js 22.13.0+
 - `npm install` inside this directory
 
 ```bash
@@ -367,7 +367,7 @@ transactions. Flags: `--once` (one cycle then exit), `--help` / `-h`.
 - A funded Stellar account: **public key always required**; **secret key**
   required unless `DRY_RUN=true`
 - Reachable Soroban RPC
-- Node 20+ and dependencies from `npm install` in `scripts/`
+- Node.js 22.13.0+ and dependencies from `npm install` in `scripts/`
 
 ### Required environment variables
 
@@ -583,7 +583,7 @@ tracking guide.
 - `CONTRACT_ID`
 - Reachable Soroban RPC
 - Write permission for the SQLite path (`DATA_DIR` / `DB_FILE`)
-- Node 20+ (uses `node:sqlite` `DatabaseSync`)
+- Node.js 22.13.0+ (uses `node:sqlite` `DatabaseSync`)
 
 ### Environment variables
 
@@ -771,21 +771,14 @@ stay empty unless a process records into this registry.
 
 ### Grafana
 
-Dashboard JSON: [`grafana-dashboard.json`](grafana-dashboard.json)
+Provisioned dashboard sources are kept in [`grafana/dashboards/`](grafana/dashboards/):
 
-Fee and alerting dashboard (matches `alerts.yml`): [`grafana-dashboard-keeper-fees.json`](grafana-dashboard-keeper-fees.json)
+- [`payflow-keeper-metrics.json`](grafana/dashboards/payflow-keeper-metrics.json) — keeper metrics overview.
+- [`payflow-keeper-fees-alerts.json`](grafana/dashboards/payflow-keeper-fees-alerts.json) — fee and alerting metrics queried by `alerts.yml`.
 
-| Property            | Value                                       |
-| ------------------- | ------------------------------------------- |
-| Title               | PayFlow Keeper                              |
-| uid                 | `payflow-keeper`                            |
-| Tags                | `payflow`, `keeper`, `prometheus`           |
-| Datasource template | `DS_PROMETHEUS` (Prometheus)                |
-| Refresh             | 10s, timezone `utc`, default range `now-6h` |
-
-Import the JSON into Grafana and select a Prometheus datasource that scrapes
-the metrics server. This repository does **not** ship a Grafana or Prometheus
-Compose service.
+The Grafana service in `docker-compose.yml` provisions both files from this
+directory. See [docs/KEEPER.md](../docs/KEEPER.md#editing-grafana-dashboards) for
+the edit/export workflow.
 
 ---
 
@@ -796,42 +789,26 @@ Compose service.
 `docker-compose.yml` defines **three** services:
 
 ```text
-.host .env
-    ├── keeper (container_name: payflow-keeper)
-    │       ├── command: node dist/keeper.js (default)
-    │       ├── env_file: .env
-    │       ├── volume: events-data → /app/data
-    │       ├── restart: unless-stopped
-    │       ├── stop_grace_period: 60s
-    │       └── healthcheck: RPC getHealth
-    │
-    ├── indexer (container_name: payflow-indexer)
-    │       ├── command: node dist/indexer.js
-    │       ├── env_file: .env
-    │       ├── volume: events-data → /app/data
-    │       ├── restart: unless-stopped
-    │       ├── stop_grace_period: 30s
-    │       └── healthcheck: RPC getHealth
-    │
-    └── metrics (container_name: payflow-metrics)
-            ├── command: node dist/metrics-server.js
-            ├── env_file: .env
-            ├── ports: ${METRICS_PORT:-9090}:9090
-            ├── restart: unless-stopped
-            ├── stop_grace_period: 10s
-            └── healthcheck: HTTP GET /metrics
+.env
+    ├── keeper      (scripts/Dockerfile.keeper; /metrics on :9091)
+    ├── indexer     (scripts/Dockerfile; events.db on events-data)
+    ├── metrics     (scripts/Dockerfile; standalone exporter)
+    ├── prometheus  (scrapes keeper:9091 and metrics:9090)
+    └── grafana     (provisions JSON from grafana/dashboards/)
 ```
 
-All three services share the same Docker image (`payflow-keeper:latest`) built
-from `Dockerfile`. The `command:` override selects which script runs.
+The keeper uses its dedicated image; the indexer and standalone metrics
+exporter share the runtime image built from `Dockerfile`.
 
 ### Ports
 
-| Service  | Container port | Host port        | Purpose                          |
-| -------- | -------------- | ---------------- | -------------------------------- |
-| keeper   | none           | —                | No HTTP listener                 |
-| indexer  | none           | —                | No HTTP listener                 |
-| metrics  | 9090           | `${METRICS_PORT}` | Prometheus `/metrics` endpoint |
+| Service    | Container port | Host port | Purpose                                  |
+| ---------- | -------------- | --------- | ---------------------------------------- |
+| keeper     | 9091           | 9091      | Keeper `/metrics` and `/health`          |
+| indexer    | —              | —         | Persists Soroban events to SQLite        |
+| metrics    | 9090           | 9092      | Standalone metrics exporter              |
+| prometheus | 9090           | 9090      | Prometheus UI                            |
+| grafana    | 3000           | 3000      | Dashboards                               |
 
 ### Environment
 
@@ -849,15 +826,14 @@ The `.env` file is **not** baked into the image.
 
 ### Persistent volumes
 
-Named volume `events-data` mounted at `/app/data` in all three services.
-The indexer writes `events.db` (SQLite) to this path. The keeper and metrics
-services share the volume for potential future use (e.g., keeper reports).
+Named volume `events-data` is mounted at `/app/data` in the indexer, which
+writes `events.db` (SQLite). Prometheus and Grafana use separate data volumes.
 
-| Service  | Writes to `/app/data`? | Reads from `/app/data`? |
-| -------- | ---------------------- | ----------------------- |
-| keeper   | Yes (benchmarks)       | No                      |
-| indexer  | Yes (`events.db`)      | Yes (resume cursor)     |
-| metrics  | No                     | No                      |
+| Service    | Persistent volume |
+| ---------- | ----------------- |
+| indexer    | `events-data`     |
+| prometheus | `prometheus_data` |
+| grafana    | `grafana_data`    |
 
 To persist data across container restarts, the named volume is used
 automatically. To back up the database:
@@ -870,11 +846,13 @@ docker compose exec indexer cat /app/data/events.db > events-backup.db
 
 All services have health checks configured:
 
-| Service  | Check method          | Interval | Timeout | Start period | Retries |
-| -------- | --------------------- | -------- | ------- | ------------ | ------- |
-| keeper   | RPC `getHealth`       | 60s      | 10s     | 15s          | 3       |
-| indexer  | RPC `getHealth`       | 60s      | 10s     | 15s          | 3       |
-| metrics  | HTTP GET `/metrics`   | 30s      | 5s      | 10s          | 3       |
+| Service    | Check method          |
+| ---------- | --------------------- |
+| keeper     | HTTP GET `/health`    |
+| indexer    | RPC `getHealth`       |
+| metrics    | HTTP GET `/metrics`   |
+| prometheus | `/-/healthy`          |
+| grafana    | `/api/health`         |
 
 Check service health:
 
@@ -885,7 +863,7 @@ docker compose inspect --format='{{.State.Health.Status}}' payflow-keeper
 
 ### Startup / shutdown
 
-Start all services (keeper + indexer + metrics):
+Start the full stack (keeper, indexer, metrics, Prometheus, Grafana):
 
 ```bash
 cd scripts
@@ -912,6 +890,7 @@ View logs for a specific service:
 docker compose logs -f keeper
 docker compose logs -f indexer
 docker compose logs -f metrics
+docker compose logs -f prometheus grafana
 ```
 
 Stop all services:
@@ -938,7 +917,7 @@ docker run --rm --env-file .env --name payflow-keeper payflow-keeper
 
 Single stage (`scripts/Dockerfile`):
 
-1. **runtime** (`node:20-alpine`): production `npm ci --omit=dev`, installs `tsx`
+1. **runtime** (`node:22-alpine`): production `npm ci --omit=dev`, installs `tsx`
    globally, creates `/app/data` directory, copies all source files, runs as
    non-root `node` user. `CMD ["tsx", "keeper.js"]` (Compose overrides for
    indexer/metrics with `tsx indexer.ts` / `tsx metrics-server.ts`).
@@ -949,7 +928,7 @@ uses `RPC_URL` to probe the Soroban RPC endpoint.
 
 | Property            | Value                                                                   |
 | ------------------- | ----------------------------------------------------------------------- |
-| Base image          | `node:20-alpine`                                                        |
+| Base image          | `node:22-alpine`                                                        |
 | Run user            | `node` (non-root)                                                       |
 | Default CMD         | `tsx keeper.ts`                                                          |
 | Health check        | `wget` → RPC `getHealth` (60 s / timeout 10 s / start 15 s / retries 3) |
@@ -1032,7 +1011,7 @@ Every script in this directory falls into one of three categories:
 | --- | --- | --- |
 | **Entrypoint** | Runnable CLI tools invoked by operators. Have a `main` function, parse CLI args, and exit with a status code. | `keeper.ts`, `indexer.ts`, `metrics-server.ts`, `deploy-pipeline.ts`, `pre-upgrade-check.ts`, `top-merchants.ts`, `check-allowances.ts`, `alert-expiring-allowances.ts`, `health-check.ts`, `subscription-snapshot.ts`, `daily-revenue-summary.ts`, `export-merchant-report.ts`, `watch-events.ts`, `query-events.ts`, `onboard-merchant.ts`, `rotate-fee-collector.ts`, `migrate-contract.ts`, `replay-dlq.ts`, `replay-events.ts`, `backup-indexer-db.ts`, `grace-period-monitor.ts`, `alert-failed-charges.ts`, `batch-optimizer.ts`, `churn-analysis.ts`, `merchant-analytics.ts`, `subscriber-churn-report.ts`, `subscriber-health-dashboard.ts`, `topup-allowance.ts`, `fee-revenue-report.ts`, `audit-trail.ts`, `snapshot-diff.ts`, `renewal-forecast.ts`, `testnet-setup.ts`, `validate-config.ts`, `soroban-admin.ts` |
 | **Shared Library (`lib/`)** | Reusable helpers imported by entrypoints. No `main`; export pure functions or classes. | `lib/dry-run-stats.ts`, `lib/forecast.ts`, `lib/scval-helpers.ts` |
-| **Internal Harness** | Benchmarking, testing, or development tools not meant for production operations. | `keeper-benchmark.ts`, `watch-events.ts` (also entrypoint), `contrast-check.mjs`, `lint-duplicates.ts`, `lint-duplicates.mjs`, `generate-types.sh` |
+| **Internal Harness** | Benchmarking, testing, or development tools not meant for production operations. | `keeper-benchmark.ts`, `watch-events.ts` (also entrypoint), `contrast-check.mjs`, `lint-duplicates.ts`, `generate-types.sh` |
 
 ### Shared Helper Locations
 

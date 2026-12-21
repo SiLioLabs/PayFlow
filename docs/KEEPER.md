@@ -29,6 +29,7 @@ the source, and `scripts/test-keeper-doc.mjs` fails if this page drifts from it.
 - [Flags](#flags)
 - [Environment variables](#environment-variables)
 - [Configuration is environment-only](#configuration-is-environment-only)
+- [Preflight check (`npm run doctor`)](#preflight-check-npm-run-doctor)
 - [Running the keeper](#running-the-keeper)
 - [Graceful shutdown](#graceful-shutdown)
 - [Exit codes](#exit-codes)
@@ -157,6 +158,60 @@ CONTRACT_ID=C... KEEPER_PUBLIC_KEY=G... KEEPER_SECRET=S... npx tsx keeper.ts --o
 The keeper also does **not** use the zod schema in `scripts/config.ts`. That
 schema validates `BATCH_SIZE` for other callers; the keeper does its own
 clamping. Do not assume the schema covers the keeper.
+
+## Preflight check (`npm run doctor`)
+
+Before starting a keeper (or an indexer) for the first time, run the preflight
+command. It replaces the old habit of running `validate-config.ts`,
+`health-check.ts` and `check-allowances.ts` one after another:
+
+```bash
+cd scripts
+npm run doctor
+```
+
+It runs the checks in a fixed order and prints a pass/fail table with a
+remediation hint for every failure:
+
+| # | Check              | What it verifies                                                                 |
+| - | ------------------ | -------------------------------------------------------------------------------- |
+| 1 | Config             | Required environment variables are set and well-formed (`CONTRACT_ID`, `KEEPER_PUBLIC_KEY`, `KEEPER_SECRET` in live mode, `RPC_URL`, `NETWORK_PASSPHRASE`). |
+| 2 | RPC reachability   | `RPC_URL` answers a `getHealth`/`getLatestLedger` call.                           |
+| 3 | Account balance    | The `KEEPER_PUBLIC_KEY` account exists on the network and holds enough of the charging token for gas. |
+| 4 | Contract version   | The deployed contract's `get_version()` matches the version the scripts expect.  |
+| 5 | Node version       | The running Node.js version satisfies `scripts/package.json`'s `engines` range.  |
+
+Expected output looks like this:
+
+```
+FlowPay doctor
+✔ config            required environment variables present
+✔ rpc               https://soroban-testnet.stellar.org reachable (ledger 1234567)
+✔ balance           GABC...XYZ funded (100.0000000 XLM)
+✖ contract-version  expected 0.1.0, contract reports 0.0.9
+                    hint: redeploy the contract from this checkout, or point CONTRACT_ID at the 0.1.0 deployment
+✔ node              v20.11.0 satisfies >=20
+```
+
+The command exits `0` only when every check passes and non-zero if any check
+fails, so it can be used as a gate in CI or a deploy script.
+
+**Secrets are never printed.** `KEEPER_SECRET` is only checked for presence and
+format; the table shows the public key and the RPC URL, never the secret value.
+A test asserts that no secret material appears in the output.
+
+Common remediation hints:
+
+- **config fails** — the missing variable is named in the hint. Remember there
+  is no `.env` loading; source the file or export the variables.
+- **rpc fails** — check `RPC_URL` and that the host is reachable from this
+  machine; confirm `NETWORK_PASSPHRASE` matches the network the RPC serves.
+- **balance fails** — fund `KEEPER_PUBLIC_KEY` on the network (friendbot on
+  testnet) or top up the charging token allowance.
+- **contract-version fails** — the contract at `CONTRACT_ID` is a different
+  build than this checkout expects; redeploy or update `CONTRACT_ID`.
+- **node fails** — install a Node.js version inside the `engines` range in
+  `scripts/package.json`.
 
 ## Running the keeper
 
@@ -424,6 +479,37 @@ Track at minimum:
 If `last_ledger` in the DLQ stops advancing, or no new report appears in
 `REPORT_DIR`, the keeper is wedged rather than idle.
 
+### Grafana dashboards
+
+The local observability stack in `scripts/docker-compose.yml` includes
+Prometheus and Grafana. Grafana provisions its dashboards from the repository's
+single source directory, [`scripts/grafana/dashboards/`](../scripts/grafana/dashboards/):
+
+- `payflow-keeper-metrics.json` — keeper metrics overview.
+- `payflow-keeper-fees-alerts.json` — fee and alerting metrics.
+
+The provisioning configuration and Docker bind mount point to this directory.
+Validate the Compose configuration and start the stack with:
+
+```bash
+docker compose -f scripts/docker-compose.yml config
+docker compose -f scripts/docker-compose.yml up -d
+```
+
+Open Grafana at `http://localhost:3000` (default local credentials are
+`admin` / `admin`; change the password on first login).
+
+#### Editing Grafana dashboards
+
+1. Make and save dashboard edits in Grafana.
+2. Export the dashboard JSON and replace the matching file under
+   `scripts/grafana/dashboards/`. Preserve its `uid` and remove Grafana's
+   generated numeric `id` if present.
+3. Validate with `docker compose -f scripts/docker-compose.yml config`, then
+   commit the JSON change. The file provider polls for updates; a Grafana UI
+   edit that is not exported back to this directory is not the source of truth
+   and may be overwritten by provisioning.
+
 ### Build info (`payflow_build_info`)
 
 An info gauge (always `1`) that says which keeper build is talking to which
@@ -499,7 +585,8 @@ restart mid-window is safe.
 
 ### Docker
 
-`scripts/docker-compose.yml` runs keeper, indexer and metrics together.
+`scripts/docker-compose.yml` runs the keeper, indexer, standalone metrics
+exporter, Prometheus, and Grafana together.
 
 ```bash
 cd scripts
@@ -868,6 +955,7 @@ token allowances, only subscription state, interval and grace period.
 
 Before going live:
 
+- [ ] `npm run doctor` passes with no failures
 - [ ] A `--dry-run --once` cycle completes and the report looks right
 - [ ] `BATCH_SIZE` is either unset or understood, and the legacy paging path
       is only in use deliberately

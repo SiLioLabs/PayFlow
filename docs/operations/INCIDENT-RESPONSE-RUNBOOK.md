@@ -36,15 +36,21 @@ soroban contract invoke \
   --id "$CONTRACT_ID" \
   --source "$ADMIN_KEY" \
   --network "$NETWORK" \
-  -- pause_contract
+  -- pause_contract_with_reason --reason "INCIDENT-ID: short cause (<=128 bytes)"
 
 soroban contract invoke \
   --id "$CONTRACT_ID" \
   --network "$NETWORK" \
   -- is_contract_paused
+
+# Confirm the on-chain reason recorded with the pause
+soroban contract invoke \
+  --id "$CONTRACT_ID" \
+  --network "$NETWORK" \
+  -- get_pause_reason
 ```
 
-Do not unpause until independent verification confirms the cause is contained.
+Keep the detailed timeline and evidence in the incident record; the on-chain reason is capped at 128 bytes and is cleared by `unpause_contract`. The `contract_paused` event payload also carries the acting admin and pause timestamp. Do not unpause until independent verification confirms the cause is contained.
 
 ## Containment procedures
 

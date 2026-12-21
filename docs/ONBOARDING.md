@@ -94,8 +94,9 @@ Don't be surprised that the CLI identifies itself as `stellar` rather than `soro
 
 ### 1.4 Install Node.js
 
-PayFlow requires **Node.js ≥ 22.5.0** (and npm ≥ 10).  The minimum is set by
-`node:sqlite` (`--experimental-sqlite`) used by the indexer scripts.  The repo
+PayFlow requires **Node.js ≥ 22.13.0** (and npm ≥ 10). The minimum is set by
+`node:sqlite`, which no longer requires an experimental flag starting in Node
+22.13.0. The repo
 ships a `.nvmrc` / `.node-version` file at the root so that `nvm`, `fnm`,
 `volta`, and similar tools pick the right version automatically.
 
@@ -115,10 +116,10 @@ node --version
 npm --version
 ```
 
-Expected output (any Node ≥22.5 / npm ≥10 is fine):
+Expected output (any Node ≥22.13 / npm ≥10 is fine):
 
 ```text
-v22.5.0
+v22.13.0
 10.8.2
 ```
 
@@ -190,7 +191,7 @@ For a complete reference of all environment variables and how RPC, passphrase, a
 
 ### 2.5 Backend / scripts path (keeper & indexer)
 
-If your first contribution targets **keeper**, **indexer**, or other TypeScript ops code under `scripts/`, you can skip the Soroban CLI until you touch contract tests. You still need **Node 20+** (matches CI and `scripts/README.md`).
+If your first contribution targets **keeper**, **indexer**, or other TypeScript ops code under `scripts/`, you can skip the Soroban CLI until you touch contract tests. You still need **Node 22.13+** (matches the project engine requirement).
 
 #### Setup
 
@@ -207,6 +208,43 @@ Edit `.env` with **Testnet-only** placeholders:
 - `NETWORK_PASSPHRASE` — `Test SDF Network ; September 2015`
 
 **Never commit `.env`, secret keys, or Mainnet credentials.** Keep `KEEPER_SECRET` / `ADMIN_SECRET_KEY` out of git; use your shell environment or a local secrets manager. `.env.example` documents variable names only.
+
+#### Run the preflight doctor (recommended first step)
+
+Once `.env` is filled in, run the preflight check before anything else:
+
+```bash
+cd scripts
+npm run doctor
+```
+
+`doctor` runs the individual checks in order — config, RPC reachability, account balance, contract version, allowances and Node version — and prints a pass/fail table with a remediation hint for every failure. It never prints secret values (only whether a secret is present), and it exits non-zero if any check fails, so it is safe to use in CI and before a keeper run.
+
+Expected output on a healthy testnet setup:
+
+```text
+✔ config            CONTRACT_ID, RPC_URL and NETWORK_PASSPHRASE are set
+✔ rpc               RPC reachable (testnet)
+✔ balance           account funded (>= 1 XLM)
+✔ contract-version  contract version matches expected
+✔ allowances        keeper allowance sufficient
+✔ node              Node v22.13.0 (>= v22.13.0)
+
+All checks passed.
+```
+
+How to interpret failures:
+
+| Failing check | What it means | Fix |
+| --- | --- | --- |
+| `config` | A required variable is missing or malformed (e.g. `CONTRACT_ID` is not a `C…` address) | Re-check `.env` against `.env.example` and the [network matrix](development/NETWORK-MATRIX.md) |
+| `rpc` | `RPC_URL` is unreachable or the network passphrase doesn't match the endpoint | Verify `RPC_URL` / `NETWORK_PASSPHRASE`; try the default testnet RPC |
+| `balance` | The keeper account has no (or too little) XLM | Fund the account from the testnet friendbot |
+| `contract-version` | The deployed contract doesn't match the version this repo expects | Redeploy per [`docs/DEPLOYMENT.md`](DEPLOYMENT.md) or point `CONTRACT_ID` at the right deployment |
+| `allowances` | The keeper's allowance is below the required threshold | Run `npm run check-allowances` and top up the allowance |
+| `node` | Node.js is older than the supported minimum | Install Node ≥ 22.13.0 (see [1.4](#14-install-nodejs)) |
+
+Re-run `npm run doctor` after fixing anything; it should exit 0 before you move on to a dry-run.
 
 #### Safe dry-run keeper (no transactions)
 

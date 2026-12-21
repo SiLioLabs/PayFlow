@@ -1,3 +1,4 @@
+use soroban_sdk::unwrap::UnwrapOptimized;
 use soroban_sdk::{Address, Env, Vec};
 
 use crate::caps::{
@@ -5,8 +6,15 @@ use crate::caps::{
     TOP_MERCHANTS_PAGE_SIZE,
 };
 use crate::DataKey;
+use crate::MerchantRevenueAggregate;
 use crate::MERCHANT_STATE_TTL_LEDGERS;
 use crate::SUBSCRIPTION_TTL_LEDGERS;
+
+/// Maximum number of merchant-index entries ranked by one top-merchants query.
+///
+/// The ranking API returns the top merchants within this index prefix; callers
+/// must not assume entries beyond this bound are considered.
+pub const MAX_MERCHANTS_SCANNED_PER_TOP_QUERY: u32 = 100;
 
 /// Maximum number of day-index entries retained per merchant after a prune or reset.
 /// Entries beyond this cap are dropped from the oldest end so the index stays bounded.
@@ -85,6 +93,13 @@ pub fn decrement_revenue(env: &Env, merchant: &Address, amount: i128) {
         decrement_pending_merchant_rev_count(env);
     }
 
+    // Keep the running aggregate's all-time total in sync with the refund.
+    // count/min/max cover history, which refunds do not rewrite.
+    if let Some(mut aggregate) = get_revenue_aggregate(env, merchant) {
+        aggregate.total = new_total;
+        store_revenue_aggregate(env, merchant, &aggregate);
+    }
+
     let today = env.ledger().timestamp() / 86400;
     let day_key = DataKey::MerchantRevenueDay(merchant.clone(), today);
     if let Some(day_total) = env.storage().persistent().get::<_, i128>(&day_key) {
@@ -126,6 +141,9 @@ pub fn clear_revenue_history(env: &Env, merchant: &Address) {
     env.storage()
         .persistent()
         .remove(&DataKey::MerchantRevenueHistory(merchant.clone()));
+    env.storage()
+        .persistent()
+        .remove(&DataKey::MerchantRevenueAggregate(merchant.clone()));
 }
 
 /// Adds `amount` to the cumulative total, the per-day bucket, and the consolidated history Vec.
@@ -177,9 +195,15 @@ pub fn increment_revenue_with_daily(env: &Env, merchant: &Address, amount: i128)
         .get(&hist_key)
         .unwrap_or_else(|| Vec::new(env));
     let len = history.len();
-    if len >= MAX_REVENUE_HISTORY {
+    let dropped = if len >= MAX_REVENUE_HISTORY {
+        // Safety: `len >= MAX_REVENUE_HISTORY` (100), so index 0 is in range.
+        let oldest = history.get(0).unwrap_optimized();
+        let oldest = history.get(0).unwrap();
         history = history.slice(len - (MAX_REVENUE_HISTORY - 1)..len);
-    }
+        Some(oldest)
+    } else {
+        None
+    };
     history.push_back(amount);
     env.storage().persistent().set(&hist_key, &history);
     env.storage().persistent().extend_ttl(
@@ -187,6 +211,43 @@ pub fn increment_revenue_with_daily(env: &Env, merchant: &Address, amount: i128)
         MERCHANT_STATE_TTL_LEDGERS,
         MERCHANT_STATE_TTL_LEDGERS,
     );
+
+    // Update the running aggregate so summary reads stay O(1). When the
+    // dropped oldest entry was the min or max, the window extreme can change:
+    // that is the only write-time walk, and it is bounded by
+    // MAX_REVENUE_HISTORY (100).
+    let total = get_merchant_revenue(env, merchant);
+    match get_revenue_aggregate(env, merchant) {
+        None => {
+            let aggregate = aggregate_from_history(&history, total);
+            store_revenue_aggregate(env, merchant, &aggregate);
+        }
+        Some(mut aggregate) => {
+            aggregate.total = total;
+            if aggregate.count == 0 {
+                aggregate.min = amount;
+                aggregate.max = amount;
+            } else {
+                match dropped {
+                    Some(oldest) if oldest == aggregate.min || oldest == aggregate.max => {
+                        let recomputed = aggregate_from_history(&history, total);
+                        aggregate.min = recomputed.min;
+                        aggregate.max = recomputed.max;
+                    }
+                    _ => {
+                        if amount < aggregate.min {
+                            aggregate.min = amount;
+                        }
+                        if amount > aggregate.max {
+                            aggregate.max = amount;
+                        }
+                    }
+                }
+            }
+            aggregate.count = history.len();
+            store_revenue_aggregate(env, merchant, &aggregate);
+        }
+    }
 }
 
 /// Returns the number of active subscribers for a merchant.
@@ -318,7 +379,9 @@ pub fn unindex_merchant(env: &Env, merchant: &Address) {
 }
 
 /// Returns top N merchants ranked by active subscriber count in descending order.
-/// `limit` is capped at 20; panics with `BatchTooLarge` if exceeded.
+/// `limit` is capped at 20 and the scan at 100 index entries; panics with
+/// `BatchTooLarge` if `limit` is exceeded. For larger indexes, results rank
+/// only the first 100 indexed merchants.
 pub fn get_top_merchants_by_subs(env: &Env, limit: u32) -> Vec<(Address, u32)> {
     if limit > TOP_MERCHANTS_PAGE_SIZE {
         env.panic_with_error(crate::errors::ContractError::BatchTooLarge);
@@ -327,7 +390,7 @@ pub fn get_top_merchants_by_subs(env: &Env, limit: u32) -> Vec<(Address, u32)> {
         return Vec::new(env);
     }
 
-    let total = get_merchant_index_size(env);
+    let total = get_merchant_index_size(env).min(MAX_MERCHANTS_SCANNED_PER_TOP_QUERY);
     let mut sorted: Vec<(Address, u32)> = Vec::new(env);
 
     for i in 0..total {
@@ -340,12 +403,17 @@ pub fn get_top_merchants_by_subs(env: &Env, limit: u32) -> Vec<(Address, u32)> {
             let item = (merchant, count);
 
             let s_len = sorted.len();
-            if s_len < limit || (s_len > 0 && count > sorted.get(s_len - 1).unwrap().1) {
+            // Safety: the right operand only runs when `s_len > 0`, and
+            // `s_len == sorted.len()`, so `s_len - 1` is a valid index.
+            if s_len < limit
+                || (s_len > 0 && count > sorted.get(s_len - 1).unwrap_optimized().1)
+            {
                 let mut new_sorted: Vec<(Address, u32)> = Vec::new(env);
                 let mut inserted = false;
 
                 for j in 0..s_len {
-                    let existing: (Address, u32) = sorted.get(j).unwrap();
+                    // Safety: `j < s_len == sorted.len()`.
+                    let existing: (Address, u32) = sorted.get(j).unwrap_optimized();
                     if !inserted && count > existing.1 {
                         new_sorted.push_back(item.clone());
                         inserted = true;
@@ -533,7 +601,8 @@ pub fn prune_merchant_revenue_days(env: &Env, merchant: &Address, days: Vec<u64>
         let start = compacted.len() - cap;
         let mut capped: Vec<u64> = Vec::new(env);
         for i in start..compacted.len() {
-            capped.push_back(compacted.get(i).unwrap());
+            // Safety: `i < compacted.len()` by the loop range.
+            capped.push_back(compacted.get(i).unwrap_optimized());
         }
         capped
     } else {
@@ -570,13 +639,85 @@ pub fn get_merchant_sub_counts(env: &Env, merchants: &Vec<Address>) -> Vec<(Addr
     result
 }
 
+/// Reads the running aggregate for `merchant`, if one has been written or
+/// backfilled.
+fn get_revenue_aggregate(env: &Env, merchant: &Address) -> Option<MerchantRevenueAggregate> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::MerchantRevenueAggregate(merchant.clone()))
+}
+
+fn store_revenue_aggregate(env: &Env, merchant: &Address, aggregate: &MerchantRevenueAggregate) {
+    let key = DataKey::MerchantRevenueAggregate(merchant.clone());
+    env.storage().persistent().set(&key, aggregate);
+    env.storage().persistent().extend_ttl(
+        &key,
+        MERCHANT_STATE_TTL_LEDGERS,
+        MERCHANT_STATE_TTL_LEDGERS,
+    );
+}
+
+/// Builds an aggregate from an explicit history vector. Used by the lazy
+/// backfill/repair path and when a trimmed entry was the window min or max.
+fn aggregate_from_history(history: &Vec<i128>, total: i128) -> MerchantRevenueAggregate {
+    let count = history.len();
+    if count == 0 {
+        return MerchantRevenueAggregate {
+            total,
+            count: 0,
+            min: 0,
+            max: 0,
+        };
+    }
+
+    // Safety: the `count == 0` case returned above, so index 0 exists.
+    let mut min_charge = history.get(0).unwrap_optimized();
+    let mut max_charge = min_charge;
+    for i in 1..count {
+        // Safety: `i < count == history.len()` by the loop range.
+        let val = history.get(i).unwrap_optimized();
+    let mut min_charge = history.get(0).unwrap();
+    let mut max_charge = min_charge;
+    for i in 1..count {
+        let val = history.get(i).unwrap();
+        if val < min_charge {
+            min_charge = val;
+        }
+        if val > max_charge {
+            max_charge = val;
+        }
+    }
+
+    MerchantRevenueAggregate {
+        total,
+        count,
+        min: min_charge,
+        max: max_charge,
+    }
+}
+
 /// Returns aggregate revenue statistics for a merchant: (total, count, min_charge, max_charge).
 /// Returns (0, 0, 0, 0) if no revenue history exists.
 ///
 /// `total` is the all-time cumulative revenue. `count`, `min_charge` and `max_charge`
 /// cover only the retained history window (at most `MAX_REVENUE_HISTORY` most recent
-/// charges), which is the bound on what this reader decodes.
+/// charges).
+///
+/// Steady-state reads are O(1): the running aggregate is maintained on revenue
+/// writes. For a legacy merchant without an aggregate entry, the first read
+/// lazily backfills it by walking the retained history once and storing the
+/// result; later reads use the stored key. The history walk is only a repair
+/// path.
 pub fn get_merchant_revenue_summary(env: &Env, merchant: &Address) -> (i128, i128, i128, i128) {
+    if let Some(aggregate) = get_revenue_aggregate(env, merchant) {
+        return (
+            aggregate.total,
+            aggregate.count as i128,
+            aggregate.min,
+            aggregate.max,
+        );
+    }
+
     let total = get_merchant_revenue(env, merchant);
     let history: Vec<i128> = env
         .storage()
@@ -588,21 +729,15 @@ pub fn get_merchant_revenue_summary(env: &Env, merchant: &Address) -> (i128, i12
         return (total, 0, 0, 0);
     }
 
-    let count = history.len() as i128;
-    let mut min_charge = history.get(0).unwrap();
-    let mut max_charge = history.get(0).unwrap();
-
-    for i in 1..history.len() {
-        let val = history.get(i).unwrap();
-        if val < min_charge {
-            min_charge = val;
-        }
-        if val > max_charge {
-            max_charge = val;
-        }
-    }
-
-    (total, count, min_charge, max_charge)
+    // Lazy backfill for merchants that predate the aggregate key.
+    let aggregate = aggregate_from_history(&history, total);
+    store_revenue_aggregate(env, merchant, &aggregate);
+    (
+        aggregate.total,
+        aggregate.count as i128,
+        aggregate.min,
+        aggregate.max,
+    )
 }
 
 /// Returns paginated per-day revenue pairs for a merchant.
@@ -632,7 +767,9 @@ pub fn get_merchant_revenue_day_page(
     let mut out: Vec<(u64, i128)> = Vec::new(env);
     let end = (offset + limit).min(len);
     for i in offset..end {
-        let day = index.get(i).unwrap();
+        // Safety: `offset < len` was checked above and `end <= len`, so every
+        // index in the loop range is valid.
+        let day = index.get(i).unwrap_optimized();
         let day_key = DataKey::MerchantRevenueDay(merchant.clone(), day);
         let amount: i128 = env.storage().persistent().get(&day_key).unwrap_or(0);
         out.push_back((day, amount));

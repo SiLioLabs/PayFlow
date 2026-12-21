@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { CONTRACT_LIMITS, MAX_STROOPS, MIN_STROOPS } from "../constants";
 import StroopInput, { validateStroopAmount } from "../components/StroopInput";
 import { validateStroopAmount as validateFormAmount } from "../hooks/useFormValidation";
+import { formatAmount, parseAmount } from "../utils/format";
 
 describe("StroopInput amount limits", () => {
   it("pins the frontend limits and their contract source values", () => {
@@ -56,6 +57,53 @@ describe("StroopInput amount limits", () => {
     fireEvent.change(input, { target: { value: MIN_STROOPS.toString() } });
     fireEvent.blur(input);
     expect(onChange).toHaveBeenLastCalledWith(MIN_STROOPS);
+  });
+
+  it("reflects token decimals in the XLM input step and min attributes", () => {
+    localStorage.setItem("flowpay_amount_unit", JSON.stringify("XLM"));
+    const onChange = vi.fn();
+    render(<StroopInput label="Amount" onChange={onChange} />);
+    const input = screen.getByTestId("amount-input");
+
+    // Default SAC token uses 7 decimals: smallest step is 0.0000001 XLM.
+    expect(input).toHaveAttribute("step", "0.0000001");
+    expect(input).toHaveAttribute("min", "0.0000001");
+  });
+
+  it("parses and formats large values near MAX_STROOPS without precision loss", () => {
+    localStorage.setItem("flowpay_amount_unit", JSON.stringify("XLM"));
+    const onChange = vi.fn();
+    render(<StroopInput label="Amount" onChange={onChange} />);
+    const input = screen.getByTestId("amount-input");
+
+    const maxXlm = formatAmount(MAX_STROOPS, 7);
+    expect(parseAmount(maxXlm, 7)).toBe(MAX_STROOPS);
+
+    fireEvent.change(input, { target: { value: maxXlm } });
+    fireEvent.blur(input);
+    expect(onChange).toHaveBeenLastCalledWith(MAX_STROOPS);
+
+    // One stroop above the maximum must be rejected, not rounded back into range.
+    const aboveMaxXlm = formatAmount(MAX_STROOPS + 1n, 7);
+    fireEvent.change(input, { target: { value: aboveMaxXlm } });
+    fireEvent.blur(input);
+    expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("uses BigInt-safe parse/format helpers rather than Number() arithmetic", () => {
+    localStorage.setItem("flowpay_amount_unit", JSON.stringify("XLM"));
+    const onChange = vi.fn();
+    render(<StroopInput label="Amount" onChange={onChange} />);
+    const input = screen.getByTestId("amount-input");
+
+    // A value beyond Number.MAX_SAFE_INTEGER stroops must survive the round trip.
+    const hugeStroops = BigInt(Number.MAX_SAFE_INTEGER) + 12345n;
+    const hugeXlm = formatAmount(hugeStroops, 7);
+    expect(parseAmount(hugeXlm, 7)).toBe(hugeStroops);
+
+    fireEvent.change(input, { target: { value: hugeXlm } });
+    fireEvent.blur(input);
+    expect(onChange).toHaveBeenLastCalledWith(hugeStroops);
   });
 });
 
