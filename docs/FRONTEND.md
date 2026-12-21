@@ -27,6 +27,7 @@ This document provides the high-level architecture, technology stack, directory 
   - [Local State](#local-state)
   - [Custom Hooks](#custom-hooks)
   - [Context Providers](#context-providers)
+  - [Local Storage Helper](#local-storage-helper)
 - [Related Documentation](#related-documentation)
 
 ---
@@ -156,7 +157,7 @@ Key architectural hooks:
 - `useRpcHealthContext()`: Tracks RPC endpoint latency, failure rates, and circuit breaker status.
 - `useSubscriptionSync(userKey)`: Synchronizes on-chain subscription state with automatic polling and cache invalidation.
 
-The notification centre stores per-category success, error, and general-update preferences in `localStorage`. Disabled categories are filtered before entering the toast and notification queues.
+The notification centre stores per-category success, error, and general-update preferences through the shared storage helper (see [Local Storage Helper](#local-storage-helper)). Disabled categories are filtered before entering the toast and notification queues.
 
 The merchant dashboard can export daily revenue buckets as CSV. Revenue amounts are represented exactly in both stroops and XLM; the day buckets are loaded through the contract's paginated revenue-day reader.
 
@@ -170,7 +171,7 @@ Wallet management is decoupled from specific browser extensions through the `Wal
 2. **Connection Flow**:
    - The user selects a wallet in `WalletSelectModal`.
    - The adapter requests account authorization.
-   - The active public key is persisted to `localStorage` for session resumption.
+   - The active public key is persisted through the shared storage helper for session resumption.
 3. **Network Gating**: `useNetworkStatus` compares the wallet network against `VITE_NETWORK_PASSPHRASE`. If mismatched, an actionable gate banner prompts the user to switch networks before executing writes.
 4. **Transaction Signing**: When a write transaction is initiated, the active adapter prompts the user to sign the transaction XDR.
 
@@ -401,6 +402,59 @@ React Context is reserved for application-wide infrastructure:
 - **`RpcHealthContext`**: Manages endpoint health checks, fallback RPC rotation, and latency metrics.
 - **`ShortcutRegistry`**: Coordinates keyboard shortcut listeners and global key combinations.
 - **`ToastContext`**: Manages the transient notification queue displayed by `ToastContainer` and `NotificationCenter`.
+
+### Local Storage Helper
+
+All browser persistence goes through a single typed, versioned module (`src/services/storage.ts`). Direct `localStorage` access outside this helper is not permitted; `useLocalStorage` and services such as `txQueue` are thin wrappers over it.
+
+#### Namespace prefix
+
+Every key is written under the `payflow:` namespace prefix, so the app never collides with unrelated keys on the same origin and can be cleared in one pass.
+
+#### Key registry (`STORAGE_KEYS`)
+
+`STORAGE_KEYS` is the single source of truth for persisted keys. Each entry maps a logical name to its unprefixed key and its schema version:
+
+| Logical key | Stored key | Version | Owner |
+| --- | --- | --- | --- |
+| `WALLET_PUBLIC_KEY` | `payflow:wallet.publicKey` | 1 | `useWallet` |
+| `THEME` | `payflow:theme` | 1 | `ThemeToggle` |
+| `AMOUNT_UNIT` | `payflow:amountUnit` | 1 | `AmountUnitToggle` |
+| `NOTIFICATION_PREFS` | `payflow:notificationPrefs` | 1 | `NotificationCenter` |
+| `TX_QUEUE` | `payflow:txQueue` | 1 | `services/txQueue` |
+| `ADDRESS_BOOK` | `payflow:addressBook` | 1 | `AddressBook` |
+| `RPC_ENDPOINTS` | `payflow:rpcEndpoints` | 1 | `RpcSettings` |
+| `MAINNET_ACK` | `payflow:mainnetAck` | 1 | `App` |
+
+Adding a persisted value requires a new `STORAGE_KEYS` entry — never an inline string literal.
+
+#### Versioned envelope format
+
+Values are stored as a JSON envelope rather than a bare value:
+
+```json
+{ "v": 1, "data": { "…": "…" } }
+```
+
+`v` is the schema version from `STORAGE_KEYS`. On read, the helper compares `v` with the registry version and runs the registered migration chain when they differ.
+
+#### Migration policy
+
+- Migrations are registered per key as an ordered list of `(fromVersion, migrate)` steps.
+- Migrations run in sequence from the stored version up to the current version, then the upgraded value is written back.
+- A missing migration step, an unknown future version, or a value that is not a valid envelope is treated as corrupt: the key is removed and the caller receives the supplied default.
+- Bumping a key's version without adding a migration is a breaking change and must be called out in the PR description.
+
+#### Error handling
+
+Every read, write, and remove is wrapped in `try/catch`:
+
+- **Corrupt JSON / invalid envelope**: the bad entry is removed and the default value is returned; no exception escapes to the caller.
+- **Quota exceeded (`QuotaExceededError`)**: writes fail silently and return `false`; the in-memory React state remains authoritative for the session.
+- **Unavailable storage** (private browsing, disabled storage, SSR/jsdom without `localStorage`): the helper falls back to an in-memory `Map`, so the app keeps working for the lifetime of the page.
+- **Serialization failures** (e.g. circular structures): treated like a write failure and return `false`.
+
+Tests covering corrupt payloads, quota errors, and unavailable storage live in `src/__tests__/storage.test.ts`.
 
 ---
 
