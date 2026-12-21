@@ -8,8 +8,15 @@
 ┌─────────────────────────────────────┐
 │ Admin Role                          │
 │ - Full contract control             │
-│ - Emergency circuit breakers        │
+│ - Pause/unpause and freeze/unfreeze │
 │ - Parameter modifications           │
+└─────────────────────────────────────┘
+         ↓
+┌─────────────────────────────────────┐
+│ Emergency Operator                  │
+│ - Pause the contract                │
+│ - Freeze merchants                  │
+│ - Cannot reverse either action      │
 └─────────────────────────────────────┘
          ↓
 ┌─────────────────────────────────────┐
@@ -26,6 +33,14 @@
 │ - Request cancellation              │
 └─────────────────────────────────────┘
 ```
+
+The emergency operator is a stop-only role intended for a dedicated hot key.
+It can call `set_contract_paused_as(actor, true)` and
+`freeze_merchant_as(actor, merchant, reason)`. Only the admin can unpause the
+contract or unfreeze a merchant, including through the corresponding `_as`
+entrypoints. The direct `unpause_contract` and `unfreeze_merchant` methods are
+also admin-only. This prevents a compromised emergency key from reversing an
+admin's response or restoring a potentially unsafe payment path.
 
 ## Threat Vectors & Mitigations
 
@@ -110,7 +125,13 @@ fn require_admin(env: &Env) -> Result<Address, Error> {
 - ✓ All modifications require explicit authorization check
 - ✓ Failed auth attempts logged/emitted as events
 
-The admin is trusted to pause contracts, change billing parameters and fees, freeze merchants, repair/cancel subscriptions, govern migrations, and commit upgrades. It should be a multisig or governed account, not a single hot key. For the complete function-level power and delay table, see [docs/SECURITY.md](../SECURITY.md#administrator-powers-and-trust-assumptions).
+The admin is trusted to change billing parameters and fees, pause and restore
+contract operations, freeze and restore merchants, repair/cancel
+subscriptions, govern migrations, and commit upgrades. It should be a
+multisig or governed account, not a single hot key. The emergency operator is
+limited to stopping activity and should not be used for administration. For
+the complete function-level power and delay table, see
+[docs/SECURITY.md](../SECURITY.md#administrator-powers-and-trust-assumptions).
 
 ---
 
@@ -170,25 +191,19 @@ fn batch_charge(env: Env, page_offset: u32, page_size: u32) -> Result<u32, Error
 
 ## Emergency Circuit Breaker
 
-**Security Implications:**
+`pause_contract` and `freeze_merchant` are admin-only direct entrypoints.
+The configured emergency operator can invoke the equivalent stop actions via
+`set_contract_paused_as(actor, true)` and
+`freeze_merchant_as(actor, merchant, reason)`. The operator cannot undo
+either action. Only the admin can call `unpause_contract`,
+`unfreeze_merchant`, `set_contract_paused_as(actor, false)`, or
+`unfreeze_merchant_as(actor, merchant)`.
 
-The `admin_emergency_freeze()` function pauses all subscription charges:
-
-```rust
-fn admin_emergency_freeze(env: Env) -> Result<(), Error> {
-    require_admin(&env)?;
-    env.storage().instance().set(&IS_FROZEN_KEY, &true);
-    env.events().publish(("emergency_freeze", "invoked"), ());
-    Ok(())
-}
-```
-
-**Risks & Mitigations:**
-
-- **Risk:** Freezing contract stops all billing (potential revenue loss)
-- **Mitigation:** Only callable by admin; requires off-chain governance approval
-- **Risk:** Indefinite freeze state could orphan active subscriptions
-- **Mitigation:** Unfreeze function allows admin to restore service post-audit
+This separation lets a dedicated emergency key halt activity quickly without
+granting it authority to reverse an admin decision. A contract-wide pause
+stops payment entrypoints; a merchant freeze blocks new subscriptions while
+existing subscriber payments continue. Freezing therefore is not a substitute
+for the contract-wide pause when existing payments must also stop.
 
 ---
 

@@ -41,11 +41,22 @@
  *   48 MigrationIncomplete
  *   49 InvalidKeeperTipBps
  *   52 InvalidAdminAddress
- *   53 MigrationIncomplete            (ContractErrorExt)
- *   54 InvalidKeeperTipBps            (ContractErrorExt)
+ *   51 TrialAlreadyUsed               (ContractErrorExt)
+ *   52 MigrationIncomplete            (ContractErrorExt)
+ *   53 InvalidKeeperTipBps            (ContractErrorExt)
+ *   54 InvalidAdminAddress            (ContractError)
  *   55 InvalidMerchantFeeBps          (ContractErrorExt)
- *   56 PauseExceedsMaxDuration        (ContractErrorExt)
- *   57 InvalidEndCondition            (ContractErrorExt)
+ *   56 SubscriptionIdAlreadyExists    (ContractErrorExt)
+ *   57 Unauthorized                   (ContractErrorExt)
+ *   58 NonceAlreadyUsed               (ContractErrorExt)
+ *   59 InvalidOperatorAddress         (ContractErrorExt)
+ *   60 PauseExceedsMaxDuration        (ContractErrorExt)
+ *   61 InvalidEndCondition            (ContractErrorExt)
+ *   62 AmountBelowMinimum             (ContractErrorExt)
+ *   63 PendingProposalExpired         (ContractErrorExt)
+ *   64 PauseReasonTooLong             (ContractErrorExt)
+ *   65 MerchantNameTooLong            (ContractErrorExt)
+ *   66 MerchantMetadataHashTooLong    (ContractErrorExt)
  *
  * Codes 51 and 53+ live in the `ContractErrorExt` enum because Soroban caps an
  * exported error enum at 50 cases; the numbering is one shared catalog.
@@ -138,10 +149,16 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   "error(contract, #59)": "Operator cannot be the contract address.",
   "error(contract, #60)": "Pause length exceeds the maximum the admin has configured.",
   "error(contract, #61)": "Subscription end conditions must allow at least one future charge.",
-  // 62 `MerchantNameTooLong` — merchant profile display name over 64 bytes.
-  "error(contract, #62)": "Merchant profile name must be 64 bytes or fewer.",
-  // 63 `MerchantMetadataHashTooLong` — merchant profile metadata hash over 128 bytes.
-  "error(contract, #63)": "Merchant profile metadata hash must be 128 bytes or fewer.",
+  // 62 `AmountBelowMinimum` — amount is below the configured contract minimum.
+  "error(contract, #62)": "Amount is below the contract's configured minimum.",
+  // 63 `PendingProposalExpired` — commit_fee after the fee proposal TTL elapsed.
+  "error(contract, #63)": "The pending fee proposal expired; propose it again and commit promptly.",
+  // 64 `PauseReasonTooLong` — pause reason exceeds MAX_PAUSE_REASON_BYTES (128).
+  "error(contract, #64)": "Pause reason must be 128 bytes or fewer.",
+  // 65 `MerchantNameTooLong` — merchant profile display name over 64 bytes.
+  "error(contract, #65)": "Merchant profile name must be 64 bytes or fewer.",
+  // 66 `MerchantMetadataHashTooLong` — merchant profile metadata hash over 128 bytes.
+  "error(contract, #66)": "Merchant profile metadata hash must be 128 bytes or fewer.",
 
   // ── Bare-code aliases ──────────────────────────────────────────────────────
   // For transports that surface just the number ("#18", "ContractError #18").

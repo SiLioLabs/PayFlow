@@ -1,5 +1,15 @@
-// Fail when a public FlowPay contract entrypoint has no API reference entry.
-// Extract public function names and signatures from contract/src/lib.rs.
+// Fail when a public FlowPay contract entrypoint has no API reference entry,
+// or when the first-paragraph summary in docs/API.md no longer matches the
+// short `///` summary in contract/src/lib.rs.
+//
+// docs/API.md is the source of truth for long-form docs; source `///` stays
+// short because it is embedded in the on-chain contract spec. Each documented
+// function section starts with `> Summary: ...` so the drift check has one
+// unambiguous paragraph to compare. Function rows in the supplemental
+// inventory table have no prose section, so only their presence is checked.
+//
+// Extract public function names, signatures and first `///` paragraphs from
+// contract/src/lib.rs.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,3 +51,81 @@ if (missing.length) {
 }
 
 console.log(`OK: docs/API.md references all ${names.length} public functions in contract/src/lib.rs`);
+
+// ── First-paragraph summary drift ────────────────────────────────────────────
+
+/** First `///` paragraph (up to a blank doc line or a plain `//` note). */
+function sourceSummaries(text) {
+  const lines = text.split(/\r?\n/);
+  const summaries = new Map();
+  lines.forEach((line, index) => {
+    const match = line.match(/^\s*pub fn\s+([A-Za-z0-9_]+)/);
+    if (!match || summaries.has(match[1])) return;
+    const parts = [];
+    for (let i = index - 1; i >= 0; i -= 1) {
+      const trimmed = lines[i].trim();
+      if (trimmed.startsWith("///")) {
+        const doc = trimmed.slice(3).trim();
+        if (!doc) break;
+        parts.unshift(doc);
+      } else if (trimmed.startsWith("//") || trimmed === "") {
+        if (parts.length) break;
+      } else {
+        break;
+      }
+    }
+    if (parts.length) summaries.set(match[1], parts.join(" "));
+  });
+  return summaries;
+}
+
+/** First prose block of each `### \`name\`` section in the Functions part. */
+function apiSummaries(text) {
+  const headings = [...text.matchAll(/^###[^\n]*$/gm)];
+  const sections = new Map();
+  headings.forEach((heading, index) => {
+    const name = heading[0].match(/^###\s+`([^`]+)`/)?.[1];
+    if (!name || sections.has(name)) return;
+    const end = index + 1 < headings.length ? headings[index + 1].index : text.length;
+    const section = text.slice(heading.index + heading[0].length, end);
+    const firstBlock = section.split(/\n\s*\n/).map((block) => block.trim()).find(Boolean) ?? "";
+    sections.set(name, firstBlock);
+  });
+  return sections;
+}
+
+function normalizeSummary(text) {
+  return text
+    .toLowerCase()
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/[`*_]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+const summaries = sourceSummaries(source);
+const apiSections = apiSummaries(functionDocs);
+const drift = [];
+let checked = 0;
+
+for (const [name, firstBlock] of apiSections) {
+  const expected = summaries.get(name);
+  if (!expected) continue; // undocumented function: no summary to compare
+  checked += 1;
+  const actual = firstBlock.match(/^>\s*Summary:\s*([\s\S]+)$/)?.[1]?.trim();
+  if (!actual) {
+    drift.push(`${name}: API section has no first-paragraph \`> Summary:\` line`);
+    continue;
+  }
+  if (normalizeSummary(actual) !== normalizeSummary(expected)) {
+    drift.push(`${name}: source says "${expected}", docs/API.md says "${actual}"`);
+  }
+}
+
+if (drift.length) {
+  console.error(`STALE: ${drift.length} first-paragraph summary drift(s) in docs/API.md:`);
+  for (const line of drift) console.error(`  ${line}`);
+  process.exit(1);
+}
+
+console.log(`OK: first-paragraph summaries match for ${checked} documented function(s)`);

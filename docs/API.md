@@ -6,6 +6,8 @@ verified_against: 0.1.0
 
 This document tracks the current public contract surface in [contract/src/lib.rs](../contract/src/lib.rs). For error codes, see [ERROR-CODES.md](./ERROR-CODES.md), which contains the CONTRACT-34 table. For events, see [EVENTS.md](./EVENTS.md). For the propose/commit and propose/accept pattern shared by `transfer_admin`/`accept_admin`, `propose_fee`/`commit_fee`, `propose_grace_period`/`commit_grace_period`, and `propose_upgrade`/`commit_upgrade`, see [architecture/TWO-STEP-AUTH.md](./architecture/TWO-STEP-AUTH.md). **For the batch-size and page-size limits enforced by the batch and pagination entrypoints, see [LIMITS.md](./LIMITS.md), which tabulates every cap from a single source of truth in [contract/src/caps.rs](../contract/src/caps.rs).**
 
+**Documentation convention.** This file is the single source of truth for published long-form API documentation. `///` comments on `#[contractimpl]` functions stay short (they are compiled into the on-chain spec and consume WASM bytes); plain `//` comments in the source are local implementation notes, not published docs. Each function section below starts with `> Summary: ...`, which must match the first `///` paragraph in source. `node scripts/check-contract-api.mjs` fails when a documented entrypoint is missing from this file or that summary drifts. Entry points listed only in the [Supplemental entrypoints](#supplemental-entrypoints) inventory table have no prose section, so only their presence is checked.
+
 ---
 
 ## Table of Contents
@@ -39,6 +41,9 @@ This document tracks the current public contract surface in [contract/src/lib.rs
   - [transfer\_admin](#transfer_admin)
   - [accept\_admin](#accept_admin)
   - [is\_contract\_paused](#is_contract_paused)
+  - [pause\_contract](#pause_contract)
+  - [unpause\_contract](#unpause_contract)
+  - [get\_pause\_reason](#get_pause_reason)
   - [get\_admin](#get_admin)
   - [get\_token](#get_token)
   - [propose_upgrade](#propose_upgrade)
@@ -56,6 +61,8 @@ This document tracks the current public contract surface in [contract/src/lib.rs
   - [set\_subscription\_interval](#set_subscription_interval)
   - [set\_min\_interval](#set_min_interval)
   - [get\_min\_interval](#get_min_interval)
+  - [set\_min\_amount](#set_min_amount)
+  - [get\_min\_amount](#get_min_amount)
   - [add\_merchant](#add_merchant)
   - [remove\_merchant](#remove_merchant)
   - [set\_whitelist\_enabled](#set_whitelist_enabled)
@@ -249,6 +256,7 @@ pub enum PayPerUseSimResult {
   SubscriptionPaused,
   AmountMustBePositive,
   AmountExceedsMaximum,
+  AmountBelowMinimum,
   DailyLimitExceeded,
   InvalidRecipient,
   MerchantNotWhitelisted,
@@ -264,6 +272,7 @@ pub enum PayPerUseSimResult {
 | `SubscriptionPaused` | Subscription is paused |
 | `AmountMustBePositive` | `amount <= 0` |
 | `AmountExceedsMaximum` | `amount > MAX_AMOUNT` (per-call cap) |
+| `AmountBelowMinimum` | `amount < get_min_amount()` |
 | `DailyLimitExceeded` | `daily_spent + amount > daily_limit` |
 | `InvalidRecipient` | `pay_per_use_to` recipient is the contract's own address |
 | `MerchantNotWhitelisted` | Whitelist enabled and `pay_per_use_to` recipient not whitelisted |
@@ -415,6 +424,7 @@ pub struct ContractConfig {
   pub fee_collector: Option<Address>,
   pub grace_period: u64,
   pub min_interval: u64,
+  pub min_amount: i128,
   pub max_batch_size: u32,
   pub global_volume_cap: i128,
   pub whitelist_enabled: bool,
@@ -430,6 +440,7 @@ pub struct ContractConfig {
 | `fee_collector`      | `Option<Address>` | Address receiving protocol fees, or `None` if fee not configured  |
 | `grace_period`       | `u64`             | Seconds after due time before subscription lapses                 |
 | `min_interval`       | `u64`             | Minimum allowed subscription interval (seconds)                   |
+| `min_amount`         | `i128`            | Minimum recurring and pay-per-use amount (token base units; default 1) |
 | `max_batch_size`     | `u32`             | Configured batch charge cap (default 50, ceiling 200)             |
 | `global_volume_cap`  | `i128`            | Effective hourly volume cap (override or default 50T stroops)     |
 | `whitelist_enabled`  | `bool`            | Whether merchant whitelist enforcement is active                  |
@@ -469,6 +480,8 @@ Wire encoding: discriminant `u32` (0=Cancelled, 1=NoSubscription, 2=AlreadyCance
 
 ### `initialize`
 
+> Summary: One-time deploy entrypoint: persists the default SAC token and the contract admin. Admin must authorize this invoke.
+
 ```
 initialize(env: Env, token: Address, admin: Address)
 ```
@@ -492,6 +505,8 @@ soroban contract invoke --id <CONTRACT_ID> --source deployer --network testnet -
 
 ### `bump_instance_ttl`
 
+> Summary: Permissionlessly refreshes the shared instance storage TTL.
+
 ```
 bump_instance_ttl(env: Env)
 ```
@@ -509,6 +524,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ANY_KEY> --network testnet 
 ```
 
 ### `subscribe`
+
+> Summary: Creates or replaces a recurring subscription for `user`.
 
 ```
 subscribe(env: Env, user: Address, merchant: Address, amount: i128, interval: u64, token: Address, trial_period: Option<u64>, referrer: Option<Address>)
@@ -528,7 +545,7 @@ Auth: `user.require_auth()`.
 
 Returns: `()`.
 
-Errors: `ContractError::AmountMustBePositive`, `ContractError::IntervalMustBePositive`, `ContractError::MerchantNotWhitelisted`, `ContractError::ContractPausedError`, `ContractError::InvalidTokenAddress`, `ContractError::IntervalTooShort`, `ContractError::InsufficientAllowance`.
+Errors: `ContractError::AmountMustBePositive`, `ContractErrorExt::AmountBelowMinimum` (#62), `ContractError::IntervalMustBePositive`, `ContractError::MerchantNotWhitelisted`, `ContractError::ContractPausedError`, `ContractError::InvalidTokenAddress`, `ContractError::IntervalTooShort`, `ContractError::InsufficientAllowance`.
 
 CLI example:
 
@@ -567,6 +584,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <USER_KEY> --network testnet
 
 ### `subscribe_with_end_conditions`
 
+> Summary: Creates a fixed-term subscription with optional `max_cycles` and/or `end_at` end conditions (issue #1400).
+
 Same as [`subscribe`](#subscribe), plus optional end conditions for a fixed-term subscription (issue #1400).
 
 ```
@@ -594,7 +613,37 @@ All other parameters match `subscribe`.
 
 **Errors:** everything `subscribe` returns, plus `InvalidEndCondition` (61) when `max_cycles == Some(0)` or `end_at <= now`.
 
+### `subscribe_with_params`
+
+The canonical subscription entrypoint accepts a `SubscribeParams` contract
+type, combining the base subscription fields with optional trial, referral,
+fixed-term, and metadata settings. Existing `subscribe`,
+`subscribe_with_metadata`, and `subscribe_with_end_conditions` entrypoints
+remain available and delegate through this path.
+
+```text
+subscribe_with_params(env: Env, user: Address, params: SubscribeParams)
+```
+
+| `SubscribeParams` field | Type | Description |
+| ----------------------- | ---- | ----------- |
+| `merchant` | `Address` | Merchant receiving recurring and pay-per-use transfers. |
+| `amount` | `i128` | Amount transferred per billing period, in stroops. |
+| `interval` | `u64` | Billing cadence in seconds. |
+| `token` | `Address` | Stellar Asset Contract used for this subscription. |
+| `trial_period` | `Option<u64>` | Optional delay before the first charge. |
+| `referrer` | `Option<Address>` | Optional referrer stored for the subscriber. |
+| `max_cycles` | `Option<u32>` | Optional maximum number of scheduled charges. |
+| `end_at` | `Option<u64>` | Optional hard end timestamp in Unix seconds. |
+| `label` | `Option<String>` | Optional metadata label, limited to 64 bytes. |
+
+Auth: `user.require_auth()`. Errors and side effects match the corresponding
+legacy entrypoints; an invalid end condition or metadata label returns the
+same contract error as its legacy counterpart.
+
 ### `get_subscription_terms`
+
+> Summary: Returns the fixed-term end conditions (`max_cycles`, `end_at`) and the number of charges collected under them, or `None` for an open-ended subscription.
 
 ```
 get_subscription_terms(env: Env, user: Address) -> Option<SubscriptionTerms>
@@ -603,6 +652,8 @@ get_subscription_terms(env: Env, user: Address) -> Option<SubscriptionTerms>
 Returns `{ max_cycles, end_at, charges_made }` for a fixed-term subscription, or `None` for an open-ended one. No auth.
 
 ### `charge`
+
+> Summary: Charges the next due recurring payment for `user`.
 
 ```
 charge(env: Env, user: Address)
@@ -625,6 +676,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <KEEPER_KEY> --network testn
 ```
 
 ### `charge_with_tip`
+
+> Summary: Same as `charge`, but pays `keeper` a tip out of the protocol fee.
 
 ```
 charge_with_tip(env: Env, user: Address, keeper: Address)
@@ -653,6 +706,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <KEEPER_KEY> --network testn
 
 ### `set_keeper_tip_bps` / `get_keeper_tip_bps`
 
+> Summary: Admin-only: sets the keeper tip as basis points of the protocol fee.
+
 ```
 set_keeper_tip_bps(env: Env, bps: u32)
 get_keeper_tip_bps(env: Env) -> u32
@@ -666,6 +721,8 @@ maximum fail with `InvalidKeeperTipBps` (53), and a rejected value is not stored
 `get_keeper_tip_bps` is read-only.
 
 ### `simulate_charge`
+
+> Summary: Dry-run simulation of a charge call. Returns ChargeSimResult variant indicating whether charge would succeed or the reason it would fail.
 
 Dry-run of a single `charge()` for `user`. **No storage writes** and **no token transfer**. Outcomes are [`ChargeSimResult`](#chargesimresult) variants, not panics.
 
@@ -708,6 +765,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- simulate_charge 
 
 ### `simulate_pay_per_use`
 
+> Summary: Dry-run simulation of a `pay_per_use` call. Returns a PayPerUseSimResult variant indicating whether the pay-per-use would succeed or the reason it would fail (contract paused, invalid/inactive/paused subscription, daily limit exceeded, or insufficient allowance). Performs no state writes.
+
 Dry-run of a single `pay_per_use()` for `user` and `amount`. **No storage writes** and **no token transfer**. Outcomes are [`PayPerUseSimResult`](#payperusesimresult) variants, not panics.
 
 ```
@@ -726,6 +785,8 @@ simulate_pay_per_use(env: Env, user: Address, amount: i128) -> PayPerUseSimResul
 **Success behavior:** evaluates contract pause, `amount` bounds, subscription presence, paused/inactive state, the daily spending limit (`get_daily_limit` / `get_daily_spent`), then SAC `allowance(user, contract)` vs `amount`. Returns `WouldSucceed` if all pass. Never writes spend tracking or other storage.
 
 ### `simulate_pay_per_use_to`
+
+> Summary: Dry-run simulation of a `pay_per_use_to` call. Mirrors `simulate_pay_per_use` but also validates the `recipient` (contract-address self-reference and merchant whitelist). Performs no state writes.
 
 Dry-run of a single `pay_per_use_to()` for `user`, `amount`, and an explicit `recipient`. Same checks as `simulate_pay_per_use`, plus recipient validation (`InvalidRecipient` if `recipient` is the contract's own address; `MerchantNotWhitelisted` if the whitelist is enabled and `recipient` is not whitelisted). **No storage writes.**
 
@@ -773,6 +834,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- extend_subscript
 
 ### `pay_per_use`
 
+> Summary: Executes an immediate pay-per-use charge for an active subscription.
+
 ```
 pay_per_use(env: Env, user: Address, amount: i128)
 ```
@@ -786,7 +849,7 @@ Auth: `user.require_auth()`.
 
 Returns: `()`.
 
-Errors: `ContractError::AmountMustBePositive`, `ContractError::AmountExceedsMaximum`, `ContractError::NoSubscriptionFound`, `ContractError::SubscriptionNotActive`, `ContractError::SubscriptionPaused`.
+Errors: `ContractError::AmountMustBePositive`, `ContractErrorExt::AmountBelowMinimum` (#62), `ContractError::AmountExceedsMaximum`, `ContractError::NoSubscriptionFound`, `ContractError::SubscriptionNotActive`, `ContractError::SubscriptionPaused`.
 
 CLI example:
 
@@ -795,6 +858,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <USER_KEY> --network testnet
 ```
 
 ### `pay_per_use_to`
+
+> Summary: Executes an immediate pay-per-use charge for an active subscription, routing payment to `recipient` instead of the subscription's merchant.
 
 Immediate pay-per-use charge that routes payment to an explicit `recipient` instead of the subscription's merchant. Shares the user's daily spending limit and allowance budget with `pay_per_use`.
 
@@ -845,6 +910,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <USER_KEY> --network testnet
 
 ### `cancel`
 
+> Summary: Cancels `user`'s active subscription.
+
 ```
 cancel(env: Env, user: Address)
 ```
@@ -866,6 +933,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <USER_KEY> --network testnet
 ```
 
 ### `refund_last_charge`
+
+> Summary: Merchant-initiated refund of the subscriber's most recent scheduled charge, **without** cancelling the subscription.
 
 Merchant-initiated refund of the subscriber's most recent **scheduled** charge. Unlike `cancel_and_refund_prorated`, this does **not** cancel the subscription: the subscriber keeps the plan and the next cycle charges normally.
 
@@ -893,6 +962,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <MERCHANT_KEY> --network tes
 ```
 
 ### `skip_next_charge`
+
+> Summary: Skips exactly one upcoming billing cycle for `user` without pausing or cancelling the subscription.
 
 Skips exactly one upcoming billing cycle without pausing or cancelling. Advances `last_charged` by one `interval`, so `next_charge_at` moves one full interval later.
 
@@ -922,6 +993,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <USER_KEY> --network testnet
 
 ### `get_storage_footprint`
 
+> Summary: Returns the per-subscriber storage footprint for rent estimation.
+
 Returns every per-subscriber storage key the contract can create, with presence flags and (test builds only) remaining TTLs, for rent estimation.
 
 ```
@@ -933,6 +1006,8 @@ Each entry is `{ key: Symbol, present: bool, ttl_ledgers: u32 }`. Keys reported:
 **Auth:** none. `ttl_ledgers` is `0` in production (Soroban does not expose `get_ttl()` on-chain); `0` must not be interpreted as expired. Tests report real TTLs.
 
 ### `pause`
+
+> Summary: Pauses `user`'s subscription without cancelling it.
 
 ```
 pause(env: Env, user: Address)
@@ -957,6 +1032,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <USER_KEY> --network testnet
 ```
 
 ### `pause_until`
+
+> Summary: Pauses `user`'s subscription until a specific expiry timestamp.
 
 Bounded user pause. The subscription auto-resumes on a later `charge` or `batch_charge` when ledger time `>= expiry`. Like indefinite [`pause`](#pause), this sets `paused = true` and leaves `active = true` — pausing never deactivates a subscription (issue #1009; `active = false` is reserved for cancellation). The call also TTL-extends both the `Subscription` and `PauseExpiry` entries so they archive together.
 
@@ -990,6 +1067,8 @@ For the full pause state model, auto-resume semantics, TTL considerations, and k
 
 ### `set_max_pause_seconds` / `get_max_pause_seconds`
 
+> Summary: Admin-only: sets the maximum permitted pause duration in seconds.
+
 ```
 set_max_pause_seconds(env: Env, max_seconds: u64)
 get_max_pause_seconds(env: Env) -> u64
@@ -1008,6 +1087,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <USER_KEY> --network testnet
 ```
 
 ### `resume`
+
+> Summary: Resumes `user`'s paused subscription.
 
 ```
 resume(env: Env, user: Address)
@@ -1031,6 +1112,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <USER_KEY> --network testnet
 
 ### `transfer_admin`
 
+> Summary: Proposes a new admin (step 1 of two-step transfer). The proposed address must call `accept_admin()` to complete the transfer.
+
 ```
 transfer_admin(env: Env, new_admin: Address)
 ```
@@ -1053,6 +1136,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 
 ### `accept_admin`
 
+> Summary: Accepts a pending admin transfer (step 2 of two-step transfer). Emits `admin_transferred` and replaces the active admin.
+
 ```
 accept_admin(env: Env)
 ```
@@ -1071,6 +1156,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <NEW_ADMIN_KEY> --network te
 
 ### `is_contract_paused`
 
+> Summary: Returns whether the contract is currently paused.
+
 ```
 is_contract_paused(env: Env) -> bool
 ```
@@ -1087,6 +1174,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- is_contract_paus
 
 ### `get_admin`
 
+> Summary: Returns the current admin address, or `None` if no admin has been set.
+
 ```
 get_admin(env: Env) -> Option<Address>
 ```
@@ -1102,6 +1191,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_admin
 ```
 
 ### `get_token`
+
+> Summary: Returns the default token address set during `initialize()`, or `None` if not initialized.
 
 ```
 get_token(env: Env) -> Option<Address>
@@ -1145,6 +1236,8 @@ with `NoPendingProposal` when the proposal was cancelled or expired.
 
 ### `get_pending_upgrade`
 
+> Summary: Returns the pending WASM hash queued for the two-step upgrade flow, or `None` if no upgrade has been proposed.
+
 ```
 get_pending_upgrade(env: Env) -> Option<BytesN<32>>
 ```
@@ -1172,6 +1265,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_subscription
 ```
 
 ### `next_charge_at`
+
+> Summary: Returns the Unix timestamp of the next scheduled charge for a user.
 
 Read-only view. Returns the Unix timestamp of the next scheduled charge for a user.
 
@@ -1212,6 +1307,8 @@ soroban contract invoke \
 ---
 
 ### `is_charge_due`
+
+> Summary: Returns `true` when `user` has a charge due right now.
 
 Read-only predicate. Returns `true` when a subscriber has a charge due at the current ledger timestamp — that is, when calling `charge(user)` right now would succeed rather than panic.
 
@@ -1256,6 +1353,8 @@ soroban contract invoke \
 
 ### `get_trial_end`
 
+> Summary: Returns the trial end timestamp if the user is in a trial period.
+
 Read-only view. Returns the Unix timestamp when a subscriber's trial period ends, or `None` if the subscriber is not currently in a trial or has no subscription.
 
 ```
@@ -1296,6 +1395,8 @@ soroban contract invoke \
 
 ### `propose_grace_period`
 
+> Summary: Proposes a new contract-wide grace period for charges. Only the contract admin can call this.
+
 ```
 propose_grace_period(env: Env, seconds: u64)
 ```
@@ -1318,6 +1419,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 
 ### `commit_grace_period`
 
+> Summary: Commits a pending contract-wide grace period proposal. Only the contract admin can call this.
+
 ```
 commit_grace_period(env: Env)
 ```
@@ -1335,6 +1438,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 ```
 
 ### `get_grace_period`
+
+> Summary: Returns the current grace period in seconds. Returns 0 if not set.
 
 Read-only view. Returns the current contract-wide grace period in seconds.
 
@@ -1365,6 +1470,8 @@ soroban contract invoke \
 
 ### `set_subscription_amount`
 
+> Summary: Updates the recurring charge amount for `user`'s subscription.
+
 ```
 set_subscription_amount(env: Env, user: Address, new_amount: i128)
 ```
@@ -1373,7 +1480,7 @@ Auth: admin only.
 
 Returns: `()`.
 
-Errors: `ContractError::NoSubscriptionFound`, `ContractError::AmountMustBePositive`, `ContractError::AmountExceedsMaximum`, `ContractError::ContractPausedError`.
+Errors: `ContractError::NoSubscriptionFound`, `ContractError::AmountMustBePositive`, `ContractErrorExt::AmountBelowMinimum` (#62), `ContractError::AmountExceedsMaximum`, `ContractError::ContractPausedError`.
 
 CLI example:
 
@@ -1382,6 +1489,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 ```
 
 ### `set_subscription_interval`
+
+> Summary: Updates the billing interval for `user`'s subscription.
 
 ```
 set_subscription_interval(env: Env, user: Address, new_interval: u64)
@@ -1401,6 +1510,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 
 ### `set_min_interval`
 
+> Summary: Sets the minimum allowed subscription interval in seconds. Only the contract admin can call this.
+
 ```
 set_min_interval(env: Env, seconds: u64)
 ```
@@ -1418,6 +1529,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 ```
 
 ### `get_min_interval`
+
+> Summary: Returns the minimum allowed subscription interval in seconds. Defaults to 3600 (1 hour) when unset.
 
 Read-only view. Returns the minimum allowed subscription interval in seconds.
 
@@ -1444,9 +1557,38 @@ soroban contract invoke \
   -- get_min_interval
 ```
 
+### `set_min_amount`
+
+Admin-only. Sets the contract-wide minimum recurring and pay-per-use amount in
+token base units. The configured value must be positive and no greater than
+`MAX_AMOUNT`, the pay-per-use ceiling. This one floor applies uniformly across
+tokens; token-specific decimals and minimums are not inferred.
+
+```
+set_min_amount(env: Env, amount: i128)
+```
+
+New or admin-updated recurring amounts and every pay-per-use amount below the
+floor fail with `AmountBelowMinimum` (#62). Existing subscriptions remain
+chargeable at their stored amount when the floor is raised; update or replace
+those subscriptions if they should comply with the new floor.
+
+### `get_min_amount`
+
+Read-only view. Returns the current minimum amount in token base units.
+Defaults to `1` when unset.
+
+```
+get_min_amount(env: Env) -> i128
+```
+
+**Auth:** None.
+
 ---
 
 ### `add_merchant`
+
+> Summary: Adds a merchant to the whitelist.
 
 ```
 add_merchant(env: Env, merchant: Address)
@@ -1466,6 +1608,8 @@ _See also: [Merchant Integration Cookbook — Getting Started](./MERCHANT-INTEGR
 
 ### `remove_merchant`
 
+> Summary: Removes a merchant from the whitelist.
+
 ```
 remove_merchant(env: Env, merchant: Address)
 ```
@@ -1481,6 +1625,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 ```
 
 ### `set_whitelist_enabled`
+
+> Summary: Enables or disables the merchant whitelist.
 
 ```
 set_whitelist_enabled(env: Env, enabled: bool)
@@ -1498,6 +1644,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 
 ### `get_whitelist_enabled`
 
+> Summary: Returns whether the merchant whitelist is currently enabled. Defaults to true.
+
 ```
 get_whitelist_enabled(env: Env) -> bool
 ```
@@ -1513,6 +1661,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_whitelist_en
 ```
 
 ### `is_whitelist_enabled`
+
+> Summary: Returns whether the merchant whitelist is currently enabled.
 
 ```
 is_whitelist_enabled(env: Env) -> bool
@@ -1530,6 +1680,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- is_whitelist_ena
 
 ### `is_merchant_whitelisted`
 
+> Summary: Returns whether a merchant is whitelisted.
+
 ```
 is_merchant_whitelisted(env: Env, merchant: Address) -> bool
 ```
@@ -1546,6 +1698,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- is_merchant_whit
 
 ### `get_top_merchants_by_subs`
 
+> Summary: Returns top N merchants ranked by subscriber count in descending order. `limit` is capped at 20; panics with `ContractError::BatchTooLarge` if exceeded.
+
 ```
 get_top_merchants_by_subs(env: Env, limit: u32) -> Vec<(Address, u32)>
 ```
@@ -1556,6 +1710,12 @@ Returns: `Vec<(Address, u32)>` (top N merchants ranked by active subscriber coun
 
 Panics: `ContractError::BatchTooLarge` if `limit > 20`. The 20 is `caps::TOP_MERCHANTS_PAGE_SIZE`; see [LIMITS.md](./LIMITS.md#pagination).
 
+The query scans at most 100 merchant-index entries per call. If the index is
+larger, the returned top-N list is ranked only within the first 100 indexed
+merchants. Use `get_merchant_page(offset, limit)` to read the full index in
+bounded pages and `get_merchant_sub_counts(merchants)` to retrieve counts for
+each page when computing a global ranking off-chain.
+
 CLI example:
 
 ```bash
@@ -1564,13 +1724,15 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_top_merchant
 
 ### `freeze_merchant`
 
+> Summary: Freezes a merchant, blocking new subscriptions while leaving existing subscribers' charge and pay_per_use calls unaffected. Independent of whitelist status — idempotent.
+
 ```
 freeze_merchant(env: Env, merchant: Address)
 ```
 
 Auth: admin, or the configured operator when one is set.
 
-When an operator is configured with `set_operator`, the configured operator may also call `freeze_merchant`, `unfreeze_merchant`, `pause_contract`, and `unpause_contract`. Operator authority does not extend to upgrades, fee configuration, or other admin setters.
+When an operator is configured with `set_operator`, it may only stop activity through `freeze_merchant_as` and `set_contract_paused_as(..., true)`. Unfreezing and unpausing remain admin-only.
 
 Returns: `()`.
 
@@ -1581,6 +1743,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 ```
 
 ### `unfreeze_merchant`
+
+> Summary: Unfreezes a merchant, allowing new subscriptions again. Idempotent.
 
 ```
 unfreeze_merchant(env: Env, merchant: Address)
@@ -1598,6 +1762,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 
 ### `bump_merchant_revenue_day`
 
+> Summary: Extends the TTL of a specific merchant daily revenue bucket.
+
 ```
 bump_merchant_revenue_day(env: Env, merchant: Address, day: u64)
 ```
@@ -1613,6 +1779,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- bump_merchant_re
 ```
 
 ### `prune_merchant_revenue_days`
+
+> Summary: Prunes missing or expired daily revenue buckets safely. Admin only. Panics with `BatchTooLarge` when `days` exceeds `MAX_PRUNE_REVENUE_DAYS`.
 
 ```
 prune_merchant_revenue_days(env: Env, merchant: Address, days: Vec<u64>)
@@ -1630,6 +1798,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- prune_merchant_r
 
 ### `get_merchant_revenue_day`
 
+> Summary: Retrieves a specific daily revenue bucket. Returns 0 if missing.
+
 ```
 get_merchant_revenue_day(env: Env, merchant: Address, day: u64) -> i128
 ```
@@ -1645,6 +1815,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_merchant_rev
 ```
 
 ### `is_merchant_frozen`
+
+> Summary: Returns whether a merchant is currently frozen.
 
 ```
 is_merchant_frozen(env: Env, merchant: Address) -> bool
@@ -1662,6 +1834,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- is_merchant_froz
 
 ### `get_fee`
 
+> Summary: Returns the current protocol fee settings, or `None` if unset.
+
 ```
 get_fee(env: Env) -> Option<(Address, u32)>
 ```
@@ -1678,6 +1852,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_fee
 
 ### `propose_fee`
 
+> Summary: Proposes new protocol fee collection settings (step 1 of two-step commit). Stores the proposed `(collector, bps)` in temporary storage and emits `fee_proposed`. Must be followed by `commit_fee()` to take effect.
+
 ```
 propose_fee(env: Env, collector: Address, bps: u32)
 ```
@@ -1686,7 +1862,7 @@ Auth: admin only.
 
 Returns: `()`.
 
-Errors: `ContractError::InvalidFeeBps`.
+Errors: `ContractError::InvalidFeeBps`. The proposal lives in temporary storage for `PENDING_PROPOSAL_TTL_LEDGERS` = 17,280 ledgers (~24 h); `propose_fee` also records an instance expiry marker so `commit_fee` can tell an expired proposal from a missing one.
 
 CLI example:
 
@@ -1696,6 +1872,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 
 ### `commit_fee`
 
+> Summary: Commits a pending fee proposal (step 2 of two-step commit). Reads the pending `(collector, bps)` from temporary storage, applies it to instance storage, removes the pending entry, and emits `fee_committed`.
+
 ```
 commit_fee(env: Env)
 ```
@@ -1704,7 +1882,7 @@ Auth: admin only.
 
 Returns: `()`.
 
-Errors: `ContractError::NoPendingProposal` (23), `ContractError::FeeOutOfBoundsAtCommit` (35) if pending bps is outside [`get_fee_bounds`](#get_fee_bounds).
+Errors: `ContractError::NoPendingProposal` (23) when no proposal was staged, `PendingProposalExpired` (63) when the proposal's ~24-hour TTL has elapsed, and `ContractError::FeeOutOfBoundsAtCommit` (35) if pending bps is outside [`get_fee_bounds`](#get_fee_bounds).
 
 CLI example:
 
@@ -1713,6 +1891,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 ```
 
 ### `set_fee_bounds`
+
+> Summary: Admin-only: configures the allowed [min_bps, max_bps] range for future fee proposals, guarding against accidental fee misconfiguration (e.g. an operator typo setting bps close to 10000).
 
 Admin-only guardrails for **future** fee commits. Stored on instance as `DataKey::MinFeeBps` / `DataKey::MaxFeeBps`.
 
@@ -1741,6 +1921,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 
 ### `get_fee_bounds`
 
+> Summary: Returns the configured (min_bps, max_bps) fee bounds, defaulting to (0, 10000) when governance has not configured explicit bounds.
+
 ```
 get_fee_bounds(env: Env) -> (u32, u32)
 ```
@@ -1760,6 +1942,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_fee_bounds
 Operational gate: [`MAINNET-DEPLOYMENT.md`](./MAINNET-DEPLOYMENT.md#1-fee-bounds).
 
 ### `batch_charge`
+
+> Summary: Charges multiple subscribers in a single transaction.
 
 ```
 batch_charge(env: Env, users: Vec<Address>) -> Vec<ChargeResult>
@@ -1784,6 +1968,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <KEEPER_KEY> --network testn
 ```
 
 ### `get_charges_due_between`
+
+> Summary: Returns the subscribers whose next charge falls inside the window `[from, to]` (inclusive), paired with that due timestamp.
 
 ```
 get_charges_due_between(env: Env, from: u64, to: u64, offset: u64, limit: u32) -> Vec<(Address, u64)>
@@ -1851,6 +2037,8 @@ For a full comparison of estimate vs live semantics (transfers, auto-resume side
 
 ### `get_active_count`
 
+> Summary: Returns the current number of active subscriptions.
+
 ```
 get_active_count(env: Env) -> u64
 ```
@@ -1866,6 +2054,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_active_count
 ```
 
 ### `get_subscriber_count`
+
+> Summary: Returns the total number of unique subscribers ever recorded (append-only count).
 
 ```
 get_subscriber_count(env: Env) -> u64
@@ -1883,6 +2073,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_subscriber_c
 
 ### `get_subscriber_at`
 
+> Summary: Returns the subscriber address at the given index slot, or `None` if out of range or the slot has been pruned (cancelled subscriber).
+
 ```
 get_subscriber_at(env: Env, index: u64) -> Option<Address>
 ```
@@ -1898,6 +2090,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_subscriber_a
 ```
 
 ### `get_subscriber_page`
+
+> Summary: Returns a page of subscriber addresses starting at `offset`, capped at 50 per call. Pruned (cancelled) slots are skipped. Returns an empty Vec when `offset >= count` or `limit == 0`.
 
 ```
 get_subscriber_page(env: Env, offset: u64, limit: u32) -> Vec<Address>
@@ -1916,6 +2110,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_subscriber_p
 ```
 
 ### `get_active_subscriber_page`
+
+> Summary: Returns a page of subscriber addresses starting at `offset`, capped at 50 per call, filtered to only those whose subscription is currently active. Avoids forcing callers to over-fetch via `get_subscriber_page` and filter client-side.
 
 View of **active** subscriber addresses from the append-only `SubscriberIndex`. Sibling [`get_subscriber_page`](#get_subscriber_page) does not filter on `sub.active`.
 
@@ -1946,6 +2142,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_active_subsc
 
 ### `clear_subscriber_index_entry`
 
+> Summary: Admin-only repair: tombstones a single stale subscriber index slot.
+
 Admin repair for a **single** stale subscriber-index slot. Looks up the occupant of `index`, refuses if that subscriber currently has an active subscription, then tombstones the slot so keepers skip it. Does **not** garbage-collect the rest of the index.
 
 ```
@@ -1974,6 +2172,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet --source-account <A
 
 ### `get_merchant_revenue`
 
+> Summary: Returns the total amount charged to a merchant's subscribers (sum of all successful `charge()` and `pay_per_use()` calls).
+
 ```
 get_merchant_revenue(env: Env, merchant: Address) -> i128
 ```
@@ -1989,6 +2189,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_merchant_rev
 ```
 
 ### `withdraw_merchant_revenue`
+
+> Summary: Withdraws the accumulated revenue for a merchant and transfers it to them. Requires merchant auth. Panics if the balance is zero.
 
 ```
 withdraw_merchant_revenue(env: Env, merchant: Address)
@@ -2006,6 +2208,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <MERCHANT_KEY> --network tes
 
 ### `get_merchant_revenue_history`
 
+> Summary: Returns per-charge revenue entries for the merchant (up to `days` most recent, from a history capped at `MAX_REVENUE_HISTORY` entries). Oldest -> newest. Returns an empty Vec when no history has been recorded or after clearing.
+
 ```
 get_merchant_revenue_history(env: Env, merchant: Address, days: u32) -> Vec<i128>
 ```
@@ -2022,6 +2226,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_merchant_rev
 
 ### `clear_merchant_revenue_history`
 
+> Summary: Clears the merchant's revenue history Vec from persistent storage. Only the contract admin can call this. Idempotent — safe to call when no history exists. Does not affect the cumulative revenue total.
+
 ```
 clear_merchant_revenue_history(env: Env, merchant: Address)
 ```
@@ -2037,6 +2243,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 ```
 
 ### `get_merchant_subscriber_count`
+
+> Summary: Returns the number of active subscribers for a given merchant.
 
 ```
 get_merchant_subscriber_count(env: Env, merchant: Address) -> u64
@@ -2056,6 +2264,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_merchant_sub
 
 ### `get_merchant_subscribers`
 
+> Summary: Returns a paginated list of subscriber addresses for `merchant` (issue #1399).
+
 ```
 get_merchant_subscribers(env: Env, merchant: Address, offset: u64, limit: u32) -> Vec<Address>
 ```
@@ -2069,6 +2279,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_merchant_sub
 ```
 
 ### `get_merchant_sub_count`
+
+> Summary: Returns the number of active subscribers for a given merchant (as u32).
 
 ```
 get_merchant_sub_count(env: Env, merchant: Address) -> u32
@@ -2090,6 +2302,8 @@ _See also: [Merchant Integration Cookbook — Monitoring Subscribers](./MERCHANT
 
 ### `reset_merchant_revenue`
 
+> Summary: Fully clears a merchant's revenue accounting. Only the contract admin can call this.
+
 ```
 reset_merchant_revenue(env: Env, merchant: Address)
 ```
@@ -2108,6 +2322,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 ```
 
 ### `set_daily_limit`
+
+> Summary: Sets a daily spending cap for `pay_per_use()` for the calling user. Stored in temporary storage; resets automatically after ~1 day.
 
 ```
 set_daily_limit(env: Env, user: Address, limit: i128)
@@ -2129,6 +2345,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <USER_KEY> --network testnet
 
 ### `remove_daily_limit`
 
+> Summary: Removes the caller's daily spending cap for `pay_per_use()`.
+
 ```
 remove_daily_limit(env: Env, user: Address)
 ```
@@ -2145,6 +2363,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <USER_KEY> --network testnet
 
 ### `get_daily_limit`
 
+> Summary: Returns the current daily spending limit for the caller, or `None` if unset.
+
 ```
 get_daily_limit(env: Env, user: Address) -> Option<i128>
 ```
@@ -2160,6 +2380,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_daily_limit 
 ```
 
 ### `get_daily_spent`
+
+> Summary: Returns the amount spent so far today via `pay_per_use()` for the caller.
 
 See the [full reference entry below](#get_daily_spent).
 
@@ -2182,6 +2404,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_day_start --
 
 ### `get_daily_limit_status`
 
+> Summary: Returns a consistent snapshot of a user's daily spending window. `remaining` is `None` when no limit is configured and is clamped to zero when spending has reached or exceeded the configured limit.
+
 ```
 get_daily_limit_status(env: Env, user: Address) -> DailyLimitStatus
 ```
@@ -2197,6 +2421,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_daily_limit_
 ```
 
 ### `get_referrer`
+
+> Summary: Returns the referrer address for a given subscriber, or `None`.
 
 ```
 get_referrer(env: Env, user: Address) -> Option<Address>
@@ -2215,6 +2441,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_referrer --u
 ```
 
 ### `migrate`
+
+> Summary: Migrates the listed accounts toward the latest schema version. Admin only.
 
 ```
 migrate(env: Env, users: Vec<Address>)
@@ -2242,6 +2470,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 
 ### `finalize_migration`
 
+> Summary: Completes the schema migration. Admin only.
+
 ```
 finalize_migration(env: Env, expected_total: u64)
 ```
@@ -2267,6 +2497,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 
 ### `get_migration_progress`
 
+> Summary: Returns the migration progress: stored schema version, target version, accounts processed so far, and whether the migration is complete. Read-only, no auth required.
+
 ```
 get_migration_progress(env: Env) -> MigrationProgress
 ```
@@ -2280,9 +2512,13 @@ does this.
 
 ### `get_schema_version`
 
+> Summary: Returns the current storage schema version.
+
 See the [full reference entry below](#get_schema_version).
 
 ### `get_version`
+
+> Summary: Returns the release version of the running WASM (the `version` in `contract/Cargo.toml`, embedded at build time). Unlike `get_schema_version`, which tracks the storage layout, this ties a deployed contract to a release. Read-only, no auth required.
 
 ```
 get_version(env: Env) -> String
@@ -2295,6 +2531,8 @@ Returns the release semver of the running WASM, embedded at build time from `con
 **Errors:** none defined.
 
 ### `set_metadata`
+
+> Summary: Attaches a short label (e.g. plan name) to the caller's subscription.
 
 ```
 set_metadata(env: Env, user: Address, label: String)
@@ -2314,6 +2552,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <USER_KEY> --network testnet
 
 ### `get_metadata`
 
+> Summary: Returns the metadata label for a subscriber, or `None` if not set.
+
 ```
 get_metadata(env: Env, user: Address) -> Option<String>
 ```
@@ -2331,6 +2571,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_metadata --u
 ```
 
 ### `get_subscription_label`
+
+> Summary: Alias for `get_metadata` — returns the metadata label for a subscriber, or `None` if not set.
 
 ```
 get_subscription_label(env: Env, user: Address) -> Option<String>
@@ -2350,6 +2592,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_subscription
 
 ### `clear_metadata`
 
+> Summary: Clears the metadata label for the caller's subscription.
+
 ```
 clear_metadata(env: Env, user: Address)
 ```
@@ -2365,6 +2609,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <USER_KEY> --network testnet
 ```
 
 ### `get_charge_history`
+
+> Summary: Returns the last (up to 12) charge timestamps for a subscriber, ordered oldest → newest.
 
 ```
 get_charge_history(env: Env, user: Address) -> Vec<u64>
@@ -2400,6 +2646,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_charge_histo
 
 ### `get_protocol_stats`
 
+> Summary: Returns a snapshot of all protocol-level state in a single call.
+
 ```
 get_protocol_stats(env: Env) -> ProtocolStats
 ```
@@ -2416,13 +2664,15 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_protocol_sta
 
 ### `pause_contract`
 
+> Summary: Pauses the contract. Only the admin can call this.
+
 ```
 pause_contract(env: Env)
 ```
 
-Auth: admin only.
+Auth: admin only. Returns: `()`.
 
-Returns: `()`.
+Pauses without recording a reason. Use `pause_contract_with_reason` when an explanation is available.
 
 CLI example:
 
@@ -2430,7 +2680,26 @@ CLI example:
 soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testnet -- pause_contract
 ```
 
+### `pause_contract_with_reason`
+
+```
+pause_contract_with_reason(env: Env, reason: Option<String>)
+```
+
+Auth: admin only. Returns: `()`.
+
+`reason` is optional (`null` to omit) and must be at most 128 bytes; longer values fail with `PauseReasonTooLong` (64). On success the reason, acting admin, and ledger timestamp are stored as instance state, returned by [`get_pause_reason`](#get_pause_reason), and included in the `contract_paused` event payload.
+
+CLI example:
+
+```bash
+soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testnet -- \
+  pause_contract_with_reason --reason "suspected exploit in charge path"
+```
+
 ### `unpause_contract`
+
+> Summary: Unpauses the contract. Only the admin can call this.
 
 ```
 unpause_contract(env: Env)
@@ -2438,7 +2707,7 @@ unpause_contract(env: Env)
 
 Auth: admin only.
 
-Returns: `()`.
+Returns: `()`. Clears the pause reason, actor, and timestamp recorded by the last pause.
 
 CLI example:
 
@@ -2446,7 +2715,23 @@ CLI example:
 soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testnet -- unpause_contract
 ```
 
+### `get_pause_reason`
+
+```
+get_pause_reason(env: Env) -> Option<String>
+```
+
+Returns the optional reason recorded for the **current** pause, or `null` when the contract is unpaused or no reason was supplied. No auth required; the actor and timestamp are available in the `contract_paused` event payload.
+
+CLI example:
+
+```bash
+soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_pause_reason
+```
+
 ### `set_initial_admin`
+
+> Summary: Bootstrap-only entrypoint that writes the contract admin when no admin is configured. This is a narrower alternative to [`Self::initialize`]:
 
 ```
 set_initial_admin(env: Env, admin: Address)
@@ -2465,6 +2750,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- set_initial_admi
 ```
 
 ### `contract_health_check`
+
+> Summary: Returns a snapshot of contract health. Safe to call at any time — no auth required, no storage writes.
 
 Read-only snapshot of protocol health. Safe at any time: **no auth, no storage writes**. There is no `health_check` or `get_health` export.
 
@@ -2490,6 +2777,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- contract_health_
 
 ### `get_subscription_health`
 
+> Summary: Returns a composite health report for a user's subscription.
+
 ```
 get_subscription_health(env: Env, user: Address) -> SubscriptionHealth
 ```
@@ -2512,7 +2801,7 @@ get_contract_config(env: Env) -> ContractConfig
 
 Auth: none.
 
-Returns: [`ContractConfig`](#contractconfig) — a snapshot of contract-wide configuration settings (token, admin, fee, grace period, min interval, whitelist mode, paused flag, schema version).
+Returns: [`ContractConfig`](#contractconfig) — a snapshot of contract-wide configuration settings, including the minimum payment amount, fee, grace period, interval floor, whitelist mode, pause flag, and schema version.
 
 CLI example:
 
@@ -2538,6 +2827,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <USER_KEY> --network testnet
 
 ### `clear_charge_history`
 
+> Summary: Clears the charge history for a subscriber. Only the contract admin can call this.
+
 ```
 clear_charge_history(env: Env, user: Address)
 ```
@@ -2556,6 +2847,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <USER_KEY> --network testnet
 
 ### `get_charge_history_ttl`
 
+> Summary: Returns ChargeHistory TTL in ledgers in test/testutils builds. On-chain always returns `0` because `get_ttl()` is unavailable; `0` also means the entry is absent in test builds. Not a live production TTL.
+
 ```
 get_charge_history_ttl(env: Env, user: Address) -> u32
 ```
@@ -2571,6 +2864,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_charge_histo
 ```
 
 ### `get_charge_history_page`
+
+> Summary: Returns a paginated slice of charge timestamps for a subscriber. limit is capped at 12. If `ascending` is false, records are returned in descending order (newest first).
 
 ```
 get_charge_history_page(env: Env, user: Address, offset: u32, limit: u32, ascending: bool) -> Vec<u64>
@@ -2742,6 +3037,8 @@ See [INTEGRATION-GUIDE.md § 9 — Paginating Charge History](./INTEGRATION-GUID
 
 ### `transfer_subscription`
 
+> Summary: Transfers subscription ownership from `user` to `new_user`.
+
 ```
 transfer_subscription(env: Env, user: Address, new_user: Address)
 ```
@@ -2866,9 +3163,11 @@ The following contract methods are smaller configuration, lookup, maintenance, o
 
 ### Additional entry points
 
-Signatures and descriptions below are taken from the doc comments in [`contract/src/lib.rs`](../contract/src/lib.rs); the source is authoritative.
+Signatures below mirror the public functions in [`contract/src/lib.rs`](../contract/src/lib.rs); this file is the source of truth for their published descriptions. Keep the source `///` summaries short and the `> Summary:` lines here in sync.
 
 ### `subscribe_additional`
+
+> Summary: Creates an independent subscription. ID zero addresses the legacy slot.
 
 ```
 subscribe_additional(env: Env, user: Address, merchant: Address, amount: i128, interval: u64, token: Address, trial_period: Option<u64>) -> u64
@@ -2885,6 +3184,8 @@ get_subscription_by_id(env: Env, user: Address, id: u64) -> Option<Subscription>
 See the contract source for behavior.
 
 ### `get_subscription_ids`
+
+> Summary: Returns up to 50 allocated IDs from the inclusive cursor, including cancelled records.
 
 ```
 get_subscription_ids(env: Env, user: Address, from: u64, limit: u32) -> Vec<u64>
@@ -2958,6 +3259,8 @@ protocol fee). 0 disables tips; that is the default.
 
 ### `get_keeper_tip_bps`
 
+> Summary: Returns the keeper tip in bps of the protocol fee. Defaults to 0 (disabled).
+
 ```
 get_keeper_tip_bps(env: Env) -> u32
 ```
@@ -2965,6 +3268,8 @@ get_keeper_tip_bps(env: Env) -> u32
 Returns the keeper tip in bps of the protocol fee. Defaults to 0 (disabled).
 
 ### `pay_per_use_with_nonce`
+
+> Summary: Idempotent variant of `pay_per_use`: a client retry after a timeout can safely resend the same `(user, nonce)` without double-charging.
 
 ```
 pay_per_use_with_nonce(env: Env, user: Address, amount: i128, nonce: u64)
@@ -2993,6 +3298,8 @@ storage (bounded TTL) once the charge succeeds.
 
 ### `get_required_allowance`
 
+> Summary: Returns the gross SAC allowance required for `cycles` billing cycles of `user`'s subscription.
+
 ```
 get_required_allowance(env: Env, user: Address, cycles: u32) -> i128
 ```
@@ -3003,6 +3310,8 @@ Matches the exact validation logic in `charge` and `validation::has_sufficient_a
 allowance must cover the gross subscription amount per cycle.
 
 ### `get_subscriptions`
+
+> Summary: Returns subscriptions for multiple users in a single call, preserving input order (`result[i]` corresponds to `users[i]`; `None` where no subscription exists, mirroring `get_subscription`).
 
 ```
 get_subscriptions(env: Env, users: Vec<Address>) -> Vec<Option<Subscription>>
@@ -3016,6 +3325,8 @@ Capped at `MAX_SUBSCRIPTIONS_BATCH` (50); panics with `BatchTooLarge`
 above that.
 
 ### `set_merchant_fee_bps`
+
+> Summary: Admin sets or clears a merchant-specific protocol fee override.
 
 ```
 set_merchant_fee_bps(env: Env, merchant: Address, bps: Option<u32>)
@@ -3041,6 +3352,8 @@ See the contract source for behavior.
 
 ### `set_merchant_max_per_use`
 
+> Summary: Sets a per-call maximum `pay_per_use`/`pay_per_use_to` amount for a merchant. The caller must be the merchant. Enforced alongside the existing global `MAX_AMOUNT` cap, not in place of it.
+
 ```
 set_merchant_max_per_use(env: Env, merchant: Address, max_amount: i128)
 ```
@@ -3051,6 +3364,8 @@ existing global `MAX_AMOUNT` cap, not in place of it.
 
 ### `get_merchant_max_per_use`
 
+> Summary: Returns the configured merchant per-call maximum, or None when unset.
+
 ```
 get_merchant_max_per_use(env: Env, merchant: Address) -> Option<i128>
 ```
@@ -3059,11 +3374,14 @@ Returns the configured merchant per-call maximum, or None when unset.
 
 ### `freeze_merchant_as`
 
+> Summary: Returns the reason a merchant was frozen, if any.
+
 ```
 freeze_merchant_as(env: Env, actor: Address, merchant: Address, reason: Option<String>)
 ```
 
-Returns the reason a merchant was frozen, if any.
+Allows the admin or designated emergency operator to freeze a merchant.
+Freezing blocks new subscriptions but leaves existing charges unaffected.
 
 ### `unfreeze_merchant_as`
 
@@ -3071,9 +3389,12 @@ Returns the reason a merchant was frozen, if any.
 unfreeze_merchant_as(env: Env, actor: Address, merchant: Address)
 ```
 
-See the contract source for behavior.
+Admin only. The emergency operator cannot unfreeze merchants; use this
+admin-only entrypoint to restore subscription access.
 
 ### `set_referral_reward_policy`
+
+> Summary: Admin policy: share of protocol fee paid as referral credit and eligible charge count.
 
 ```
 set_referral_reward_policy(env: Env, bps: u32, max_charges: u32)
@@ -3091,6 +3412,8 @@ See the contract source for behavior.
 
 ### `withdraw_referral_rewards`
 
+> Summary: Withdraws accrued referral rewards for the supplied SAC token.
+
 ```
 withdraw_referral_rewards(env: Env, token: Address, referrer: Address) -> i128
 ```
@@ -3103,9 +3426,22 @@ Withdraws accrued referral rewards for the supplied SAC token.
 set_contract_paused_as(env: Env, actor: Address, paused: bool)
 ```
 
-See the contract source for behavior.
+The admin or designated emergency operator may set `paused = true` to stop
+contract payments. Only the admin may set `paused = false`; use the
+admin-only `unpause_contract` entrypoint to resume the contract.
+Pauses or unpauses as the named operator/admin without recording a reason. Unauthorized actors fail with `Unauthorized` (57).
+
+### `set_paused_as_with_reason`
+
+```
+set_paused_as_with_reason(env: Env, actor: Address, paused: bool, reason: Option<String>)
+```
+
+Pauses or unpauses as the named operator/admin. When `paused` is `true`, `reason` follows the same 128-byte cap and provenance rules as [`pause_contract_with_reason`](#pause_contract_with_reason); when `paused` is `false`, any supplied reason is ignored and existing provenance is cleared.
 
 ### `set_operator`
+
+> Summary: Admin assigns or clears the emergency operator role.
 
 ```
 set_operator(env: Env, operator: Option<Address>)
@@ -3122,6 +3458,8 @@ get_operator(env: Env) -> Option<Address>
 See the contract source for behavior.
 
 ### `get_max_pause_seconds`
+
+> Summary: Returns the admin-configured maximum pause duration in seconds. Returns `0` when no limit has been set, which preserves backward- compatible behavior (indefinite pauses are allowed).
 
 ```
 get_max_pause_seconds(env: Env) -> u64
@@ -3197,7 +3535,7 @@ For the complete error codes reference with detailed recovery steps and preventi
 
 `set_merchant_fee_bps(env, merchant, bps: Option<u32>)` is admin-only. The configured rate must be within the current `MinFeeBps` / `MaxFeeBps`; pass `None` to clear the override and inherit the global rate. `get_merchant_fee_bps` returns the override and `get_effective_fee_bps` returns the applied rate. Successful `charged` event payloads include `fee_bps`.
 
-`set_operator(env, operator: Option<Address>)` is admin-only and emits `operator_changed`. The designated operator may call only the emergency controls `pause_contract`, `unpause_contract`, `freeze_merchant`, and `unfreeze_merchant`. Admin authority remains valid and all fee setters and upgrade methods remain admin-only.
+`set_operator(env, operator: Option<Address>)` is admin-only and emits `operator_changed`. The designated operator is stop-only: via the `_as` entrypoints, it may pause the contract and freeze merchants, but cannot unpause or unfreeze. Those reversal actions, all parameter changes, fee setters, and upgrade methods remain admin-only.
 
 ## Referral reward withdrawals
 

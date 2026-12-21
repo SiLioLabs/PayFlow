@@ -28,6 +28,20 @@ pub const DEFAULT_BATCH_SIZE: u32 = 50;
 /// an admin key is compromised.
 pub const MAX_BATCH_SIZE_CEILING: u32 = 200;
 
+/// TTL, in ledgers, for short-lived two-step proposals held in temporary
+/// storage (`PendingFee`, `PendingGracePeriod`, `PendingUpgrade`) at ~5 s/ledger.
+///
+/// All three flows use this one constant so a proposal cannot outlive the
+/// operator's assumed ~24-hour commit window. `PENDING_UPGRADE_TTL_LEDGERS` in
+/// `upgrade.rs` aliases this value for source compatibility.
+pub const PENDING_PROPOSAL_TTL_LEDGERS: u32 = 17_280;
+
+/// Maximum byte length of an optional administrative pause reason.
+///
+/// Mirrors the merchant freeze-reason cap in `whitelist::freeze`; longer
+/// reasons are rejected with `ContractErrorExt::PauseReasonTooLong` (64).
+pub const MAX_PAUSE_REASON_BYTES: u32 = 128;
+
 /// Cap for the admin `batch_cancel` and `batch_pause_subscriptions` entrypoints.
 ///
 /// Fixed at 25 and not configurable at runtime. Separate from
