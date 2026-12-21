@@ -2,20 +2,131 @@ import { useState, useCallback, useEffect } from "react";
 import { Transaction } from "@stellar/stellar-sdk";
 import { NETWORK_PASSPHRASE, server } from "../stellar";
 import { ensureMainnetConfirmed } from "../utils/network";
-import { WalletAdapter } from "../services/wallets/WalletAdapter";
-import { FreighterAdapter } from "../services/wallets/FreighterAdapter";
-import { XBullAdapter } from "../services/wallets/XBullAdapter";
-import { LobstrAdapter } from "../services/wallets/LobstrAdapter";
-import { HanaAdapter } from "../services/wallets/HanaAdapter";
-import { AlbedoAdapter } from "../services/wallets/AlbedoAdapter";
-import { RabetAdapter } from "../services/wallets/RabetAdapter";
-import { WalletConnectAdapter } from "../services/wallets/WalletConnectAdapter";
+import type { WalletAdapter } from "../services/wallets/WalletAdapter";
 import { useWalletStatus } from "./useWalletStatus";
 import { STORAGE_KEYS, storage } from "../services/storage";
 import { useI18n } from "../i18n";
 
 const STORAGE_KEY_PK = "pf_wallet_pk";
 const STORAGE_KEY_ID = "pf_wallet_id";
+
+export interface WalletMetadata {
+  id: string;
+  name: string;
+  icon?: string;
+  installUrl?: string;
+  installHint?: string;
+}
+
+export const AVAILABLE_WALLETS: WalletMetadata[] = [
+  {
+    id: "freighter",
+    name: "Freighter",
+    installUrl: "https://www.freighter.app/",
+    installHint: "Install the Freighter browser extension",
+  },
+  {
+    id: "xbull",
+    name: "xBull",
+    installUrl: "https://xbull.app/",
+    installHint: "Install the xBull extension or app",
+  },
+  {
+    id: "lobstr",
+    name: "Lobstr",
+    installUrl: "https://lobstr.co/",
+    installHint: "Install the Lobstr extension or app",
+  },
+  {
+    id: "hana",
+    name: "Hana",
+    installUrl: "https://hanawallet.io/",
+    installHint: "Install the Hana extension",
+  },
+  {
+    id: "albedo",
+    name: "Albedo",
+    installUrl: "https://albedo.link/",
+    installHint: "Use Albedo in your browser",
+  },
+  {
+    id: "rabet",
+    name: "Rabet",
+    installUrl: "https://rabet.io/",
+    installHint: "Install the Rabet extension",
+  },
+  {
+    id: "walletconnect",
+    name: "WalletConnect",
+    installUrl: "https://walletconnect.com/",
+    installHint: "Connect with a WalletConnect-compatible wallet",
+  },
+];
+
+type AdapterLoader = () => Promise<WalletAdapter>;
+
+const ADAPTER_LOADERS: Record<string, AdapterLoader> = {
+  freighter: async () => {
+    const { FreighterAdapter } = await import("../services/wallets/FreighterAdapter");
+    return new FreighterAdapter();
+  },
+  xbull: async () => {
+    const { XBullAdapter } = await import("../services/wallets/XBullAdapter");
+    return new XBullAdapter();
+  },
+  lobstr: async () => {
+    const { LobstrAdapter } = await import("../services/wallets/LobstrAdapter");
+    return new LobstrAdapter();
+  },
+  hana: async () => {
+    const { HanaAdapter } = await import("../services/wallets/HanaAdapter");
+    return new HanaAdapter();
+  },
+  albedo: async () => {
+    const { AlbedoAdapter } = await import("../services/wallets/AlbedoAdapter");
+    return new AlbedoAdapter();
+  },
+  rabet: async () => {
+    const { RabetAdapter } = await import("../services/wallets/RabetAdapter");
+    return new RabetAdapter();
+  },
+  walletconnect: async () => {
+    const { WalletConnectAdapter } = await import(
+      "../services/wallets/WalletConnectAdapter"
+    );
+    return new WalletConnectAdapter();
+  },
+};
+
+const adapterCache = new Map<string, WalletAdapter>();
+const adapterPromises = new Map<string, Promise<WalletAdapter>>();
+
+export async function loadAdapter(id: string): Promise<WalletAdapter> {
+  const cached = adapterCache.get(id);
+  if (cached) return cached;
+
+  const loader = ADAPTER_LOADERS[id];
+  if (!loader) {
+    throw new Error(`Unknown wallet adapter: ${id}`);
+  }
+
+  const pending = adapterPromises.get(id);
+  if (pending) return pending;
+
+  const promise = loader()
+    .then((adapter) => {
+      adapterCache.set(id, adapter);
+      adapterPromises.delete(id);
+      return adapter;
+    })
+    .catch((err) => {
+      adapterPromises.delete(id);
+      throw err;
+    });
+
+  adapterPromises.set(id, promise);
+  return promise;
+}
 
 /**
  * Registry of wallet adapters exposed by the app.
@@ -82,9 +193,29 @@ export function useWallet() {
   const [publicKey, setPublicKey] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [activeAdapterId, setActiveAdapterId] = useState<string | null>(null);
+  const [activeAdapter, setActiveAdapter] = useState<WalletAdapter | null>(null);
   const walletStatus = useWalletStatus();
   const { setConnected, reset, setConnecting, setError } = walletStatus;
 
+  useEffect(() => {
+    if (!activeAdapterId) {
+      setActiveAdapter(null);
+      return;
+    }
+
+    let cancelled = false;
+    loadAdapter(activeAdapterId)
+      .then((adapter) => {
+        if (!cancelled) setActiveAdapter(adapter);
+      })
+      .catch(() => {
+        if (!cancelled) setActiveAdapter(null);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeAdapterId]);
   const activeAdapter: WalletAdapter | null = getAdapterById(activeAdapterId);
 
   useEffect(() => {
@@ -99,6 +230,9 @@ export function useWallet() {
         return;
       }
 
+      if (!ADAPTER_LOADERS[cachedId]) {
+        localStorage.removeItem(STORAGE_KEY_PK);
+        localStorage.removeItem(STORAGE_KEY_ID);
       const adapter = getAdapterById(cachedId);
       if (!adapter) {
         storage.remove(STORAGE_KEYS.WALLET_PUBLIC_KEY);
@@ -108,6 +242,7 @@ export function useWallet() {
       }
 
       try {
+        const adapter = await loadAdapter(cachedId);
         const isInstalled = await adapter.isInstalled();
         if (!isInstalled) {
           throw new Error("Wallet not installed");
@@ -181,9 +316,14 @@ export function useWallet() {
   }, [activeAdapter, publicKey, reset, setConnected]);
 
   const connect = useCallback(
-    async (adapter: WalletAdapter) => {
+    async (adapterOrId: WalletAdapter | string) => {
       setConnecting();
       try {
+        const adapter =
+          typeof adapterOrId === "string"
+            ? await loadAdapter(adapterOrId)
+            : adapterOrId;
+
         const isInstalled = await adapter.isInstalled();
         if (!isInstalled) {
           throw new Error(
@@ -204,6 +344,7 @@ export function useWallet() {
         storage.set(STORAGE_KEYS.WALLET_ADAPTER_ID, adapter.id);
         setPublicKey(key);
         setActiveAdapterId(adapter.id);
+        setActiveAdapter(adapter);
         setConnected();
       } catch (e: unknown) {
         // Propagate both missing-extension and user-rejection errors to the UI.
@@ -222,6 +363,8 @@ export function useWallet() {
 
   const signAndSubmit = useCallback(
     async (xdr: string): Promise<string> => {
+      if (!activeAdapter) throw new Error("No wallet connected");
+      if (!activeAdapterId) throw new Error("No wallet connected");
       if (!activeAdapter) {
         throw new Error(
           t("errors.noWalletConnected", { defaultValue: "No wallet connected" })
@@ -243,6 +386,7 @@ export function useWallet() {
       const result = await server.sendTransaction(tx);
       return result.hash;
     },
+    [activeAdapter, activeAdapterId]
     [activeAdapter, t]
   );
 
@@ -258,6 +402,7 @@ export function useWallet() {
     storage.remove(STORAGE_KEYS.WALLET_ADAPTER_ID);
     setPublicKey(null);
     setActiveAdapterId(null);
+    setActiveAdapter(null);
     reset();
   }, [activeAdapter, reset]);
 
