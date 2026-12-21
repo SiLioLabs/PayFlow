@@ -166,7 +166,7 @@ VITE_NETWORK_PASSPHRASE=Public Global Stellar Network ; September 2015
 
 ## Mainnet Readiness Checklist
 
-Before deploying or depositing real funds on Mainnet, verify every item below (see also [`security/AUDIT-PREPARATION.md`](security/AUDIT-PREPARATION.md)):
+Before deploying or depositing real funds on Mainnet, verify every item below (see also [`security/SECURITY-MODEL.md`](security/SECURITY-MODEL.md#audit-preparation)):
 
 - [ ] **Audit gate:** Independent security audit completed and all high/critical findings resolved.
 - [ ] **Reproducible build & WASM size:** `stellar contract build` succeeds cleanly and optimized WASM is within the Soroban size limit (`<= 64 KB`).

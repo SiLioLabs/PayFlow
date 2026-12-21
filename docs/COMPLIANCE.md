@@ -4,7 +4,7 @@ This guide is for merchants, finance teams, auditors, and payment operations sta
 
 It explains what the protocol records, how to assemble an audit trail from on-chain data and the repository scripts, how to read each billing event in plain language, and what PayFlow does **not** provide.
 
-> **Disclaimer:** This document is operational guidance, not legal, tax, or regulatory advice. Requirements vary by jurisdiction. Engage qualified counsel and accountants for compliance decisions. FlowPay is currently deployed on **Testnet only** and has **not** been formally audited — see [SECURITY.md](./SECURITY.md).
+> **Disclaimer:** This document is operational guidance, not legal, tax, or regulatory advice. Requirements vary by jurisdiction. Engage qualified counsel and accountants for compliance decisions. FlowPay is currently deployed on **Testnet only** and has **not** been formally audited — see [SECURITY-MODEL.md](./security/SECURITY-MODEL.md).
 
 ---
 
@@ -242,7 +242,7 @@ PayFlow / FlowPay does **not** provide:
 | Legal dispute resolution          | No on-chain arbitration for failed or disputed charges                                                   |
 | Guaranteed charge timing          | Recurring charges depend on an external [keeper](./GLOSSARY.md#keeper) calling `charge` / `batch_charge` |
 | Complete on-chain invoice archive | Storage keeps only recent timestamps; full history requires indexed events                               |
-| Production Mainnet assurance      | Testnet deployment; no formal security audit yet ([SECURITY.md](./SECURITY.md))                          |
+| Production Mainnet assurance      | Testnet deployment; no formal security audit yet ([SECURITY-MODEL.md](./security/SECURITY-MODEL.md))                          |
 | Custody or bank statements        | Non-custodial protocol — bank-style statements are your responsibility off-chain                         |
 
 Broad admin powers (pause, freeze merchants, clear history, upgrade) exist. Treat admin key holders as highly trusted for any compliance narrative.
@@ -253,7 +253,7 @@ Broad admin powers (pause, freeze merchants, clear history, upgrade) exist. Trea
 
 | Document                                                             | Topic                                                     |
 | -------------------------------------------------------------------- | --------------------------------------------------------- |
-| [SECURITY.md](./SECURITY.md)                                         | Security model, auth table, known limitations, disclosure |
+| [SECURITY-MODEL.md](./security/SECURITY-MODEL.md)                    | Security model, auth table, known limitations, disclosure |
 | [ARCHITECTURE.md](./ARCHITECTURE.md)                                 | Modules, storage strategy, event architecture             |
 | [EVENTS.md](./EVENTS.md)                                             | Full event payload reference                              |
 | [EVENT-DRIVEN-GUIDE.md](./EVENT-DRIVEN-GUIDE.md)                     | Indexing, replay, RPC retention                           |

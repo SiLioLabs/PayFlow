@@ -233,7 +233,7 @@ docs/
 ├── TESTING.md          # How to run and write tests
 ├── API.md              # Full contract function reference
 ├── STRUCTURE.md        # This file
-└── SECURITY.md         # Security model and disclosure policy
+└── security/           # SECURITY-MODEL.md (single technical security doc), historical review
 ├── API.md
 ├── ARCHITECTURE.md
 ├── COMPLIANCE.md
@@ -256,8 +256,6 @@ docs/
 ├── ONBOARDING.md
 ├── README.md                # Documentation index — start here
 ├── REFERRALS.md
-├── SECURITY.md
-├── SECURITY-REVIEW.html
 ├── STRUCTURE.md             # This file
 ├── SUBSCRIBER-LIFECYCLE.md
 ├── TESTING.md
@@ -274,8 +272,8 @@ docs/
 │   ├── TROUBLESHOOTING.md
 │   └── TWO-STEP-ADMIN-PLAYBOOKS.md
 ├── security/
-│   ├── AUDIT-PREPARATION.md
-│   └── THREAT-MATRIX.md
+│   ├── REVIEW-2026-08-28.md   # Historical point-in-time review (converted from HTML)
+│   └── SECURITY-MODEL.md      # Single technical security document
 └── spec/
     └── LIFECYCLE-SPEC.md
 ```
@@ -304,6 +302,8 @@ Root `package.json` `npm test` delegates to the `scripts/` Vitest suite.
 | `package.json`                      | `typecheck`, `build:frontend`, `backend:test`, `backend:typecheck`          |
 | `CONTRIBUTING.md`                   | How to contribute                                                           |
 | `LICENSE`                           | MIT                                                                         |
+| `SECURITY.md`                       | Vulnerability disclosure policy (technical security docs: `docs/security/SECURITY-MODEL.md`) |
+| `config.ts`                        | Config for the root `alert-failed-charges.ts` script (canonical keeper/indexer live in `scripts/`) |
 | `SECURITY.md`                       | Security policy (Testnet-only until audit)                                  |
 | `AGENTS.md`                         | High-level architecture for agents                                          |
 | `CHANGELOG.md`                      | Keep a Changelog release notes                                              |

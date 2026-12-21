@@ -14,7 +14,7 @@ Use this page to navigate the guides under `docs/`. Every link below resolves to
 |----------|---------|
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | System design, storage tiers, module map, TTL strategy |
 | [`API.md`](API.md) | Full contract function reference (auth, errors, events) |
-| [`SECURITY.md`](SECURITY.md) | Security model, threat model, auth matrix, responsible disclosure |
+| [`security/SECURITY-MODEL.md`](security/SECURITY-MODEL.md) | Security model, threat model, auth matrix, audit preparation |
 | [`DAILY-LIMITS.md`](DAILY-LIMITS.md) | Per-user daily spending caps for `pay_per_use` / `pay_per_use_to` |
 | [`LIMITS.md`](LIMITS.md) | Batch and pagination caps enforced by the contract |
 | [`TESTING.md`](TESTING.md) | Running contract, frontend, and scripts tests |
@@ -61,8 +61,8 @@ This guide is aligned with [`FRONTEND.md`](FRONTEND.md) and the codebase under `
 
 | Document | Purpose |
 |----------|---------|
-| [`security/AUDIT-PREPARATION.md`](security/AUDIT-PREPARATION.md) | Security audit preparation guide |
-| [`security/THREAT-MATRIX.md`](security/THREAT-MATRIX.md) | Threat matrix |
+| [`security/SECURITY-MODEL.md`](security/SECURITY-MODEL.md) | Security model: trust assumptions, authorization matrix, threat model, audit preparation, secret handling |
+| [`security/REVIEW-2026-08-28.md`](security/REVIEW-2026-08-28.md) | Point-in-time security review (historical, not an audit) |
 
 ## Specification
 
@@ -75,7 +75,7 @@ This guide is aligned with [`FRONTEND.md`](FRONTEND.md) and the codebase under `
 | Document | Purpose |
 |----------|---------|
 | [`../README.md`](../README.md) | Project overview (what it is, architecture, quickstart, license) |
-| [`../SECURITY.md`](../SECURITY.md) | Security policy / vulnerability reporting |
+| [`../SECURITY.md`](../SECURITY.md) | Vulnerability disclosure policy (how to report) |
 
 ## Contributing
 
@@ -150,9 +150,8 @@ Start here. Documents are grouped by what you are trying to do; every Markdown f
 
 ## Security
 
-- [Security model](SECURITY.md)
-- [Security specification and threat matrix](security/THREAT-MATRIX.md)
-- [Security audit preparation](security/AUDIT-PREPARATION.md)
+- [Security model: trust assumptions, authorization matrix, threat model, audit preparation](security/SECURITY-MODEL.md) — the single technical security document
+- [Security review, 2026-08-28](security/REVIEW-2026-08-28.md) — point-in-time, historical
 - Vulnerability disclosure policy: [SECURITY.md](../SECURITY.md)
 
 ## Contributing and testing

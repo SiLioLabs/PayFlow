@@ -731,6 +731,7 @@ pub fn initialize(env: Env, token: Address, admin: Address);
 | `token` | `Address` | SAC token used for subscription payments. |
 | `admin` | `Address` | Initial contract admin.                   |
 
+Auth: `admin.require_auth()`. The address passed as `admin` (the address being installed) must sign; no existing admin is involved and none can be, because the call only fails once a token is stored (`AlreadyInitialized`). It does not check whether an admin is already set. See the [Security model](./security/SECURITY-MODEL.md#initialization-trust-model).
 **Returns**
 
 `()`.
@@ -7825,6 +7826,7 @@ See the summary above.
 
 **Errors**
 
+Auth: admin only (`admin::require_admin`). The emergency operator stops merchants through [`freeze_merchant_as`](#freeze_merchant_as).
 None.
 
 **Events**
@@ -7847,6 +7849,7 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_operator
 pub fn get_token(env: Env) -> Option<Address>;
 ```
 
+Auth: admin only (`admin::require_admin`). The operator cannot unfreeze, including through [`unfreeze_merchant_as`](#unfreeze_merchant_as).
 **Parameters**
 
 None.
@@ -7885,6 +7888,7 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_token
 pub fn get_contract_config(env: Env) -> ContractConfig;
 ```
 
+Auth: admin only. The public wrapper has no check of its own; `merchant_stats::prune_merchant_revenue_days` calls `admin::require_admin`.
 **Parameters**
 
 None.
@@ -8831,12 +8835,14 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- is_contract_paus
 
 > Summary: No auth required — pause provenance is public operational state.
 
+Auth: `admin.require_auth()`. The address passed as `admin` (the address being installed) must sign; an existing admin is not consulted, because the call is only possible while no admin is stored. See the [Security model](./security/SECURITY-MODEL.md#initialization-trust-model).
 **Signature**
 
 ```rust
 pub fn get_pause_reason(env: Env) -> Option<String>;
 ```
 
+Errors: `ContractError::AdminAlreadySet` (#44) if an admin is already stored.
 **Parameters**
 
 None.
@@ -8901,6 +8907,7 @@ pub fn get_charge_history(env: Env, user: Address) -> Vec<u64>;
 
 See the summary above.
 
+Auth: admin only (`admin::require_admin`). Subscribers do not sign; the admin cancels on their behalf.
 **Errors**
 
 None.
@@ -8912,6 +8919,7 @@ None.
 **Example**
 
 ```bash
+soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testnet -- batch_cancel --users '["<USER1>","<USER2>"]'
 soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_charge_history --user <USER_ADDRESS>
 ```
 
@@ -8925,6 +8933,7 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_charge_histo
 pub fn get_charge_history_count(env: Env, user: Address) -> u32;
 ```
 
+Auth: admin only (`admin::require_admin`); the subscriber does not sign.
 **Parameters**
 
 | Name | Type | Description |
@@ -8935,6 +8944,9 @@ pub fn get_charge_history_count(env: Env, user: Address) -> u32;
 
 `u32`.
 
+```bash
+soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testnet -- clear_charge_history --user <USER_ADDRESS>
+```
 **Authorization**
 
 - None. Any account may call this entry point.
@@ -9437,6 +9449,7 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- contract_health_
 set_paused_as_with_reason(env: Env, actor: Address, paused: bool, reason: Option<String>)
 ```
 
+Pauses or unpauses as the named operator/admin. **Unlike `set_contract_paused_as`, this entry point does not restrict `paused = false` to the admin:** the code ignores the result of `require_operator_or_admin`, so the configured operator can also unpause through it (see [known deviations](./security/SECURITY-MODEL.md#known-deviations-between-the-documented-model-and-the-code)). When `paused` is `true`, `reason` follows the same 128-byte cap and provenance rules as [`pause_contract_with_reason`](#pause_contract_with_reason); when `paused` is `false`, any supplied reason is ignored and existing provenance is cleared.
 The two entries below were part of the previous revision of this file but have no matching `pub fn` in `contract/src/lib.rs` (the repository has no `validate_subscription`, `repair_subscription` or `SubscriptionValidationReport` outside the frontend and these docs, and no `subscription_repaired` event is emitted). They are kept so the information is not lost, and are not callable on the current contract. The frontend (`frontend/src/services/`) still builds invocations for them.
 
 ### `validate_subscription`
@@ -9533,7 +9546,7 @@ For the complete error codes reference with detailed recovery steps and preventi
 
 `set_merchant_fee_bps(env, merchant, bps: Option<u32>)` is admin-only. The configured rate must be within the current `MinFeeBps` / `MaxFeeBps`; pass `None` to clear the override and inherit the global rate. `get_merchant_fee_bps` returns the override and `get_effective_fee_bps` returns the applied rate. Successful `charged` event payloads include `fee_bps`.
 
-`set_operator(env, operator: Option<Address>)` is admin-only and emits `operator_changed`. The designated operator is stop-only: via the `_as` entrypoints, it may pause the contract and freeze merchants, but cannot unpause or unfreeze. Those reversal actions, all parameter changes, fee setters, and upgrade methods remain admin-only.
+`set_operator(env, operator: Option<Address>)` is admin-only and emits `operator_changed`. The designated operator is stop-only: via the `_as` entrypoints, it may pause the contract and freeze merchants, but cannot unpause or unfreeze. One exception in the current code: `set_paused_as_with_reason` does not restrict `paused = false` to the admin (see [known deviations](./security/SECURITY-MODEL.md#known-deviations-between-the-documented-model-and-the-code)). Those reversal actions, all parameter changes, fee setters, and upgrade methods remain admin-only.
 
 ## Referral reward withdrawals
 
