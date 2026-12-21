@@ -1236,4 +1236,4 @@ Always map numeric Soroban contract errors to this document before inventing new
 - Troubleshooting runbook: [`docs/operations/TROUBLESHOOTING.md`](operations/TROUBLESHOOTING.md)
 - Keeper guide: [`docs/KEEPER.md`](KEEPER.md)
 - API reference: [`docs/API.md`](API.md)
-- Security model: [`docs/SECURITY.md`](SECURITY.md)
+- Security model: [`docs/security/SECURITY-MODEL.md`](security/SECURITY-MODEL.md)

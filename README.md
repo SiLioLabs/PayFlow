@@ -198,13 +198,13 @@ Contract WASM can be replaced by the admin via the `upgrade(new_wasm_hash)` entr
 
 ### What is the difference between Testnet and Mainnet deployments?
 
-FlowPay is **currently deployed on Testnet only** and has not been formally audited — it should not be used to manage real funds on Mainnet until an independent Soroban security audit is completed and published. The frontend targets the network specified by three environment variables in `frontend/.env`: `VITE_CONTRACT_ID` (your deployed contract address), `VITE_RPC_URL` (defaults to `https://soroban-testnet.stellar.org`), and `VITE_NETWORK_PASSPHRASE` (defaults to `Networks.TESTNET`). Switching to Mainnet requires updating all three variables to point to your Mainnet contract and RPC endpoint. The planned audit roadmap is documented in [Security](docs/SECURITY.md#audit-roadmap). For the full Mainnet go-live checklist (security gates, key management, deploy, verification, announcement), see [Mainnet Deployment Checklist](docs/MAINNET-DEPLOYMENT.md).
+FlowPay is **currently deployed on Testnet only** and has not been formally audited — it should not be used to manage real funds on Mainnet until an independent Soroban security audit is completed and published. The frontend targets the network specified by three environment variables in `frontend/.env`: `VITE_CONTRACT_ID` (your deployed contract address), `VITE_RPC_URL` (defaults to `https://soroban-testnet.stellar.org`), and `VITE_NETWORK_PASSPHRASE` (defaults to `Networks.TESTNET`). Switching to Mainnet requires updating all three variables to point to your Mainnet contract and RPC endpoint. The planned audit roadmap is documented in [Security](docs/security/SECURITY-MODEL.md#audit-roadmap). For the full Mainnet go-live checklist (security gates, key management, deploy, verification, announcement), see [Mainnet Deployment Checklist](docs/MAINNET-DEPLOYMENT.md).
 
-Review [administrator powers and trust assumptions](docs/SECURITY.md#administrator-powers-and-trust-assumptions) before granting or operating an admin key.
+Review [administrator powers and trust assumptions](docs/security/SECURITY-MODEL.md#administrator-powers-and-delays) before granting or operating an admin key.
 
 ### Why is `charge()` permissionless — isn't that a security risk?
 
-`charge()` has no `require_auth()` check by design, so any account (including a keeper bot) can trigger a charge without holding user keys. The contract enforces correctness independently: the subscription must exist, `active` must be `true`, and the billing interval must have elapsed — if any condition fails, the transaction panics and no funds move. Because the token transfer uses `transfer_from` against a pre-approved allowance, FlowPay can never move more than the user explicitly approved. This is covered in detail under [Security — Auth Model](docs/SECURITY.md#auth-model).
+`charge()` has no `require_auth()` check by design, so any account (including a keeper bot) can trigger a charge without holding user keys. The contract enforces correctness independently: the subscription must exist, `active` must be `true`, and the billing interval must have elapsed — if any condition fails, the transaction panics and no funds move. Because the token transfer uses `transfer_from` against a pre-approved allowance, FlowPay can never move more than the user explicitly approved. This is covered in detail under [Security — Auth Model](docs/security/SECURITY-MODEL.md#authorization-matrix).
 
 ### How does the daily spending limit work for `pay_per_use`?
 
@@ -284,7 +284,8 @@ See [`docs/ONBOARDING.md`](docs/ONBOARDING.md) for a contributor walkthrough and
 |----------|---------|
 | [`docs/API.md`](docs/API.md) | Full contract function reference (auth, errors, events) |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System design, storage strategy, module map |
-| [`docs/SECURITY.md`](docs/SECURITY.md) | Security model, threat model, auth matrix |
+| [`docs/security/SECURITY-MODEL.md`](docs/security/SECURITY-MODEL.md) | Security model, threat model, auth matrix, audit preparation |
+| [`SECURITY.md`](SECURITY.md) | Vulnerability disclosure policy |
 | [`docs/TESTING.md`](docs/TESTING.md) | Running contract/frontend/scripts tests |
 | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Deploy pipeline and health gates |
 | [`docs/MAINNET-DEPLOYMENT.md`](docs/MAINNET-DEPLOYMENT.md) | Mainnet go-live checklist |
