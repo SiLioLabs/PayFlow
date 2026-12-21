@@ -17,7 +17,7 @@ PayFlow/
 ├── docs/                # Project documentation
 ├── frontend/            # React + TypeScript UI
 ├── scripts/             # Operational TypeScript (keeper, indexer, deploy, health)
-├── tests/               # Root Node tests (tsx)
+├── .github/             # CODEOWNERS, issue and PR templates
 ├── .env.example         # Keeper / indexer env template
 ├── .gitignore
 ├── AGENTS.md            # Agent-oriented project map
@@ -28,10 +28,9 @@ PayFlow/
 ├── LICENSE              # MIT License
 ├── README.md
 ├── SECURITY.md
-├── config.ts            # Config for the root alert-failed-charges script
+├── check-doc-links.mjs  # Documentation link checker
 ├── package.json         # Root npm scripts (frontend typecheck/build, contract test)
-├── tsconfig.json
-└── …                    # Additional tracked root notes/scripts (see Root files)
+└── …                    # Remaining allow-listed root files (see Root files)
 ```
 
 Checked-in directories: `contract/`, `deployments/`, `docs/`, `frontend/`, `scripts/`, `tests/`, `.husky/`. There is no tracked `.github/` workflow tree in this repository at documentation time.
@@ -306,12 +305,16 @@ Root `package.json` `npm test` delegates to the `scripts/` Vitest suite.
 | `CONTRIBUTING.md`                   | How to contribute                                                           |
 | `LICENSE`                           | MIT                                                                         |
 | `SECURITY.md`                       | Security policy (Testnet-only until audit)                                  |
-| `config.ts`                        | Config for the root `alert-failed-charges.ts` script (canonical keeper/indexer live in `scripts/`) |
 | `AGENTS.md`                         | High-level architecture for agents                                          |
-| `CHANGELOG.md`, `TODO.md`, `UIDesign.md` | Project notes                                                          |
-| `contract_validation_tasks.ipynb` | Additional tracked notes                                  |
-| `test_migration.rs`                 | Root-level migration test file (canonical tests live in `contract/src/`)    |
-| `alert-failed-charges.ts`          | Root webhook alert script (`query-events.ts` / `replay-events.ts` live in `scripts/`) |
+| `CHANGELOG.md`                      | Keep a Changelog release notes                                              |
+| `Cargo.toml`, `Cargo.lock`          | Rust workspace and shared lockfile                                          |
+| `audit.toml`                        | `cargo audit` allowlist                                                     |
+| `check-doc-links.mjs`               | Documentation link and anchor checker (`npm run docs:check-links`)          |
+| `package-lock.json`                 | Root npm lockfile                                                           |
+| `.gitleaks.toml`                    | Secret-scan configuration used by the pre-commit hook                       |
+| `.node-version`, `.nvmrc`           | Pinned Node.js version                                                      |
+
+The root is kept to this fixed set. Design notes belong in `docs/`, deployment records in `deployments/`; commit messages and PR drafts do not belong in the repository. The allowlist is enforced by `scripts/check-root-hygiene.sh`; see [Repository root hygiene](../CONTRIBUTING.md#repository-root-hygiene).
 
 ---
 

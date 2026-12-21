@@ -146,6 +146,7 @@ Start here. Documents are grouped by what you are trying to do; every Markdown f
 - [Frontend architecture guide](FRONTEND.md)
 - [Frontend component reference](FRONTEND-COMPONENTS.md)
 - [Frontend component inventory](frontend/COMPONENTS.md)
+- [UI design (Figma)](frontend/UI-DESIGN.md)
 
 ## Security
 
