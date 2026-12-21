@@ -1,22 +1,24 @@
 import type { SubscriptionValidationReport } from "../types";
+import { t } from "../i18n";
 
 /**
- * Maps contract violation codes to operator-friendly diagnostic messages.
+ * Maps contract violation codes to i18n catalog keys for operator-friendly
+ * diagnostic messages.
  */
-const VIOLATION_MESSAGES: Record<string, string> = {
-  missing_renewal_record: "Missing renewal record",
-  missing_subscription_record: "Missing subscription record",
-  missing_charge_history: "Missing charge history record",
-  invalid_subscription_status: "Invalid subscription status",
-  corrupted_expiration_timestamp: "Corrupted expiration timestamp",
-  corrupted_last_charged: "Corrupted last-charged timestamp",
-  invalid_state_transition: "Invalid state transition",
-  corrupted_merchant_reference: "Corrupted merchant reference",
-  corrupted_token_reference: "Corrupted token reference",
-  corrupted_referrer_reference: "Corrupted referrer reference",
-  schema_version_mismatch: "Schema version mismatch",
-  orphaned_metadata: "Orphaned metadata record",
-  no_subscription_found: "No subscription found for this address",
+const VIOLATION_MESSAGE_KEYS: Record<string, string> = {
+  missing_renewal_record: "validation.subscription.missingRenewalRecord",
+  missing_subscription_record: "validation.subscription.missingSubscriptionRecord",
+  missing_charge_history: "validation.subscription.missingChargeHistory",
+  invalid_subscription_status: "validation.subscription.invalidSubscriptionStatus",
+  corrupted_expiration_timestamp: "validation.subscription.corruptedExpirationTimestamp",
+  corrupted_last_charged: "validation.subscription.corruptedLastCharged",
+  invalid_state_transition: "validation.subscription.invalidStateTransition",
+  corrupted_merchant_reference: "validation.subscription.corruptedMerchantReference",
+  corrupted_token_reference: "validation.subscription.corruptedTokenReference",
+  corrupted_referrer_reference: "validation.subscription.corruptedReferrerReference",
+  schema_version_mismatch: "validation.subscription.schemaVersionMismatch",
+  orphaned_metadata: "validation.subscription.orphanedMetadata",
+  no_subscription_found: "validation.subscription.noSubscriptionFound",
 };
 
 function normalizeKey(raw: string): string {
@@ -30,11 +32,11 @@ function normalizeKey(raw: string): string {
 /** Convert a contract violation code or message into human-readable text. */
 export function formatViolation(raw: string): string {
   const trimmed = raw.trim();
-  if (!trimmed) return "Unknown validation issue";
+  if (!trimmed) return t("validation.subscription.unknownIssue");
 
   const key = normalizeKey(trimmed);
-  if (VIOLATION_MESSAGES[key]) {
-    return VIOLATION_MESSAGES[key];
+  if (VIOLATION_MESSAGE_KEYS[key]) {
+    return t(VIOLATION_MESSAGE_KEYS[key]);
   }
 
   // Already human-readable (contains spaces and no snake_case-only pattern)

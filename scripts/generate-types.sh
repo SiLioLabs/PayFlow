@@ -15,6 +15,12 @@
 #
 # Output:
 #   frontend/src/generated/contract.ts
+#   scripts/generated/events.ts   (typed event shapes + decoders derived from the ABI)
+#
+# Regeneration:
+#   bash scripts/generate-types.sh
+#   # or, from scripts/:
+#   npm run generate:events
 #
 
 set -euo pipefail
@@ -76,3 +82,36 @@ if [[ ! -f "$OUTPUT_FILE" ]]; then
 fi
 
 echo "TypeScript bindings generated at: $OUTPUT_FILE"
+
+# ── Generate typed event decoders from the contract ABI ───────────────────────
+
+EVENTS_OUTPUT_DIR="$SCRIPT_DIR/generated"
+EVENTS_OUTPUT_FILE="$EVENTS_OUTPUT_DIR/events.ts"
+ABI_TMP="$(mktemp)"
+trap 'rm -f "$ABI_TMP"' EXIT
+
+echo "Fetching contract interface (ABI)..."
+# shellcheck disable=SC2086
+if ! stellar contract info interface $SOURCE_ARGS > "$ABI_TMP" 2>/dev/null; then
+  # Fall back to the legacy `soroban` binary name if `stellar` is unavailable.
+  # shellcheck disable=SC2086
+  if ! soroban contract info interface $SOURCE_ARGS > "$ABI_TMP" 2>/dev/null; then
+    echo "ERROR: Failed to fetch contract interface via 'stellar contract info interface'." >&2
+    exit 1
+  fi
+fi
+
+if [[ ! -s "$ABI_TMP" ]]; then
+  echo "ERROR: Contract interface output was empty; cannot derive event decoders." >&2
+  exit 1
+fi
+
+mkdir -p "$EVENTS_OUTPUT_DIR"
+
+echo "Generating typed event decoders..."
+if ! node "$SCRIPT_DIR/generate-events.mjs" "$ABI_TMP" "$EVENTS_OUTPUT_FILE"; then
+  echo "ERROR: Failed to parse the contract ABI into event decoders." >&2
+  exit 1
+fi
+
+echo "Typed event decoders generated at: $EVENTS_OUTPUT_FILE"

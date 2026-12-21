@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom";
-import { vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 
 // Mock window.matchMedia for responsive hooks.
 // Using mockImplementation (not mockReturnValue) so the mock factory survives
@@ -22,3 +22,125 @@ if (typeof window !== "undefined") {
     value: matchMediaMock,
   });
 }
+
+// ---------------------------------------------------------------------------
+// localStorage mock
+// ---------------------------------------------------------------------------
+// jsdom provides a real localStorage, but its behaviour is not always
+// consistent across environments (and it cannot easily simulate quota errors
+// or unavailable storage). We install a deterministic in-memory Storage
+// implementation so tests can rely on a clean slate and can exercise the
+// storage helper's failure paths.
+
+type StorageFailureMode = "none" | "unavailable" | "quota";
+
+let storageFailureMode: StorageFailureMode = "none";
+
+const createMemoryStorage = (): Storage => {
+  let store: Record<string, string> = {};
+
+  const assertAvailable = () => {
+    if (storageFailureMode === "unavailable") {
+      throw new DOMException(
+        "The operation is insecure.",
+        "SecurityError",
+      );
+    }
+  };
+
+  const assertQuota = () => {
+    if (storageFailureMode === "quota") {
+      throw new DOMException(
+        "The quota has been exceeded.",
+        "QuotaExceededError",
+      );
+    }
+  };
+
+  const storage: Storage = {
+    get length() {
+      assertAvailable();
+      return Object.keys(store).length;
+    },
+    clear() {
+      assertAvailable();
+      store = {};
+    },
+    getItem(key: string) {
+      assertAvailable();
+      return Object.prototype.hasOwnProperty.call(store, key)
+        ? store[key]
+        : null;
+    },
+    key(index: number) {
+      assertAvailable();
+      const keys = Object.keys(store);
+      return index >= 0 && index < keys.length ? keys[index] : null;
+    },
+    removeItem(key: string) {
+      assertAvailable();
+      delete store[key];
+    },
+    setItem(key: string, value: string) {
+      assertAvailable();
+      assertQuota();
+      store[key] = String(value);
+    },
+  };
+
+  return storage;
+};
+
+const memoryStorage = createMemoryStorage();
+
+const installLocalStorage = () => {
+  Object.defineProperty(window, "localStorage", {
+    configurable: true,
+    writable: true,
+    value: memoryStorage,
+  });
+};
+
+if (typeof window !== "undefined") {
+  installLocalStorage();
+}
+
+/**
+ * Test helpers for exercising storage failure paths.
+ *
+ * Usage:
+ *   setStorageFailureMode("quota");   // setItem throws QuotaExceededError
+ *   setStorageFailureMode("unavailable"); // every access throws SecurityError
+ *   setStorageFailureMode("none");    // restore normal behaviour
+ */
+export const setStorageFailureMode = (mode: StorageFailureMode) => {
+  storageFailureMode = mode;
+};
+
+export const resetStorageFailureMode = () => {
+  storageFailureMode = "none";
+};
+
+beforeEach(() => {
+  storageFailureMode = "none";
+  if (typeof window !== "undefined") {
+    installLocalStorage();
+    try {
+      memoryStorage.clear();
+    } catch {
+      // Ignore: storage may be intentionally unavailable in some tests.
+    }
+  }
+});
+
+afterEach(() => {
+  storageFailureMode = "none";
+  if (typeof window !== "undefined") {
+    installLocalStorage();
+    try {
+      memoryStorage.clear();
+    } catch {
+      // Ignore.
+    }
+  }
+});

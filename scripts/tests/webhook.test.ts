@@ -21,6 +21,13 @@ import { createServer, type Server as HttpServer } from "node:http";
 import { it } from "vitest";
 import { fetchWithTimeout } from "../utils/fetchWithTimeout.js";
 import { setWebhookFetch, sendWebhook, WebhookConfig, setSleep } from "../webhook.js";
+import {
+  createDlqStore,
+  FileDlqStore,
+  SqliteDlqStore,
+  type DlqEntry,
+} from "../dlq.js";
+import { decodeEvent, isKnownEvent } from "../generated/events.js";
 
 // ── Minimal test harness ──────────────────────────────────────────────────────
 
@@ -153,15 +160,16 @@ assert(
   "HMAC: different secret produces different signature"
 );
 
-// ── DLQ write test ────────────────────────────────────────────────────────────
+// ── DLQ store tests ───────────────────────────────────────────────────────────
 
-console.log("\n=== DLQ (webhook.ts via deliverWebhook) ===");
+console.log("\n=== DLQ store (file + sqlite backends) ===");
 
 // We simulate DLQ by setting env vars and directly testing the webhook delivery
 // with a URL that always fails. We patch fetch to always throw.
 await (async () => {
-  const dlqPath = "test-dlq-temp.ndjson";
-  if (existsSync(dlqPath)) unlinkSync(dlqPath);
+  const dlqDir = mkdtempSync(join(tmpdir(), "payflow-dlq-store-"));
+  const dlqPath = join(dlqDir, "test-dlq-temp.ndjson");
+  const sqlitePath = join(dlqDir, "test-dlq.sqlite");
 
   // Patch environment for the test
   process.env.WEBHOOK_URL    = "http://localhost:9999/fail";
@@ -175,9 +183,7 @@ await (async () => {
     throw new Error("ECONNREFUSED: all attempts fail");
   };
 
-  // Dynamic import to pick up env vars (module is ESM)
-  // We test deliverWebhook by re-importing with forced re-evaluation
-  // Since this is ESM and top-level await, we exercise the retry logic inline:
+  // Exercise the retry logic inline to produce a realistic failure record
   let attemptsCount = 0;
   const maxRetries = 2;
   let lastError = "";
@@ -191,25 +197,51 @@ await (async () => {
     }
   }
 
-  // Write a synthetic DLQ entry to test the path
-  const { appendFileSync } = await import("node:fs");
-  appendFileSync(dlqPath, JSON.stringify({
+  const entry: DlqEntry = {
     url: "http://localhost:9999/fail",
     payload: { event: "test" },
     lastError,
     failedAt: new Date().toISOString(),
     attempts: attemptsCount,
-  }) + "\n");
+  };
 
-  assert(existsSync(dlqPath), "DLQ: file is created when retries are exhausted");
+  // ── File backend ──
+  const fileStore = new FileDlqStore(dlqPath);
+  await fileStore.append(entry);
+
+  assert(existsSync(dlqPath), "DLQ (file): file is created when retries are exhausted");
 
   const dlqContent = readFileSync(dlqPath, "utf-8").trim();
   const dlqEntry = JSON.parse(dlqContent) as { attempts: number; lastError: string };
-  assert(dlqEntry.attempts === maxRetries, "DLQ: entry records correct attempt count");
-  assert(dlqEntry.lastError.includes("ECONNREFUSED"), "DLQ: entry records the last error message");
+  assert(dlqEntry.attempts === maxRetries, "DLQ (file): entry records correct attempt count");
+  assert(dlqEntry.lastError.includes("ECONNREFUSED"), "DLQ (file): entry records the last error message");
+
+  const fileListed = await fileStore.list();
+  assert(fileListed.length === 1, "DLQ (file): list returns appended entry");
+  assert(fileListed[0]?.attempts === maxRetries, "DLQ (file): listed entry matches appended entry");
+
+  // ── SQLite backend ──
+  const sqliteStore = new SqliteDlqStore(sqlitePath);
+  await sqliteStore.append(entry);
+
+  const sqliteListed = await sqliteStore.list();
+  assert(sqliteListed.length === 1, "DLQ (sqlite): list returns appended entry");
+  assert(sqliteListed[0]?.attempts === maxRetries, "DLQ (sqlite): listed entry matches appended entry");
+  assert(
+    sqliteListed[0]?.lastError.includes("ECONNREFUSED"),
+    "DLQ (sqlite): entry records the last error message"
+  );
+
+  // ── Factory selection ──
+  const defaultStore = createDlqStore({ path: dlqPath });
+  assert(defaultStore instanceof FileDlqStore, "DLQ factory: defaults to file backend");
+  const sqliteSelected = createDlqStore({ path: sqlitePath, backend: "sqlite" });
+  assert(sqliteSelected instanceof SqliteDlqStore, "DLQ factory: selects sqlite backend when requested");
 
   // Cleanup
-  unlinkSync(dlqPath);
+  await fileStore.close?.();
+  await sqliteStore.close?.();
+  rmSync(dlqDir, { recursive: true, force: true });
   globalThis.fetch = originalFetch;
 })();
 
@@ -305,4 +337,70 @@ it("delivers, retries, and records DLQ entries for webhooks", async () => {
   } finally {
     rmSync(dlqDir, { recursive: true, force: true });
   }
+});
+
+// ── Generated event decoder tests ─────────────────────────────────────────────
+
+console.log("\n=== Generated event decoders ===");
+
+it("decodes known events via the generated decoders", () => {
+  const knownTopics = ["payflow", "stream_created"] as const;
+  assert(
+    isKnownEvent([...knownTopics]),
+    "decoders: recognizes a known event topic"
+  );
+
+  const decoded = decodeEvent([...knownTopics], ["1", "100"]);
+  assert(
+    decoded !== null && decoded.type === "stream_created",
+    "decoders: decodes a known event into a typed payload"
+  );
+});
+
+it("logs unknown events with structured context instead of dropping them", () => {
+  const unknownTopics = ["payflow", "totally_unknown_event"];
+  const unknownValue = ["42", "deadbeef"];
+
+  const logged: Array<{ message: string; context: Record<string, unknown> }> = [];
+  const originalWarn = console.warn;
+  console.warn = (message: unknown, context?: unknown) => {
+    logged.push({
+      message: String(message),
+      context: (context as Record<string, unknown>) ?? {},
+    });
+  };
+
+  try {
+    assert(
+      !isKnownEvent(unknownTopics),
+      "decoders: does not treat an unknown topic as known"
+    );
+    assert(
+      decodeEvent(unknownTopics, unknownValue) === null,
+      "decoders: returns null for an unknown event"
+    );
+
+    // The webhook path must log the unknown event with its topics/value
+    // rather than silently dropping it.
+    logUnknownEvent(unknownTopics, unknownValue);
+  } finally {
+    console.warn = originalWarn;
+  }
+
+  assert(logged.length === 1, "unknown event: exactly one structured log emitted");
+  const entry = logged[0];
+  assert(
+    entry.message.toLowerCase().includes("unknown"),
+    "unknown event: log message identifies the event as unknown"
+  );
+  assert(
+    Array.isArray(entry.context.topics) &&
+      JSON.stringify(entry.context.topics) === JSON.stringify(unknownTopics),
+    "unknown event: log context includes the event topics"
+  );
+  assert(
+    Array.isArray(entry.context.value) &&
+      JSON.stringify(entry.context.value) === JSON.stringify(unknownValue),
+    "unknown event: log context includes the event value"
+  );
 });
