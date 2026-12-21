@@ -142,12 +142,30 @@ pub enum DataKey {
     PayPerUseNonce(Address, u64),
     // Feature: per-merchant maximum pay_per_use amount
     MerchantMaxPerUse(Address),
+    // Feature: per-merchant grace period override and admin bounds (issue #1598)
+    MerchantGracePeriod(Address),
+    MinMerchantGracePeriod,
+    MaxMerchantGracePeriod,
+    // Feature: merchant-defined subscription plans (issue #1600)
+    Plan(Address, u64),
+    SubscriptionPlanRef(Address),
     // Feature: contract-wide minimum recurring and pay_per_use amount
     MinAmount,
     // Contract-wide pause provenance (reason, actor, timestamp); instance storage
     ContractPauseInfo,
     // Ledger sequence at which a `PendingFee` proposal expires; instance storage
     PendingFeeExpiresAt,
+    // Feature: detailed charge-history records (issue #1597)
+    ChargeHistoryV2(Address),
+    // Optional on-chain merchant profile (issue #1599)
+    MerchantProfile(Address),
+    // Feature: paged schema migration v4 -> v5 (charge history). Per-account
+    // marker and counter, separate from the v4 subscription-id migration so a
+    // contract that already holds v4 markers can still migrate to v5.
+    MigratedToV5(Address),
+    MigratedToV5Count,
+    // Feature: running merchant revenue aggregates for O(1) summary reads (issue #1595)
+    MerchantRevenueAggregate(Address),
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -182,6 +200,8 @@ pub const GLOBAL_MAX_VOLUME_PER_HOUR: i128 = 50_000_000_000_000; // 50 trillion 
 pub const HOUR_IN_SECONDS: u64 = 3600;
 pub const MAX_AMOUNT: i128 = 100_000_000_000;
 pub const MAX_SUBSCRIPTION_AMOUNT: i128 = 100_000_000_000_000;
+pub const MAX_MERCHANT_NAME_LEN: u32 = 64;
+pub const MAX_MERCHANT_METADATA_HASH_LEN: u32 = 128;
 /// Maximum permitted subscription billing interval in seconds (400 years).
 ///
 /// Rationale: `last_charged + interval` and `last_charged + interval + grace_period`
@@ -282,6 +302,41 @@ pub struct LastChargeRecord {
     pub charged_at: u64,
 }
 
+/// One charge-history entry: the timestamp plus the gross amount charged and
+/// the protocol fee booked for that charge. Stored under
+/// `DataKey::ChargeHistoryV2` (schema v5). Legacy `Vec<u64>` entries under
+/// `DataKey::ChargeHistory` read back with `amount = 0, fee = 0` until migrated.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChargeRecord {
+    pub timestamp: u64,
+    pub amount: i128,
+    pub fee: i128,
+}
+
+/// Optional on-chain merchant profile (issue #1599).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MerchantProfile {
+    pub name: String,
+    pub metadata_hash: String,
+}
+
+/// Running aggregate for a merchant's retained revenue history (issue #1595).
+///
+/// `total` is all-time cumulative revenue; `count`, `min` and `max` cover the
+/// retained history window (at most `MAX_REVENUE_HISTORY` entries). Maintained
+/// on every revenue write so `get_merchant_revenue_summary` reads one key in
+/// constant time. Legacy merchants without this key are backfilled lazily.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MerchantRevenueAggregate {
+    pub total: i128,
+    pub count: u32,
+    pub min: i128,
+    pub max: i128,
+}
+
 /// One per-subscriber storage key in the rent footprint returned by
 /// `get_storage_footprint`.
 #[contracttype]
@@ -295,6 +350,41 @@ pub struct StorageEntryFootprint {
     /// `testutils` feature; always `0` in production because Soroban does not
     /// expose `get_ttl()` on-chain. `0` must not be read as "expired".
     pub ttl_ledgers: u32,
+}
+
+/// A merchant-defined subscription plan (issue #1600).
+///
+/// Stored under `DataKey::Plan(merchant, plan_id)` in persistent storage.
+/// Subscribing copies `amount`, `interval`, and `token` into the subscriber's
+/// own `Subscription`, so later plan updates never change existing terms.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubscriptionPlan {
+    pub merchant: Address,
+    pub plan_id: u64,
+    pub amount: i128,
+    pub interval: u64,
+    pub token: Address,
+    /// Starts at 1; increments on every `update_plan`.
+    pub version: u32,
+    /// `true` after `deprecate_plan`. Deprecated plans accept no new
+    /// subscribers and cannot be updated.
+    pub deprecated: bool,
+    pub created_at: u64,
+    pub updated_at: u64,
+}
+
+/// Which plan version a subscriber's primary subscription came from.
+///
+/// Stored under `DataKey::SubscriptionPlanRef(user)`. The subscription keeps
+/// its own copy of the terms, so this record is informational (for views and
+/// indexers) and is not read by the charge path.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanBinding {
+    pub merchant: Address,
+    pub plan_id: u64,
+    pub version: u32,
 }
 
 /// Per-subscriber auxiliary billing state, stored under a single key so the

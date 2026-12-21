@@ -302,8 +302,7 @@ All docs live under [`docs/`](docs/).
 ## Development notes
 
 - [Agent context](AGENTS.md) — workspace description used by AI coding assistants
-- [UI design](UIDesign.md) — Figma design file link
-- [TODO](TODO.md) — open developer tasks
+- [UI design](docs/frontend/UI-DESIGN.md) — Figma design file link
 
 ## License
 

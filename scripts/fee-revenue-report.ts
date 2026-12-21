@@ -5,7 +5,7 @@
  * fee revenue as JSON.
  *
  * Usage:
- *   node --experimental-sqlite scripts/fee-revenue-report.ts \
+ *   node scripts/fee-revenue-report.ts \
  *     --db <path-to-indexer.db> [--out report.json] [--format json|csv|table] [--from YYYY-MM-DD] [--to YYYY-MM-DD]
  *
  * Expected table: events(event_name TEXT, raw_data TEXT, timestamp INTEGER)

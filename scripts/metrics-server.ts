@@ -187,9 +187,9 @@ const chargeResultsTotal = new Counter({
 });
 
 // ── payflow_keeper_* metrics (fee + alerting series) ────────────────────────
-// These names are what scripts/alerts.yml and scripts/grafana-dashboard-keeper-fees.json
-// query. They use a minimal text-format implementation (no extra registry) and are
-// appended to the prom-client output by metricsText().
+// These names are queried by scripts/alerts.yml and
+// scripts/grafana/dashboards/payflow-keeper-fees-alerts.json. They use a
+// minimal text-format implementation and are appended by metricsText().
 
 interface LabelSet {
   [key: string]: string | number;

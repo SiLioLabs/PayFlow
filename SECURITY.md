@@ -32,3 +32,98 @@ In scope: the contract in `contract/`, the vesting contract in `vesting/`, and t
 ## Exposed secrets
 
 If you find a secret key or credential committed to this repository, report it through the channels above rather than a public issue. All testnet secret keys that were previously committed are considered burned; see [secrets and testnet keys](docs/security/SECURITY-MODEL.md#secrets-and-testnet-keys).
+```bash
+# macOS
+brew install gitleaks
+
+# Linux
+wget https://github.com/gitleaks/gitleaks/releases/download/v8.18.0/gitleaks_8.18.0_linux_x64.tar.gz
+tar -xzf gitleaks_8.18.0_linux_x64.tar.gz
+sudo mv gitleaks /usr/local/bin/
+
+# Windows
+choco install gitleaks
+```
+
+### Manual Scanning
+
+```bash
+# Scan entire repository
+gitleaks detect --config .gitleaks.toml --verbose
+
+# Scan staged changes (pre-commit)
+gitleaks protect --staged --config .gitleaks.toml --verbose
+
+# Scan staged changes without gitleaks
+npm run secrets:scan
+
+# Scan specific commits
+gitleaks detect --log-opts="--all" --config .gitleaks.toml
+```
+
+### Pre-commit Hook
+
+The repository includes a pre-commit hook at `.husky/pre-commit-secret-scan` that runs gitleaks when installed, otherwise it uses the built-in Node scanner. To enable:
+
+```bash
+npm install  # Installs husky and sets up git hooks
+```
+
+The Node fallback checks staged files for Stellar secret keys, configured API-key patterns, `.env` files, and testnet account files. Example and template paths are allowlisted in `.gitleaks.toml`. Gitleaks also includes its broader built-in rule set, so install it when available.
+
+## Best Practices
+
+### For Contributors
+
+✅ **DO:**
+- Run `gitleaks detect` before pushing
+- Use `.example` or `.template` files for configuration templates
+- Store secrets in environment variables or secure credential stores
+- Use `.gitignore` for any files containing sensitive data
+- Review git history before making repositories public
+
+❌ **DON'T:**
+- Commit secret keys, passwords, or API tokens
+- Store secrets in configuration files tracked by git
+- Use production credentials in test/development code
+- Share secret keys via email, chat, or screenshots
+- Reuse testnet keys for mainnet
+
+### For Maintainers
+
+- Regularly audit `.gitignore` for complete coverage
+- Review PRs for accidentally committed secrets
+- Rotate any secrets that are accidentally exposed
+- Keep secret scanning tools updated
+- Document security practices clearly
+
+## Mainnet Deployment
+
+**CRITICAL**: Never use testnet keys, development seeds, or any credentials from this repository for mainnet deployments. Always:
+
+1. Generate fresh keypairs for mainnet
+2. Use hardware wallets or secure key management systems for mainnet admin keys
+3. Store mainnet secrets in encrypted vaults (1Password, AWS Secrets Manager, etc.)
+4. Enable multi-signature for critical mainnet operations
+5. Regularly rotate credentials and audit access logs
+
+## Incident Response
+
+If secrets are accidentally committed:
+
+1. **Immediately** rotate the exposed credentials
+2. Remove the secret from git history using `git filter-repo` or similar
+3. Update `.gitignore` to prevent recurrence
+4. Notify affected users if necessary
+5. Document the incident and remediation steps
+
+## Local Security Checks
+
+Before pushing, run these locally:
+- Secret scanning with `npm run secrets:scan` (staged changes); use `gitleaks detect` for a full-repository scan
+- Make sure `testnet-accounts.json` is not in committed files
+- Dependency audits: `npm audit` in `frontend/` and `scripts/`, `cargo audit` in `contract/` and `vesting/`
+
+## Contact
+
+For security concerns, contact the maintainers via GitHub security advisories or the project's designated security contact.
