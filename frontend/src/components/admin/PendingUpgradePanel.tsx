@@ -11,6 +11,7 @@ import {
   type PendingUpgrade,
 } from "../../stellar";
 import { friendlyError } from "../../utils/errors";
+import { useI18n } from "../../i18n";
 
 interface Props {
   adminKey: string;
@@ -19,6 +20,7 @@ interface Props {
 }
 
 export default function PendingUpgradePanel({ adminKey, onSign, isAdmin }: Props) {
+  const { t } = useI18n();
   const [pending, setPending] = useState<PendingUpgrade | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -48,13 +50,13 @@ export default function PendingUpgradePanel({ adminKey, onSign, isAdmin }: Props
 
   const handlePropose = async () => {
     if (!proposeHash.trim()) {
-      setActionStatus("Error: WASM hash is required");
+      setActionStatus(t("admin.upgrade.errorHashRequired"));
       return;
     }
 
     const cleanHash = proposeHash.trim().toLowerCase();
     if (!/^[0-9a-f]{64}$/i.test(cleanHash)) {
-      setActionStatus("Error: Hash must be exactly 64 hex characters (32 bytes)");
+      setActionStatus(t("admin.upgrade.errorHashInvalid"));
       return;
     }
 
@@ -63,7 +65,7 @@ export default function PendingUpgradePanel({ adminKey, onSign, isAdmin }: Props
     try {
       const xdr = await buildProposeUpgradeTx(adminKey, cleanHash);
       const hash = await onSign(xdr);
-      setActionStatus(`Upgrade proposed! tx: ${hash.slice(0, 12)}…`);
+      setActionStatus(t("admin.upgrade.proposed", { hash: hash.slice(0, 12) }));
       setProposeHash("");
       setShowPropose(false);
       setTimeout(refresh, 2000);
@@ -81,7 +83,7 @@ export default function PendingUpgradePanel({ adminKey, onSign, isAdmin }: Props
     try {
       const xdr = await buildCancelPendingUpgradeTx(adminKey);
       const hash = await onSign(xdr);
-      setActionStatus(`Upgrade cancelled! tx: ${hash.slice(0, 12)}…`);
+      setActionStatus(t("admin.upgrade.cancelled", { hash: hash.slice(0, 12) }));
       setTimeout(refresh, 2000);
     } catch (err) {
       const msg = `Error: ${friendlyError(err instanceof Error ? err.message : String(err))}`;
@@ -96,7 +98,7 @@ export default function PendingUpgradePanel({ adminKey, onSign, isAdmin }: Props
 
     const hashPrefix = pending.wasmHash.slice(0, 8);
     if (commitConfirm !== hashPrefix) {
-      setActionStatus(`Error: Type "${hashPrefix}" to confirm`);
+      setActionStatus(t("admin.upgrade.errorConfirmPrefix", { prefix: hashPrefix }));
       return;
     }
 
@@ -105,7 +107,7 @@ export default function PendingUpgradePanel({ adminKey, onSign, isAdmin }: Props
     try {
       const xdr = await buildCommitUpgradeTx(adminKey);
       const hash = await onSign(xdr);
-      setActionStatus(`Upgrade committed! tx: ${hash.slice(0, 12)}…`);
+      setActionStatus(t("admin.upgrade.committed", { hash: hash.slice(0, 12) }));
       setCommitConfirm("");
       setShowCommit(false);
       setTimeout(refresh, 2000);
@@ -121,22 +123,30 @@ export default function PendingUpgradePanel({ adminKey, onSign, isAdmin }: Props
     <div className="pending-upgrade-panel" data-testid="pending-upgrade-panel">
       <div className="flex-between mb-4">
         <h3 className="text-lg font-semibold" style={{ margin: 0 }}>
-          Pending Upgrade
+          {t("admin.upgrade.title")}
         </h3>
-        <button className="btn-secondary" onClick={refresh} aria-label="Refresh pending upgrade">
-          Refresh
+        <button
+          className="btn-secondary"
+          onClick={refresh}
+          aria-label={t("admin.upgrade.refreshAria")}
+        >
+          {t("admin.upgrade.refresh")}
         </button>
       </div>
 
-      {loading && <p className="text-muted">Loading pending upgrade…</p>}
-      {!loading && error && <p style={{ color: "var(--color-danger)" }} role="alert">Failed to load: {error}</p>}
+      {loading && <p className="text-muted">{t("admin.upgrade.loading")}</p>}
+      {!loading && error && (
+        <p style={{ color: "var(--color-danger)" }} role="alert">
+          {t("admin.upgrade.loadFailed", { error })}
+        </p>
+      )}
 
       {!loading && !error && !pending && (
         <div>
-          <p className="text-sm text-muted mb-4">No pending upgrade.</p>
+          <p className="text-sm text-muted mb-4">{t("admin.upgrade.none")}</p>
           {isAdmin && (
             <button className="btn-primary" onClick={() => setShowPropose(true)} disabled={showPropose}>
-              Propose Upgrade
+              {t("admin.upgrade.proposeUpgrade")}
             </button>
           )}
         </div>
@@ -145,21 +155,21 @@ export default function PendingUpgradePanel({ adminKey, onSign, isAdmin }: Props
       {!loading && !error && pending && (
         <div>
           <div className="flex-between mb-2">
-            <span className="text-sm text-muted">WASM Hash</span>
+            <span className="text-sm text-muted">{t("admin.upgrade.wasmHash")}</span>
             <span className="text-sm font-mono">{pending.wasmHash.slice(0, 16)}…</span>
           </div>
           <div className="text-xs text-muted mb-4">
-            <p>Verify the hash before committing:</p>
+            <p>{t("admin.upgrade.verifyHash")}</p>
             <code>soroban contract install --wasm /path/to/contract.wasm</code>
           </div>
 
           {isAdmin && (
             <div className="flex gap-2">
               <button className="btn-secondary" onClick={handleCancel} disabled={actionPending}>
-                {actionPending ? "Cancelling…" : "Cancel"}
+                {actionPending ? t("admin.upgrade.cancelling") : t("admin.upgrade.cancel")}
               </button>
               <button className="btn-primary" onClick={() => setShowCommit(true)} disabled={actionPending || showCommit}>
-                Commit Upgrade
+                {t("admin.upgrade.commitUpgrade")}
               </button>
             </div>
           )}
@@ -169,22 +179,24 @@ export default function PendingUpgradePanel({ adminKey, onSign, isAdmin }: Props
       {showPropose && (
         <div className="modal-overlay" onClick={() => setShowPropose(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3>Propose Upgrade</h3>
+            <h3>{t("admin.upgrade.proposeUpgrade")}</h3>
             <div className="form-group">
-              <label className="form-label">WASM Hash (64 hex chars)</label>
+              <label className="form-label">{t("admin.upgrade.wasmHashLabel")}</label>
               <input
                 type="text"
                 className="input"
                 value={proposeHash}
                 onChange={(e) => setProposeHash(e.target.value)}
-                placeholder="e.g., abc123..."
+                placeholder={t("admin.upgrade.wasmHashPlaceholder")}
                 maxLength={64}
               />
             </div>
             <div className="flex gap-2">
-              <button className="btn-secondary" onClick={() => setShowPropose(false)}>Cancel</button>
+              <button className="btn-secondary" onClick={() => setShowPropose(false)}>
+                {t("admin.upgrade.cancel")}
+              </button>
               <button className="btn-primary" onClick={handlePropose} disabled={actionPending}>
-                {actionPending ? "Proposing…" : "Propose"}
+                {actionPending ? t("admin.upgrade.proposing") : t("admin.upgrade.propose")}
               </button>
             </div>
           </div>
@@ -194,9 +206,9 @@ export default function PendingUpgradePanel({ adminKey, onSign, isAdmin }: Props
       {showCommit && pending && (
         <div className="modal-overlay" onClick={() => setShowCommit(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3>Commit Upgrade</h3>
+            <h3>{t("admin.upgrade.commitUpgrade")}</h3>
             <p className="text-sm text-muted mb-4">
-              Type the first 8 characters of the hash to confirm: <strong>{pending.wasmHash.slice(0, 8)}</strong>
+              {t("admin.upgrade.confirmPrefixPrompt")} <strong>{pending.wasmHash.slice(0, 8)}</strong>
             </p>
             <div className="form-group">
               <input
@@ -204,14 +216,16 @@ export default function PendingUpgradePanel({ adminKey, onSign, isAdmin }: Props
                 className="input"
                 value={commitConfirm}
                 onChange={(e) => setCommitConfirm(e.target.value)}
-                placeholder="Hash prefix"
+                placeholder={t("admin.upgrade.hashPrefixPlaceholder")}
                 maxLength={8}
               />
             </div>
             <div className="flex gap-2">
-              <button className="btn-secondary" onClick={() => setShowCommit(false)}>Cancel</button>
+              <button className="btn-secondary" onClick={() => setShowCommit(false)}>
+                {t("admin.upgrade.cancel")}
+              </button>
               <button className="btn-primary" onClick={handleCommit} disabled={actionPending}>
-                {actionPending ? "Committing…" : "Commit"}
+                {actionPending ? t("admin.upgrade.committing") : t("admin.upgrade.commit")}
               </button>
             </div>
           </div>

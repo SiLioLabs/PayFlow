@@ -2,6 +2,7 @@ import React from "react";
 import { useStellarBalance } from "../hooks/useStellarBalance";
 import { formatXlm } from "../utils/format";
 import { STROOPS_PER_XLM } from "../constants";
+import { useI18n } from "../i18n";
 
 interface BalanceDisplayProps {
   address: string;
@@ -9,6 +10,7 @@ interface BalanceDisplayProps {
 }
 
 export default function BalanceDisplay({ address, tokenId }: BalanceDisplayProps) {
+  const { t } = useI18n();
   const { balance, loading, stale, error } = useStellarBalance(address, 10000, tokenId);
 
   if (loading && !stale) {
@@ -18,15 +20,15 @@ export default function BalanceDisplay({ address, tokenId }: BalanceDisplayProps
   if (error && balance === "0") {
     return (
       <div className="flex flex-col">
-        <span className="wallet-bar__label">Balance</span>
+        <span className="wallet-bar__label">{t("wallet.balance.label")}</span>
         <span
           className="wallet-bar__address text-mono text-error"
           title={error}
-          aria-label={`Balance unavailable: ${error}`}
+          aria-label={t("wallet.balance.unavailableAria", { error })}
           data-testid="balance-error"
           role="alert"
         >
-          Unavailable
+          {t("wallet.balance.unavailable")}
         </span>
       </div>
     );
@@ -34,9 +36,9 @@ export default function BalanceDisplay({ address, tokenId }: BalanceDisplayProps
 
   return (
     <div className="flex flex-col">
-      <span className="wallet-bar__label">Balance</span>
+      <span className="wallet-bar__label">{t("wallet.balance.label")}</span>
       <span className="wallet-bar__address text-mono">
-        {balance ? formatXlm(BigInt(Math.floor(Number(balance) * STROOPS_PER_XLM))) : "0.0000000 XLM"}
+        {balance ? formatXlm(BigInt(Math.floor(Number(balance) * STROOPS_PER_XLM))) : t("wallet.balance.zero")}
       </span>
     </div>
   );

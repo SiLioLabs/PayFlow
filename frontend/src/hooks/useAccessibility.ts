@@ -12,7 +12,9 @@ import { useState, useCallback } from "react";
  * @returns {(message: string) => void} returns.announce - Triggers an announcement
  *
  * @sideEffects
- * - Updates React state and schedules a `requestAnimationFrame`.
+ * - Updates React state (`announcement`) via `setAnnouncement`.
+ * - Schedules a `requestAnimationFrame` callback to set the message after
+ *   clearing it, so repeated identical messages re-trigger screen readers.
  *
  * @example
  * const { announcement, announce } = useAccessibility();

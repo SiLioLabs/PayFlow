@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { getMerchantRevenueDays } from "../stellar";
 import { stroopsToXlm } from "../utils/format";
 import { useToast } from "../hooks/useToast";
+import { useI18n } from "../i18n";
 import { toCSV } from "./SubscriptionExport";
 
 const REVENUE_HEADERS = ["record_type", "date_utc", "revenue_stroops", "revenue_xlm"] as const;
@@ -51,6 +52,7 @@ export default function RevenueExport({ merchantKey, totalRevenue }: RevenueExpo
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { addToast } = useToast();
+  const { t } = useI18n();
 
   const exportRevenue = async () => {
     if (exporting) return;
@@ -65,7 +67,7 @@ export default function RevenueExport({ merchantKey, totalRevenue }: RevenueExpo
     } catch (cause: unknown) {
       const message = cause instanceof Error ? cause.message : String(cause);
       setError(message);
-      addToast(`Revenue export failed: ${message}`, "error");
+      addToast(t("merchant.revenue.exportFailed", { message }), "error");
     } finally {
       setExporting(false);
     }
@@ -75,10 +77,8 @@ export default function RevenueExport({ merchantKey, totalRevenue }: RevenueExpo
     <div className="card">
       <div className="flex-between">
         <div>
-          <h3 className="text-lg font-semibold">Revenue history</h3>
-          <p className="text-sm text-muted">
-            Export daily revenue in stroops and XLM for accounting.
-          </p>
+          <h3 className="text-lg font-semibold">{t("merchant.revenue.title")}</h3>
+          <p className="text-sm text-muted">{t("merchant.revenue.description")}</p>
         </div>
         <button
           type="button"
@@ -87,12 +87,12 @@ export default function RevenueExport({ merchantKey, totalRevenue }: RevenueExpo
           disabled={exporting}
           data-testid="export-revenue"
         >
-          {exporting ? "Preparing CSV…" : "Export Revenue CSV"}
+          {exporting ? t("merchant.revenue.preparing") : t("merchant.revenue.exportButton")}
         </button>
       </div>
       {error && (
         <p className="text-xs text-danger mt-2" role="alert" data-testid="revenue-export-error">
-          Revenue export failed: {error}
+          {t("merchant.revenue.exportFailed", { message: error })}
         </p>
       )}
     </div>

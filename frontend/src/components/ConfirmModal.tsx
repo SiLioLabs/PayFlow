@@ -1,4 +1,5 @@
 import React, { useCallback, useRef } from "react";
+import { useTranslation } from "../i18n";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import {
   useTransactionPreview,
@@ -31,10 +32,11 @@ export default function ConfirmModal({
   confirmDisabled = false,
   confirmTestId,
   cancelTestId,
-  confirmLabel = "Confirm",
+  confirmLabel,
   buildXdr = null,
   previewState = null,
 }: Props) {
+  const { t } = useTranslation();
   const modalRef = useRef<HTMLDivElement>(null);
   const internal = useTransactionPreview(buildXdr, !!buildXdr && !previewState);
   const preview = previewState ?? internal;
@@ -70,7 +72,7 @@ export default function ConfirmModal({
         {children}
         <div className="modal-actions">
           <button type="button" className="btn-secondary" onClick={onCancel} data-testid={cancelTestId}>
-            Cancel
+            {t("common.cancel")}
           </button>
           <button
             type="button"
@@ -79,7 +81,7 @@ export default function ConfirmModal({
             disabled={blocked}
             data-testid={confirmTestId}
           >
-            {confirmLabel}
+            {confirmLabel ?? t("common.confirm")}
           </button>
         </div>
       </div>
