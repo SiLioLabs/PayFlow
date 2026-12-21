@@ -11,6 +11,7 @@ import {
   type ProtocolStats,
   type ContractHealthCheckReport,
 } from "../../stellar";
+import { useI18n } from "../../i18n";
 
 interface Props {
   callerKey: string;
@@ -26,6 +27,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 export default function ProtocolStatsPanel({ callerKey }: Props) {
+  const { t } = useI18n();
   const [stats, setStats] = useState<ProtocolStats | null>(null);
   const [health, setHealth] = useState<ContractHealthCheckReport | null>(null);
   const [loading, setLoading] = useState(true);
@@ -56,77 +58,111 @@ export default function ProtocolStatsPanel({ callerKey }: Props) {
     <div className="protocol-stats-panel" data-testid="protocol-stats-panel">
       <div className="flex-between mb-4">
         <h3 className="text-lg font-semibold" style={{ margin: 0 }}>
-          Protocol Stats
+          {t("admin.stats.title")}
         </h3>
-        <button className="btn-secondary" onClick={refresh} aria-label="Refresh protocol stats">
-          Refresh
+        <button
+          className="btn-secondary"
+          onClick={refresh}
+          aria-label={t("admin.stats.refreshAriaLabel")}
+        >
+          {t("admin.stats.refresh")}
         </button>
       </div>
 
       {loading && (
         <p className="text-muted" data-testid="protocol-stats-loading">
-          Loading protocol stats…
+          {t("admin.stats.loading")}
         </p>
       )}
 
       {!loading && error && (
         <p style={{ color: "var(--color-danger)" }} role="alert">
-          Failed to load protocol stats: {error}
+          {t("admin.stats.loadError")} {error}
         </p>
       )}
 
       {!loading && !error && (
         <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
           <Stat
-            label="Active subscriptions"
+            label={t("admin.stats.activeSubscriptions")}
             value={
               stats
                 ? stats.activeCount.toString()
                 : health
                   ? health.activeSubscriptionCount.toString()
-                  : "—"
+                  : t("admin.stats.emptyValue")
             }
           />
-          <Stat label="Fee (bps)" value={stats ? stats.feeBps.toString() : "—"} />
           <Stat
-            label="Grace period (s)"
-            value={stats ? stats.gracePeriod.toString() : "—"}
+            label={t("admin.stats.feeBps")}
+            value={stats ? stats.feeBps.toString() : t("admin.stats.emptyValue")}
           />
           <Stat
-            label="Contract state"
+            label={t("admin.stats.gracePeriod")}
+            value={stats ? stats.gracePeriod.toString() : t("admin.stats.emptyValue")}
+          />
+          <Stat
+            label={t("admin.stats.contractState")}
             value={
-              (stats?.contractPaused ?? health?.contractPaused) === true ? "Paused" : "Active"
+              (stats?.contractPaused ?? health?.contractPaused) === true
+                ? t("admin.stats.paused")
+                : t("admin.stats.active")
             }
           />
           <Stat
-            label="Whitelist enabled"
-            value={stats ? (stats.whitelistEnabled ? "Yes" : "No") : "—"}
+            label={t("admin.stats.whitelistEnabled")}
+            value={
+              stats
+                ? stats.whitelistEnabled
+                  ? t("admin.stats.yes")
+                  : t("admin.stats.no")
+                : t("admin.stats.emptyValue")
+            }
           />
           <Stat
-            label="Schema version"
+            label={t("admin.stats.schemaVersion")}
             value={
               stats
                 ? stats.schemaVersion.toString()
                 : health
                   ? health.schemaVersion.toString()
-                  : "—"
+                  : t("admin.stats.emptyValue")
             }
           />
           {health && (
             <>
-              <Stat label="Overall health" value={health.isHealthy ? "Healthy" : "Attention needed"} />
-              <Stat label="Token configured" value={health.tokenConfigured ? "Yes" : "No"} />
-              <Stat label="Admin configured" value={health.adminConfigured ? "Yes" : "No"} />
-              <Stat label="Fee collector set" value={health.feeCollectorSet ? "Yes" : "No"} />
               <Stat
-                label="Global volume utilization"
+                label={t("admin.stats.overallHealth")}
+                value={
+                  health.isHealthy
+                    ? t("admin.stats.healthy")
+                    : t("admin.stats.attentionNeeded")
+                }
+              />
+              <Stat
+                label={t("admin.stats.tokenConfigured")}
+                value={health.tokenConfigured ? t("admin.stats.yes") : t("admin.stats.no")}
+              />
+              <Stat
+                label={t("admin.stats.adminConfigured")}
+                value={health.adminConfigured ? t("admin.stats.yes") : t("admin.stats.no")}
+              />
+              <Stat
+                label={t("admin.stats.feeCollectorSet")}
+                value={health.feeCollectorSet ? t("admin.stats.yes") : t("admin.stats.no")}
+              />
+              <Stat
+                label={t("admin.stats.globalVolumeUtilization")}
                 value={`${health.globalVolumeUtilizationPct}%`}
               />
               <Stat
-                label="Pending merchant payouts"
+                label={t("admin.stats.pendingMerchantPayouts")}
                 value={health.pendingMerchantRevCount.toString()}
               />
-              <Stat label="Instance TTL (ledgers)" value={health.instanceTtlLedgers.toString()} />
+              <Stat
+                label={t("admin.stats.instanceTtl")}
+                value={health.instanceTtlLedgers.toString()}
+              />
             </>
           )}
         </div>

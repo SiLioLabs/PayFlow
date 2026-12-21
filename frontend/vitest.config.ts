@@ -36,6 +36,7 @@ export default defineConfig({
     environmentMatchGlobs: [
       // Conformance tests that read the filesystem run in Node, not jsdom.
       ["src/utils/*.test.ts", "node"],
+      ["src/__tests__/errorCodes.test.ts", "node"],
     ],
     poolOptions: {
       threads: {

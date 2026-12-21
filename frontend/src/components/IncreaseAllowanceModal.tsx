@@ -4,6 +4,7 @@ import { useToast } from "../hooks/useToast";
 import ToastContainer from "./Toast";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import { useAmountDisplay } from "../hooks/useAmountDisplay";
+import { useI18n } from "../i18n";
 import StroopInput from "./StroopInput";
 
 interface Props {
@@ -29,6 +30,7 @@ export default function IncreaseAllowanceModal({
   const [error, setError] = useState<string | null>(null);
   const { toasts, addToast, removeToast, pauseToast, resumeToast } = useToast();
   const { displayCurrentAmount } = useAmountDisplay();
+  const { t } = useI18n();
   const modalRef = useRef<HTMLDivElement>(null);
 
   useFocusTrap(modalRef, true, onClose);
@@ -71,33 +73,33 @@ export default function IncreaseAllowanceModal({
   async function handleSubmit() {
     setError(null);
     if (amountStroops === null) {
-      setError("Please enter an amount to approve.");
+      setError(t("wallet.allowance.errors.enterAmount"));
       return;
     }
 
     if (!tokenContractId) {
-      setError("VITE_TOKEN_CONTRACT_ID is not configured.");
+      setError(t("wallet.allowance.errors.tokenContractNotConfigured"));
       return;
     }
 
     if (!CONTRACT_ID) {
-      setError("VITE_CONTRACT_ID is not configured.");
+      setError(t("wallet.allowance.errors.contractNotConfigured"));
       return;
     }
 
     setSubmitting(true);
-    announce("Submitting allowance approval transaction");
+    announce(t("wallet.allowance.announce.submitting"));
 
     try {
       const xdr = await buildApproveTx(userKey, tokenContractId, CONTRACT_ID, amountStroops);
       const hash = await onSign(xdr);
-      addToast(`Allowance approved! tx: ${hash.slice(0, 12)}…`, "success");
-      announce("Allowance updated successfully");
+      addToast(t("wallet.allowance.toast.approved", { hash: hash.slice(0, 12) }), "success");
+      announce(t("wallet.allowance.announce.updated"));
       onSuccess();
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : "Failed to approve allowance.";
+      const message = e instanceof Error ? e.message : t("wallet.allowance.errors.approveFailed");
       setError(message);
-      addToast(`Error: ${message}`, "error");
+      addToast(t("wallet.allowance.toast.error", { message }), "error");
       announce(message);
     } finally {
       setSubmitting(false);
@@ -114,20 +116,22 @@ export default function IncreaseAllowanceModal({
         aria-modal="true"
         aria-labelledby="increase-allowance-title"
       >
-        <h3 id="increase-allowance-title">Increase Allowance</h3>
+        <h3 id="increase-allowance-title">{t("wallet.allowance.title")}</h3>
         <p>
-          Current allowance: <strong>{displayCurrentAmount(currentAllowance ?? 0n)}</strong>.
+          {t("wallet.allowance.currentAllowance")}{" "}
+          <strong>{displayCurrentAmount(currentAllowance ?? 0n)}</strong>.
         </p>
         <p>
-          Recommended approval: <strong>{displayCurrentAmount(recommendedAllowance)}</strong>.
+          {t("wallet.allowance.recommendedApproval")}{" "}
+          <strong>{displayCurrentAmount(recommendedAllowance)}</strong>.
         </p>
         <p>
-          Estimated billing cycles with new allowance:{" "}
+          {t("wallet.allowance.estimatedCycles")}{" "}
           <strong>{Math.floor(Number(amountStroops || 0n) / Number(subscriptionAmount))}</strong>.
         </p>
         <StroopInput
           id="increase-allowance-amount"
-          label="Total allowance"
+          label={t("wallet.allowance.totalAllowanceLabel")}
           onChange={handleAmountChange}
           disabled={submitting}
           initialValue={recommendedAllowance}
@@ -141,10 +145,10 @@ export default function IncreaseAllowanceModal({
         )}
         <div className="modal-actions">
           <button className="btn-secondary" onClick={onClose} disabled={submitting}>
-            Cancel
+            {t("wallet.allowance.cancel")}
           </button>
           <button className="btn-primary" onClick={handleSubmit} disabled={submitting}>
-            {submitting ? "Approving…" : "Approve Increase"}
+            {submitting ? t("wallet.allowance.approving") : t("wallet.allowance.approveIncrease")}
           </button>
         </div>
 

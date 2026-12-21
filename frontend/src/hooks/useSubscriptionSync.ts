@@ -15,6 +15,14 @@
  * @returns {Function} returns.mutate - Executes an action with optional optimistic update
  * @returns {Function} returns.refresh - Re-fetches subscription from the contract
  *
+ * @remarks
+ * Side effects:
+ * - Fetches subscription data from the contract via useSubscription (and re-fetches when
+ *   refreshTrigger changes or refresh() is called).
+ * - Submits signed transactions via useTransaction.
+ * - Maintains optimistic local subscription state, reverting to the previous state if the
+ *   submission fails.
+ *
  * @example
  * const { subscription, loading, error, mutate, refresh } = useSubscriptionSync(publicKey);
  *

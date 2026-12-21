@@ -12,25 +12,26 @@ import { useContractEvents, contractEventKey } from "../hooks/useContractEvents"
 import type { ContractEvent } from "../stellar";
 import { explorerTxUrl } from "../stellar";
 import { formatDateTime } from "../utils/format";
+import { useI18n } from "../i18n";
 
-// Human-readable labels for known event names.
-const EVENT_LABELS: Record<string, string> = {
-  subscribed: "Subscribed",
-  charged: "Charged",
-  cancelled: "Cancelled",
-  paused: "Paused",
-  resumed: "Resumed",
-  upgrade: "Upgraded",
-  upgrade_proposed: "Upgrade Proposed",
-  admin_transferred: "Admin Transferred",
-  pay_per_use: "Pay-per-use",
-  daily_limit_set: "Daily Limit Set",
-  daily_limit_removed: "Daily Limit Removed",
-  merchant_withdrawal: "Merchant Withdrawal",
-  fee_set: "Fee Set",
-  fee_cleared: "Fee Cleared",
-  batch_charge_complete: "Batch Charge Complete",
-};
+// Event names whose human-readable labels come from the i18n catalog.
+const KNOWN_EVENT_NAMES = [
+  "subscribed",
+  "charged",
+  "cancelled",
+  "paused",
+  "resumed",
+  "upgrade",
+  "upgrade_proposed",
+  "admin_transferred",
+  "pay_per_use",
+  "daily_limit_set",
+  "daily_limit_removed",
+  "merchant_withdrawal",
+  "fee_set",
+  "fee_cleared",
+  "batch_charge_complete",
+] as const;
 
 // Badge colours keyed by event name.
 function eventBadgeClass(eventName: string): string {
@@ -72,7 +73,10 @@ interface EventRowProps {
 }
 
 function EventRow({ event }: EventRowProps) {
-  const label = EVENT_LABELS[event.eventName] ?? event.eventName;
+  const { t } = useI18n();
+  const label = (KNOWN_EVENT_NAMES as readonly string[]).includes(event.eventName)
+    ? t(`events.labels.${event.eventName}`)
+    : event.eventName;
   const badgeClass = eventBadgeClass(event.eventName);
   const txUrl = event.txHash ? explorerTxUrl(event.txHash) : null;
 
@@ -103,7 +107,9 @@ function EventRow({ event }: EventRowProps) {
             {shortHash(event.txHash)}↗
           </a>
         )}
-        <span className="event-feed__ledger text-xs text-subtle">Ledger {event.ledger}</span>
+        <span className="event-feed__ledger text-xs text-subtle">
+          {t("events.ledger", { ledger: event.ledger })}
+        </span>
       </div>
     </div>
   );
@@ -124,13 +130,15 @@ export default function EventFeed({
   address,
   maxEvents = 50,
   eventName = "charged",
-  title = "Live Event Feed",
+  title,
 }: EventFeedProps) {
+  const { t } = useI18n();
   const { events, loading, error, refresh, loadMore, hasMore } = useContractEvents(
     eventName,
     address,
     maxEvents
   );
+  const heading = title ?? t("events.title");
 
   const handleRefresh = useCallback(() => {
     refresh();
@@ -140,19 +148,19 @@ export default function EventFeed({
     <div className="event-feed card">
       <div className="event-feed__header">
         <div>
-          <h3 className="text-lg font-semibold">{title}</h3>
+          <h3 className="text-lg font-semibold">{heading}</h3>
           <p className="text-xs text-muted">
-            Polling live — {events.length} event{events.length !== 1 ? "s" : ""} loaded
+            {t("events.pollingStatus", { count: events.length })}
           </p>
         </div>
         <button
           className="btn-secondary"
           onClick={handleRefresh}
           disabled={loading}
-          aria-label="Refresh events"
+          aria-label={t("events.refreshAria")}
           type="button"
         >
-          {loading ? "Loading…" : "Refresh"}
+          {loading ? t("events.loading") : t("events.refresh")}
         </button>
       </div>
 
@@ -168,12 +176,12 @@ export default function EventFeed({
 
       {!loading && events.length === 0 && !error && (
         <p className="text-muted text-sm event-feed__empty">
-          No events found yet. Activity will appear here as it happens on-chain.
+          {t("events.empty")}
         </p>
       )}
 
       {events.length > 0 && (
-        <div className="event-feed__list" role="list" aria-label="Contract events">
+        <div className="event-feed__list" role="list" aria-label={t("events.listAria")}>
           {events.map((event) => (
             <EventRow
               // Keyed by event identity, not by list position. `events` is
@@ -195,7 +203,7 @@ export default function EventFeed({
             disabled={loading}
             type="button"
           >
-            {loading ? "Loading…" : "Load more"}
+            {loading ? t("events.loading") : t("events.loadMore")}
           </button>
         </div>
       )}

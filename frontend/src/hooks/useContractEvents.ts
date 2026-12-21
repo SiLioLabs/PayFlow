@@ -18,6 +18,20 @@ interface UseContractEventsResult {
  * This single key drives both the de-duplication of the merged window and the
  * React list key in `EventFeed`. Because the visible list is de-duplicated by
  * this key, a duplicate can never reach the DOM as a colliding React key.
+ *
+ * @param event - The contract event to derive an identity key for.
+ * @returns A stable string key of the form `<txHash|ledger>-<eventName>-<timestamp>`.
+ * @remarks Pure function with no side effects.
+ * @example
+ * ```ts
+ * const key = contractEventKey({
+ *   txHash: "abc123",
+ *   ledger: 42,
+ *   eventName: "transfer",
+ *   timestamp: 1700000000,
+ * });
+ * // => "abc123-transfer-1700000000"
+ * ```
  */
 export function contractEventKey(event: ContractEvent): string {
   return `${event.txHash || event.ledger}-${event.eventName}-${event.timestamp}`;
@@ -39,6 +53,39 @@ export function contractEventKey(event: ContractEvent): string {
  * page the user loaded tore down and re-created the listener. A rebind replays
  * the manager's current state and can drop events that arrived during the gap,
  * which surfaced as duplicated or missing rows at page boundaries.
+ *
+ * @param eventName - Name of the contract event stream to subscribe to.
+ * @param address - Optional contract address to scope the stream to.
+ * @param maxEvents - Maximum number of events in the visible window (default: 50).
+ * @returns An object containing:
+ *   - `events`: de-duplicated, newest-first window of contract events.
+ *   - `loading`: `true` while the initial poll or a page load is in flight.
+ *   - `error`: error message from the last poll or page load, or `null`.
+ *   - `refresh`: callback that retries the polling stream via `PollingManager`.
+ *   - `loadMore`: async callback that fetches the next page of older events.
+ *   - `hasMore`: `true` when a next cursor is available for pagination.
+ * @remarks
+ * Side effects: subscribes to `PollingManager` for the given stream (and
+ * unsubscribes on unmount or when `eventName`/`address` change), and performs
+ * network requests via `fetchEvents` when `loadMore` is invoked. State is
+ * updated asynchronously from poll ticks and pagination results.
+ * @example
+ * ```tsx
+ * function EventFeed({ address }: { address: string }) {
+ *   const { events, loading, error, refresh, loadMore, hasMore } =
+ *     useContractEvents("transfer", address, 25);
+ *
+ *   if (loading && events.length === 0) return <Spinner />;
+ *   if (error) return <ErrorBanner message={error} onRetry={refresh} />;
+ *
+ *   return (
+ *     <>
+ *       <ul>{events.map((e) => <li key={contractEventKey(e)}>{e.eventName}</li>)}</ul>
+ *       {hasMore && <button onClick={loadMore}>Load more</button>}
+ *     </>
+ *   );
+ * }
+ * ```
  */
 export function useContractEvents(
   eventName: string,

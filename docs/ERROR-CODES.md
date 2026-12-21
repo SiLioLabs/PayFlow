@@ -1139,11 +1139,11 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 | 48           | “Trial extension exceeds the maximum allowed duration.”       |
 | 49           | “You can only skip one billing cycle per interval.”           |
 | 50           | “There is no charge available to refund.”                     |
-| 48           | “Storage migration is not finished yet; process every account first.” |
-| 49           | “Keeper tip must be at most 5000 bps (half of the protocol fee).” |
-| 52           | “Choose an admin address different from the current admin and contract.” |
-| 50           | “Merchant fee must be within the configured protocol fee bounds.” |
-| 51           | “Operator cannot be the contract address.” |
+| 52           | “Storage migration is not finished yet; process every account first.” |
+| 53           | “Keeper tip must be at most 5000 bps (half of the protocol fee).” |
+| 54           | “Choose an admin address different from the current admin and contract.” |
+| 55           | “Merchant fee must be within the configured protocol fee bounds.” |
+| 59           | “Operator cannot be the contract address.” |
 | 17           | “Resume your subscription to continue.”                       |
 | 22           | “This merchant is temporarily unavailable.”                   |
 | 24           | “Destination already has an active subscription.”             |
