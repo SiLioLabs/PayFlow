@@ -1,7 +1,11 @@
 /* ─────────────────────────────────────────────────────────────────────────────
-   Design System: CSS Custom Properties
+   Entry point: imports scoped stylesheets in cascade order.
    ───────────────────────────────────────────────────────────────────────────── */
 
+@import "./styles/tokens.css";
+@import "./styles/base.css";
+@import "./styles/utilities.css";
+@import "./styles/components.css";
 :root {
   /* Color Tokens */
   --color-primary: #7c3aed;
