@@ -231,6 +231,31 @@ pub struct SubscriptionTerms {
     pub charges_made: u32,
 }
 
+/// All optional settings for creating a subscription through
+/// `subscribe_with_params`.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct SubscribeParams {
+    /// Merchant receiving recurring and pay-per-use transfers.
+    pub merchant: Address,
+    /// Amount transferred per billing period, in stroops.
+    pub amount: i128,
+    /// Billing cadence in seconds.
+    pub interval: u64,
+    /// Stellar Asset Contract used for this subscription.
+    pub token: Address,
+    /// Optional seconds to delay the first scheduled charge.
+    pub trial_period: Option<u64>,
+    /// Optional referrer stored for the subscriber.
+    pub referrer: Option<Address>,
+    /// Optional maximum number of scheduled charges.
+    pub max_cycles: Option<u32>,
+    /// Optional hard end timestamp in Unix seconds.
+    pub end_at: Option<u64>,
+    /// Optional metadata label, limited to 64 bytes.
+    pub label: Option<String>,
+}
+
 /// Snapshot of the most recent scheduled charge, used by
 /// `refund_last_charge` to reverse the merchant's revenue and the protocol's
 /// fee accounting by exactly the amounts booked at charge time.

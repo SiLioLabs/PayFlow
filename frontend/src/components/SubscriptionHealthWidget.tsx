@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { usePolling } from "../hooks/usePolling";
+import { useI18n } from "../i18n";
 import {
   CHARGE_SIM_LABELS,
   ChargeSimResult,
@@ -24,6 +25,7 @@ export default function SubscriptionHealthWidget({
   onHealthChange,
   onSimulateResult,
 }: SubscriptionHealthWidgetProps) {
+  const { t } = useI18n();
   const [health, setHealth] = useState<SubscriptionHealth | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -120,7 +122,7 @@ export default function SubscriptionHealthWidget({
         style={{ padding: "var(--space-3)", marginBottom: "var(--space-4)" }}
       >
         <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--color-text-muted)" }}>
-          Unable to load subscription health.
+          {t("cards.health.unavailable")}
         </p>
       </div>
     );
@@ -146,7 +148,8 @@ export default function SubscriptionHealthWidget({
       <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
         <span style={{ fontSize: "1.2rem" }}>{healthy && !needsAttention ? "✅" : "⚠️"}</span>
         <h4 style={{ margin: 0 }} data-testid="subscription-health-status">
-          Subscription Health: {healthy && !needsAttention ? "Good" : "Needs Attention"}
+          {t("cards.health.title")}:{" "}
+          {healthy && !needsAttention ? t("cards.health.statusGood") : t("cards.health.statusNeedsAttention")}
         </h4>
       </div>
 
@@ -160,17 +163,17 @@ export default function SubscriptionHealthWidget({
             color: "var(--color-text-muted)",
           }}
         >
-          {!health.active && <li>Subscription is inactive.</li>}
-          {!health.has_sufficient_allowance && <li>Token allowance is insufficient.</li>}
-          {health.is_paused && <li>Subscription is currently paused.</li>}
-          {health.within_grace && <li>Subscription is in its grace period.</li>}
-          {health.charge_due && <li>A payment is currently due.</li>}
+          {!health.active && <li>{t("cards.health.issueInactive")}</li>}
+          {!health.has_sufficient_allowance && <li>{t("cards.health.issueInsufficientAllowance")}</li>}
+          {health.is_paused && <li>{t("cards.health.issuePaused")}</li>}
+          {health.within_grace && <li>{t("cards.health.issueGracePeriod")}</li>}
+          {health.charge_due && <li>{t("cards.health.issueChargeDue")}</li>}
         </ul>
       )}
 
       {health.trial_active && healthy && !needsAttention && (
         <p style={{ margin: 0, fontSize: "0.875rem", color: "var(--color-text-muted)" }}>
-          Currently in trial period.
+          {t("cards.health.trialActive")}
         </p>
       )}
 
@@ -179,7 +182,7 @@ export default function SubscriptionHealthWidget({
           data-testid="simulate-charge-loading"
           style={{ margin: 0, fontSize: "0.875rem", color: "var(--color-text-muted)" }}
         >
-          Checking next charge…
+          {t("cards.health.checkingNextCharge")}
         </p>
       )}
 
@@ -193,7 +196,7 @@ export default function SubscriptionHealthWidget({
             color: simRisky ? "var(--color-danger-text)" : "var(--color-text-muted)",
           }}
         >
-          Charge simulation: {CHARGE_SIM_LABELS[simResult]}
+          {t("cards.health.chargeSimulation")}: {CHARGE_SIM_LABELS[simResult]}
         </p>
       )}
     </div>

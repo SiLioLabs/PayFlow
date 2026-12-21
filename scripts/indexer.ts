@@ -12,8 +12,21 @@
  * Schema
  * ──────
  *   events     — one row per event occurrence (upsert on tx_hash + op/event index)
- *   meta       — key/value store for indexer state (last_ledger, schema_version)
+ *   meta       — key/value store for indexer state (last_processed_ledger, schema_version)
  *   Defined solely by the numbered migrations in db/migrations/ (see db/migrate.ts).
+ *
+ * Cursor semantics
+ * ────────────────
+ * The indexer keeps a single cursor in `meta` under the key
+ * `last_processed_ledger`: the highest ledger that has been *fully* processed
+ * (all of its events fetched and committed). It is written in the same
+ * transaction as the event batch upsert, so the cursor and the events it
+ * describes always commit atomically — after a crash the cursor never points
+ * past events that were not persisted, and events are never persisted without
+ * the cursor advancing. The next poll resumes from `last_processed_ledger + 1`.
+ * (Legacy databases may still carry a `last_ledger` key; migration 007 folds it
+ * into `last_processed_ledger` and removes it.)
+=======
  *
  * Event Topics (mapped from contract/src/events.rs)
  * ───────────────────────────────────────────────
@@ -63,7 +76,8 @@
  *   2. SQLite `ON CONFLICT(id)` upsert, keyed on the event's native position
  *      (tx_hash + operation index + event index, see stableEventKey) — the
  *      durable guarantee. Restart safety comes from this layer plus the
- *      `last_ledger` cursor in the `meta` table, not from the in-memory cache.
+ *      `last_processed_ledger` cursor in the `meta` table, not from the
+ *      in-memory cache.
  * Dedup stats (hits/misses/evictions) are logged periodically and, when
  * metrics-server.ts is wired in by the caller, exported as Prometheus counters.
  *
@@ -89,6 +103,7 @@ import { checkForGap, refreshOpenGapMetric } from "./ledger-gaps.js";
 import { runMigrations, readSchemaVersion } from "./db/migrate.js";
 import { SCHEMA_VERSION } from "./db/migrations/index.js";
 import { SqliteStore, openIndexerStore, isPostgresUrl, redactDatabaseUrl, type IndexerStore } from "./db/store.js";
+import { decodeEvent } from "./generated/events.js";
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 
@@ -181,6 +196,13 @@ export function initSchema(db: DatabaseSync): void {
 
 // ── Meta Key/Value Helpers ────────────────────────────────────────────────────
 
+/**
+ * The single indexer cursor key in `meta`: the last ledger that was fully
+ * processed (all events fetched and committed). Written atomically with the
+ * event batch it describes — see `upsertEvents` / `commitBatch`.
+ */
+export const CURSOR_META_KEY = "last_processed_ledger";
+
 export function getMeta(db: DatabaseSync, key: string): string | null {
   const row = db.prepare("SELECT value FROM meta WHERE key = ?").get(key) as
     { value: string } | undefined;
@@ -261,8 +283,12 @@ export function stableEventKey(raw: Record<string, unknown>): string | null {
 }
 
 /**
- * Convert a raw RPC event object into an IndexedEvent.
- * Returns null if the event cannot be meaningfully parsed (malformed topic).
+ * Convert a raw RPC event object into an IndexedEvent using the generated
+ * typed event decoders (see scripts/generated/events.ts).
+ *
+ * Returns null if the event cannot be meaningfully parsed (malformed topic or
+ * missing stable id). Unknown event names are NOT dropped here: they are
+ * decoded to the `unknown` variant and logged by the caller (parseAndDedup).
  */
 export function parseEvent(raw: Record<string, unknown>): IndexedEvent | null {
   const topic = raw["topic"] as unknown[] | undefined;
@@ -276,19 +302,46 @@ export function parseEvent(raw: Record<string, unknown>): IndexedEvent | null {
   const event_name = eventTopics[0]?.toString() ?? "";
   if (!event_name) return null;
 
-  const address = eventTopics[1]?.toString() ?? "";
+  const id = stableEventKey(raw);
+  if (!id) return null;
+
   const ledger = typeof raw["ledger"] === "number" ? raw["ledger"] : 0;
   const tx_hash = raw["txHash"] as string;
   const timestamp = parseTimestamp(raw);
-  const amount = extractAmount(raw["value"]);
 
-  const merchant = extractField(raw["value"], ["merchant", "merchant_id"]);
-  const fee_amount = extractField(raw["value"], ["fee_amount", "fee"]);
-  const token = extractField(raw["value"], ["token", "asset"]);
-  const result_code = extractField(raw["value"], ["result_code", "error", "error_code", "status"]);
+  const decoded = decodeEvent(eventTopics, raw["value"]);
 
-  const id = stableEventKey(raw);
-  if (!id) return null;
+  let address = eventTopics[1]?.toString() ?? "";
+  let amount: string | null = null;
+  let merchant: string | null = null;
+  let fee_amount: string | null = null;
+  let token: string | null = null;
+  let result_code: string | null = null;
+
+  if (decoded.kind !== "unknown") {
+    const data = decoded.data as Record<string, unknown>;
+    const pick = (fields: string[]): string | null => {
+      for (const field of fields) {
+        const candidate = data[field];
+        if (candidate !== undefined && candidate !== null) return String(candidate);
+      }
+      return null;
+    };
+    address = pick(["address", "user", "subscriber", "actor"]) ?? address;
+    amount = pick(["amount", "gross", "net", "fee"]);
+    merchant = pick(["merchant", "merchant_id"]);
+    fee_amount = pick(["fee_amount", "fee"]);
+    token = pick(["token", "asset"]);
+    result_code = pick(["result_code", "error", "error_code", "status"]);
+  } else {
+    // Unknown event: fall back to best-effort field extraction so the row is
+    // still persisted and observable rather than silently dropped.
+    amount = extractAmount(raw["value"]);
+    merchant = extractField(raw["value"], ["merchant", "merchant_id"]);
+    fee_amount = extractField(raw["value"], ["fee_amount", "fee"]);
+    token = extractField(raw["value"], ["token", "asset"]);
+    result_code = extractField(raw["value"], ["result_code", "error", "error_code", "status"]);
+  }
 
   let raw_data: string;
   try {
@@ -773,9 +826,18 @@ export function rebuildMaterialisedState(db: DatabaseSync): { events: number } {
  * update the materialised `subscriptions` / `merchants` tables in the same
  * transaction so current state can never drift from the event log.
  * Returns the number of rows actually written (new inserts + updates).
+ *
+ * When `cursorLedger` is provided, the indexer cursor
+ * (`meta.last_processed_ledger`) is written inside the *same* transaction, so
+ * the events and the cursor commit atomically: on any failure neither is
+ * persisted. This is the only place the cursor is advanced.
  */
-export function upsertEvents(db: DatabaseSync, events: IndexedEvent[]): number {
-  if (events.length === 0) return 0;
+export function upsertEvents(
+  db: DatabaseSync,
+  events: IndexedEvent[],
+  cursorLedger?: number,
+): number {
+  if (events.length === 0 && cursorLedger === undefined) return 0;
   const stmt = db.prepare(INSERT_SQL);
   db.exec("BEGIN");
   try {
@@ -797,6 +859,9 @@ export function upsertEvents(db: DatabaseSync, events: IndexedEvent[]): number {
       );
     }
     applyEventsToState(db, events);
+    if (cursorLedger !== undefined) {
+      setMeta(db, CURSOR_META_KEY, String(cursorLedger));
+    }
     db.exec("COMMIT");
   } catch (err) {
     db.exec("ROLLBACK");
@@ -835,20 +900,26 @@ export function indexEvents(
   db: DatabaseSync,
   dedup: EventDedupCache,
   rawEvents: Record<string, unknown>[],
+  cursorLedger?: number,
 ): DedupIndexResult {
   const { parsed, duplicatesSkipped, unparsed } = parseAndDedup(dedup, rawEvents);
-  const written = upsertEvents(db, parsed);
+  const written = upsertEvents(db, parsed, cursorLedger);
   return { written, duplicatesSkipped, unparsed };
 }
 
-/** Backend-agnostic variant of indexEvents for any IndexerStore (#1484). */
+/**
+ * Backend-agnostic variant of indexEvents for any IndexerStore (#1484).
+ * When `cursorLedger` is provided the store commits the events and the
+ * `last_processed_ledger` cursor in a single transaction.
+ */
 export async function indexEventsInto(
   store: IndexerStore,
   dedup: EventDedupCache,
   rawEvents: Record<string, unknown>[],
+  cursorLedger?: number,
 ): Promise<DedupIndexResult> {
   const { parsed, duplicatesSkipped, unparsed } = parseAndDedup(dedup, rawEvents);
-  const written = await store.upsertEvents(parsed);
+  const written = await store.upsertEvents(parsed, cursorLedger);
   return { written, duplicatesSkipped, unparsed };
 }
 
@@ -865,6 +936,26 @@ function parseAndDedup(
     if (!event) {
       unparsed++;
       continue;
+    }
+
+    // Log unknown events (decoder returned the `unknown` variant) so new or
+    // renamed contract events are observable instead of silently dropped.
+    const topic = raw["topic"] as unknown[] | undefined;
+    if (Array.isArray(topic) && topic.length > 0) {
+      const hasV2Marker = topic[topic.length - 1]?.toString() === "v2";
+      const eventTopics = hasV2Marker ? topic.slice(0, -1) : topic;
+      const decoded = decodeEvent(eventTopics, raw["value"]);
+      if (decoded.kind === "unknown") {
+        unparsed++;
+        logger.warn("Unknown contract event", {
+          event_name: event.event_name,
+          topics: topic,
+          value: raw["value"],
+          tx_hash: raw["txHash"],
+          ledger: raw["ledger"],
+          event_id: raw["id"],
+        });
+      }
     }
 
     // checkAndRecord returns true when this event (keyed by its stable id)
@@ -925,6 +1016,12 @@ export interface EventSource {
  * yet, it is `fromLedger` unchanged, so the cursor never skips ahead or moves
  * back. Re-polling the same range is safe because rows are keyed by
  * stableEventKey.
+ *
+ * Cursor commit: the single cursor (`meta.last_processed_ledger`, the last
+ * fully processed ledger) is written in the same transaction as the final
+ * event batch of this poll, so events and cursor commit atomically. If the
+ * batch write fails, neither is persisted and the cursor stays at
+ * `fromLedger - 1` (i.e. the poll is retried from `fromLedger`).
  */
 export async function pollOnce(
   db: DatabaseSync | IndexerStore,
@@ -938,6 +1035,7 @@ export async function pollOnce(
   const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: [CONTRACT_ID] }];
   let latestLedger = 0;
   let cursor: string | undefined;
+  let pendingEvents: Record<string, unknown>[] = [];
 
   try {
     for (;;) {
@@ -949,17 +1047,7 @@ export async function pollOnce(
       latestLedger = Math.max(latestLedger, response.latestLedger);
 
       const rawEvents = response.events as unknown as Record<string, unknown>[];
-      const { written, duplicatesSkipped, unparsed } = await indexEventsInto(store, dedup, rawEvents);
-
-      if (written > 0 || duplicatesSkipped > 0) {
-        logger.info("Events upserted", {
-          ledger: fromLedger,
-          count: written,
-          duplicates_skipped: duplicatesSkipped,
-          unparsed,
-        });
-      }
-      eventsSinceLastStatsLog += written + duplicatesSkipped;
+      pendingEvents = pendingEvents.concat(rawEvents);
 
       if (rawEvents.length < EVENTS_PAGE_LIMIT) break;
       const next = rawEvents[rawEvents.length - 1]["pagingToken"];
@@ -975,10 +1063,40 @@ export async function pollOnce(
     return fromLedger;
   }
 
+  // Only advance past ledgers the RPC has confirmed it covered.
+  const nextLedger = latestLedger >= fromLedger ? latestLedger + 1 : fromLedger;
+  // The cursor records the last *fully processed* ledger, i.e. nextLedger - 1.
+  const cursorLedger = nextLedger > fromLedger ? nextLedger - 1 : undefined;
+
+  try {
+    const { written, duplicatesSkipped, unparsed } = await indexEventsInto(
+      store,
+      dedup,
+      pendingEvents,
+      cursorLedger,
+    );
+
+    if (written > 0 || duplicatesSkipped > 0) {
+      logger.info("Events upserted", {
+        ledger: fromLedger,
+        count: written,
+        duplicates_skipped: duplicatesSkipped,
+        unparsed,
+      });
+    }
+    eventsSinceLastStatsLog += written + duplicatesSkipped;
+  } catch (err) {
+    logger.error("Failed to commit event batch", {
+      from_ledger: fromLedger,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    // The transaction rolled back: neither events nor cursor were persisted.
+    return fromLedger;
+  }
+
   maybeReportDedupStats(dedup);
 
-  // Only advance past ledgers the RPC has confirmed it covered.
-  return latestLedger >= fromLedger ? latestLedger + 1 : fromLedger;
+  return nextLedger;
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
@@ -1023,16 +1141,20 @@ async function main(): Promise<void> {
     ttl_ms: process.env.EVENT_DEDUP_TTL_MS ?? 0,
   });
 
-  // Determine the ledger to resume from.
-  const savedLedger = await db.getMeta("last_ledger");
+  // Determine the ledger to resume from. The single cursor
+  // (`last_processed_ledger`) is the last fully processed ledger, so the next
+  // ledger to fetch is cursor + 1.
+  const savedCursor = await db.getMeta(CURSOR_META_KEY);
   let currentLedger: number;
-  if (savedLedger !== null) {
-    currentLedger = parseInt(savedLedger, 10);
-    logger.info("Resuming from stored ledger", { last_ledger: currentLedger });
+  if (savedCursor !== null) {
+    currentLedger = parseInt(savedCursor, 10) + 1;
+    logger.info("Resuming from stored cursor", {
+      last_processed_ledger: parseInt(savedCursor, 10),
+      from_ledger: currentLedger,
+    });
   } else {
     currentLedger = await resolveStartLedger();
     logger.info("First run — starting from ledger", { start_ledger: currentLedger });
-    await db.setMeta("last_ledger", String(currentLedger));
   }
 
   // Graceful shutdown on SIGINT (Ctrl-C) and SIGTERM.
@@ -1052,15 +1174,16 @@ async function main(): Promise<void> {
     const resumeFrom = await checkForGap(gapDb, currentLedger, server);
     if (resumeFrom !== currentLedger) {
       currentLedger = resumeFrom;
-      await db.setMeta("last_ledger", String(currentLedger));
+      // The cursor is only advanced together with an event batch; record the
+      // skip here so a restart does not re-scan the pruned range.
+      await db.setMeta(CURSOR_META_KEY, String(currentLedger - 1));
     }
 
+    // pollOnce commits the event batch and the cursor atomically.
     const nextLedger = await pollOnce(db, currentLedger, dedup);
 
     if (nextLedger !== currentLedger) {
       currentLedger = nextLedger;
-      await db.setMeta("last_ledger", String(currentLedger));
-      await db.setMeta("last_processed_ledger", String(currentLedger - 1));
       setIndexerLedgerPosition({ lastProcessed: currentLedger - 1 });
     }
 
@@ -1076,7 +1199,7 @@ async function main(): Promise<void> {
   maybeReportDedupStats(dedup, /* forceLog */ true);
 
   await db.close();
-  logger.info("Indexer stopped", { last_ledger: currentLedger });
+  logger.info("Indexer stopped", { last_processed_ledger: currentLedger - 1 });
   process.exit(0);
 }
 

@@ -19,11 +19,39 @@ function getFocusableElements(container: HTMLElement) {
 }
 
 /**
- * Hook to trap keyboard focus within a container element.
+ * Traps keyboard focus within a container element while active, cycling
+ * Tab/Shift+Tab navigation between the container's focusable children and
+ * optionally invoking a callback when Escape is pressed.
  *
- * @param ref - Ref object containing the container element.
- * @param active - Boolean indicating if the focus trap is currently active.
- * @param onEscape - Optional callback invoked when the Escape key is pressed.
+ * @param ref - Ref object pointing to the container element whose focusable
+ *   descendants should be trapped.
+ * @param active - Whether the focus trap is currently enabled. When it flips
+ *   from `true` to `false` (or the component unmounts), focus is restored.
+ * @param onEscape - Optional callback invoked when the Escape key is pressed
+ *   while the trap is active.
+ * @returns `void`. This hook does not return a value.
+ *
+ * @remarks
+ * Side effects:
+ * - Focuses the first focusable element inside the container when activated.
+ * - Adds a `keydown` listener on `window` to handle Tab/Shift+Tab wrapping and
+ *   Escape handling.
+ * - On deactivation or unmount, removes the listener and restores focus to the
+ *   element that was focused before the trap became active.
+ *
+ * @example
+ * ```tsx
+ * function Modal({ open, onClose }: { open: boolean; onClose: () => void }) {
+ *   const dialogRef = useRef<HTMLDivElement>(null);
+ *   useFocusTrap(dialogRef, open, onClose);
+ *
+ *   return (
+ *     <div ref={dialogRef} role="dialog" aria-modal="true">
+ *       <button>Close</button>
+ *     </div>
+ *   );
+ * }
+ * ```
  */
 export function useFocusTrap(
   ref: React.RefObject<HTMLElement | null>,

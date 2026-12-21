@@ -58,3 +58,29 @@ export {
   rebuildMaterialisedState,
   type DedupIndexResult,
 } from "../indexer.js";
+
+/**
+ * Name of the table backing the SQLite dead-letter queue implementation
+ * (`SqliteDlqStore` in `scripts/dlq.ts`). The table is created by the
+ * numbered migration that adds it; this constant exists so tests and tooling
+ * can introspect the table without hard-coding the name.
+ */
+export const WEBHOOK_DLQ_TABLE = "webhook_dlq";
+
+/** Column names of the `webhook_dlq` table, in declaration order. */
+export function getWebhookDlqColumns(db: DatabaseSync): string[] {
+  return getTableColumns(db, WEBHOOK_DLQ_TABLE);
+}
+
+/** Names of user-defined indexes on the `webhook_dlq` table, sorted. */
+export function listWebhookDlqIndexes(db: DatabaseSync): string[] {
+  return listIndexes(db, WEBHOOK_DLQ_TABLE);
+}
+
+/** True when the `webhook_dlq` table exists in `db`. */
+export function hasWebhookDlqTable(db: DatabaseSync): boolean {
+  const row = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .get(WEBHOOK_DLQ_TABLE) as { name: string } | undefined;
+  return row !== undefined;
+}

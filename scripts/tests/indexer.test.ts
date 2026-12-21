@@ -16,6 +16,7 @@ import {
   stableEventKey,
   type EventSource,
 } from "../indexer.js";
+import { decodeContractEvent } from "../generated/contract-events.js";
 import { SCHEMA_VERSION } from "../db/migrations/index.js";
 import { SqliteStore, PostgresStore, type IndexerStore } from "../db/store.js";
 
@@ -110,6 +111,42 @@ describe("event schema versions", () => {
 
     expect(legacy).toMatchObject({ event_name: "charged", address: "GUSER90010", schema_version: 1 });
     expect(current).toMatchObject({ event_name: "charged", address: "GUSER90110", schema_version: 2 });
+  });
+
+  it("decodes known events through the generated decoders", () => {
+    const raw = rpcEvent(920, 1, 0, 0, "charged");
+    const decoded = decodeContractEvent(raw);
+    expect(decoded).not.toBeNull();
+    expect(decoded).toMatchObject({ name: "charged", schemaVersion: 1 });
+    expect(decoded!.fields).toMatchObject({ address: "GUSER92010", amount: "100" });
+
+    const v2Raw = rpcEvent(921, 1, 0, 0, "charged");
+    v2Raw.topic = [...v2Raw.topic, "v2"];
+    const v2Decoded = decodeContractEvent(v2Raw);
+    expect(v2Decoded).toMatchObject({ name: "charged", schemaVersion: 2 });
+    expect(v2Decoded!.fields).toMatchObject({ address: "GUSER92110", amount: "100" });
+  });
+
+  it("routes unrecognized event names to the unknown branch and logs them", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const raw = rpcEvent(930, 1, 0, 0, "totally_new_event");
+      expect(decodeContractEvent(raw)).toBeNull();
+
+      const db = openDatabase(dbFile);
+      initSchema(db);
+      const result = indexEvents(db, new EventDedupCache(), [raw]);
+      db.close();
+
+      expect(result.unknown).toBe(1);
+      expect(result.written).toBe(0);
+      expect(warn).toHaveBeenCalled();
+      const logged = warn.mock.calls.map((args) => args.join(" ")).join("\n");
+      expect(logged).toContain("totally_new_event");
+      expect(logged).toContain("GUSER93010");
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("persists the wire version for legacy and versioned events", () => {
@@ -365,6 +402,107 @@ describe("pollOnce with a raw DatabaseSync handle", () => {
     db.close();
     expect(next).toBe(101);
     expect(rowIds(dbFile)).toEqual([stableEventKey(rpcEvent(100, 1, 0, 0))]);
+  });
+});
+
+describe("crash recovery between batches", () => {
+  /** Source that throws after serving `failAfter` successful pages, simulating a killed process. */
+  function crashingSource(events: FakeEvent[], latestLedger: number, failAfter: number): EventSource {
+    const inner = fakeSource(events, latestLedger);
+    let served = 0;
+    return {
+      async getEvents(req) {
+        if (served >= failAfter) throw new Error("process killed");
+        served++;
+        return inner.getEvents(req);
+      },
+    };
+  }
+
+  it("commits the cursor atomically with each batch and resumes without gaps or duplicates", async () => {
+    const source: FakeEvent[] = [];
+    for (let ledger = 100; ledger < 100 + 150; ledger++) {
+      source.push(rpcEvent(ledger, 1, 0, 0), rpcEvent(ledger, 1, 0, 1));
+    }
+    const expectedIds = source.map((e) => stableEventKey(e)!).sort();
+    const latest = 300;
+
+    // First run: crash after two committed pages.
+    const store1 = SqliteStore.open(dbFile);
+    await store1.init();
+    await expect(pollOnce(store1, 100, new EventDedupCache(), crashingSource(source, latest, 2))).rejects.toThrow(
+      "process killed",
+    );
+    const cursorAfterCrash = await store1.getMeta("last_ledger");
+    await store1.close();
+
+    // The cursor must point at the last fully processed ledger, and every event
+    // up to that ledger must already be persisted (no partial batch).
+    expect(cursorAfterCrash).not.toBeNull();
+    const cursorLedger = Number(cursorAfterCrash);
+    expect(cursorLedger).toBeGreaterThan(100);
+    const persistedAfterCrash = rowIds(dbFile);
+    const expectedUpToCursor = source
+      .filter((e) => e.ledger < cursorLedger)
+      .map((e) => stableEventKey(e)!)
+      .sort();
+    expect(persistedAfterCrash).toEqual(expectedUpToCursor);
+
+    // Second run: restart from the stored cursor and finish the range.
+    const store2 = SqliteStore.open(dbFile);
+    await store2.init();
+    const next = await pollOnce(store2, cursorLedger, new EventDedupCache(), fakeSource(source, latest));
+    await store2.close();
+
+    expect(next).toBe(latest + 1);
+    expect(rowIds(dbFile)).toEqual(expectedIds);
+  });
+
+  it("never leaves the cursor ahead of the persisted events", async () => {
+    const source = [rpcEvent(100, 1, 0, 0), rpcEvent(101, 1, 0, 0), rpcEvent(102, 1, 0, 0)];
+    const store = SqliteStore.open(dbFile);
+    await store.init();
+    await expect(pollOnce(store, 100, new EventDedupCache(), crashingSource(source, 200, 1))).rejects.toThrow(
+      "process killed",
+    );
+    const cursor = Number(await store.getMeta("last_ledger"));
+    await store.close();
+
+    const ids = rowIds(dbFile);
+    const persistedLedgers = source.filter((e) => ids.includes(stableEventKey(e)!)).map((e) => e.ledger);
+    for (const ledger of persistedLedgers) {
+      expect(ledger).toBeLessThan(cursor);
+    }
+  });
+});
+
+describe("cursor migration", () => {
+  it("consolidates legacy last_ledger and last_processed_ledger into a single cursor using the safe value", () => {
+    const db = openDatabase(dbFile);
+    // Simulate a legacy database that still carries both cursor keys.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS events (
+        id TEXT PRIMARY KEY, event_name TEXT NOT NULL, address TEXT NOT NULL, amount TEXT,
+        ledger INTEGER NOT NULL, timestamp INTEGER NOT NULL, tx_hash TEXT NOT NULL, raw_data TEXT NOT NULL
+      );
+      INSERT INTO meta (key, value) VALUES ('schema_version', '1');
+      INSERT INTO meta (key, value) VALUES ('last_ledger', '150');
+      INSERT INTO meta (key, value) VALUES ('last_processed_ledger', '120');
+    `);
+    db.close();
+
+    // Re-open and run the migration path.
+    const migrated = openDatabase(dbFile);
+    initSchema(migrated);
+    const rows = migrated.prepare("SELECT key, value FROM meta ORDER BY key").all() as { key: string; value: string }[];
+    migrated.close();
+
+    const keys = rows.map((r) => r.key);
+    expect(keys).not.toContain("last_processed_ledger");
+    expect(keys).toContain("last_ledger");
+    // The safe value is the lower of the two cursors so no ledger is skipped.
+    expect(rows.find((r) => r.key === "last_ledger")?.value).toBe("120");
   });
 });
 
