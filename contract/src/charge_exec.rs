@@ -341,7 +341,11 @@ pub fn simulate_pay_per_use(
 
     if let Some(limit) = spending_limit::get_daily_limit(env, &user) {
         let spent = spending_limit::get_daily_spent(env, &user);
-        if spent + amount > limit {
+        let exceeds = match spent.checked_add(amount) {
+            Some(new_spent) => new_spent > limit,
+            None => true,
+        };
+        if exceeds {
             return PayPerUseSimResult::DailyLimitExceeded;
         }
     }

@@ -1,5 +1,6 @@
 import React from "react";
 import type { TxSimulationPreview } from "../stellar";
+import { useI18n } from "../i18n";
 
 interface TransactionPreviewProps {
   preview: TxSimulationPreview | null;
@@ -17,32 +18,33 @@ export default function TransactionPreview({
   override = false,
   onOverrideChange,
 }: TransactionPreviewProps) {
+  const { t } = useI18n();
   return (
     <div className="tx-simulation-preview" data-testid="tx-simulation-preview">
       {loading && (
         <p className="text-muted text-sm" role="status" data-testid="tx-preview-loading">
-          Simulating transaction…
+          {t("tx.preview.simulating")}
         </p>
       )}
 
       {!loading && error && (
         <p className="text-muted text-sm" role="status" data-testid="tx-preview-error-rpc">
-          Simulation unavailable: {error}
+          {t("tx.preview.simulationUnavailable", { error })}
         </p>
       )}
 
       {!loading && preview?.feeXlm && (
         <p className="text-sm" data-testid="tx-preview-fee">
-          Estimated fee: <strong>{preview.feeXlm} XLM</strong>
+          {t("tx.preview.estimatedFee")} <strong>{preview.feeXlm} XLM</strong>
           {preview.feeStroops !== null && (
-            <span className="text-muted"> ({preview.feeStroops} stroops)</span>
+            <span className="text-muted"> ({t("tx.preview.stroops", { stroops: preview.feeStroops })})</span>
           )}
         </p>
       )}
 
       {!loading && preview && !preview.feeXlm && !preview.rpcError && (
         <p className="text-muted text-sm" data-testid="tx-preview-fee-unavailable">
-          Fee estimate unavailable.
+          {t("tx.preview.feeUnavailable")}
         </p>
       )}
 
@@ -59,7 +61,7 @@ export default function TransactionPreview({
           }}
         >
           <p className="text-sm" style={{ color: "var(--color-danger-text)" }}>
-            <strong>Simulation detected a problem:</strong> {preview.errorMessage}
+            <strong>{t("tx.preview.problemDetected")}</strong> {preview.errorMessage}
             {preview.errorCode && (
               <span className="text-muted"> ({preview.errorCode})</span>
             )}
@@ -72,13 +74,13 @@ export default function TransactionPreview({
                 onChange={(e) => onOverrideChange(e.target.checked)}
                 data-testid="tx-preview-override"
               />
-              I understand and want to continue anyway.
+              {t("tx.preview.overrideConfirm")}
             </label>
           )}
           {!preview.overrideAllowed && (
             <p className="text-xs text-muted" data-testid="tx-preview-blocked">
-              Signing is blocked. Resolve this issue before continuing.
-              {override && " The override is not available for this error."}
+              {t("tx.preview.signingBlocked")}
+              {override && ` ${t("tx.preview.overrideUnavailable")}`}
             </p>
           )}
         </div>

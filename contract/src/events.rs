@@ -3,7 +3,7 @@
 
 use soroban_sdk::{Address, BytesN, Env, IntoVal, String, Symbol, Val, Vec};
 
-use crate::Subscription;
+use crate::{ContractPauseInfo, Subscription};
 
 /// Current event wire-schema marker. V1 is the historical shape with no marker.
 const EVENT_SCHEMA_V2: &str = "v2";
@@ -579,8 +579,17 @@ pub fn publish_upgrade_cancelled(env: &Env) {
     publish_versioned(env, (Symbol::new(env, "upg_cancelled"),), ());
 }
 
-pub fn publish_contract_paused(env: &Env) {
-    publish_versioned(env, (Symbol::new(env, "contract_paused"),), ());
+/// Publishes `contract_paused` with the pause provenance (issue #1616).
+///
+/// Topics stay `("contract_paused", "v2")` so existing topic filters keep
+/// working; the payload changes from `()` to `ContractPauseInfo` (reason,
+/// actor, timestamp). Consumers decoding the old unit payload see a new shape.
+pub fn publish_contract_paused(env: &Env, info: &ContractPauseInfo) {
+    publish_versioned(
+        env,
+        (Symbol::new(env, "contract_paused"),),
+        info.clone(),
+    );
 }
 
 pub fn publish_contract_unpaused(env: &Env) {

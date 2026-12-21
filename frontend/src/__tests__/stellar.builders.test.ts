@@ -101,6 +101,37 @@ describe("buildRepairSubscriptionTx", () => {
     expect((arg0 as any).toXDR("base64")).toBe(addressVal(USER_A).toXDR("base64"));
   });
 
+  describe("per-id subscription builders", () => {
+    it("builds cancel_subscription with the target id", async () => {
+      simulateTransactionMock().mockResolvedValue({ result: {} });
+
+      await stellar.buildCancelSubscriptionTx(ADMIN, 7);
+
+      const [method, arg0, arg1] = callSpy.mock.calls[0];
+      expect(method).toBe("cancel_subscription");
+      expect((arg0 as any).toXDR("base64")).toBe(addressVal(ADMIN).toXDR("base64"));
+      expect((arg1 as any).toXDR("base64")).toBe(
+        nativeToScVal(7n, { type: "u64" }).toXDR("base64")
+      );
+    });
+
+    it("builds pay_per_use_subscription with the target id and amount", async () => {
+      simulateTransactionMock().mockResolvedValue({ result: {} });
+
+      await stellar.buildPayPerUseSubscriptionTx(ADMIN, 7, 123n);
+
+      const [method, arg0, arg1, arg2] = callSpy.mock.calls[0];
+      expect(method).toBe("pay_per_use_subscription");
+      expect((arg0 as any).toXDR("base64")).toBe(addressVal(ADMIN).toXDR("base64"));
+      expect((arg1 as any).toXDR("base64")).toBe(
+        nativeToScVal(7n, { type: "u64" }).toXDR("base64")
+      );
+      expect((arg2 as any).toXDR("base64")).toBe(
+        nativeToScVal(123n, { type: "i128" }).toXDR("base64")
+      );
+    });
+  });
+
   it("rejects when simulation returns an error, rather than swallowing it", async () => {
     simulateTransactionMock().mockResolvedValue({ error: "repair_subscription: not admin" });
 

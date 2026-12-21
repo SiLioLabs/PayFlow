@@ -24,6 +24,8 @@ vi.mock("../stellar", () => ({
   calculateProtocolFee: vi.fn((gross: bigint, bps: number) => (gross * BigInt(bps)) / 10_000n),
   fetchEvents: vi.fn(() => Promise.resolve({ events: [], nextCursor: undefined })),
   buildSubscribeTx: vi.fn().mockResolvedValue("mock-xdr"),
+  buildSubscribeWithEndConditionsTx: vi.fn().mockResolvedValue("mock-fixed-xdr"),
+  buildSubscribeAdditionalTx: vi.fn().mockResolvedValue("mock-additional-xdr"),
   DEFAULT_TOKEN: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
   RPC_URL: "https://soroban-testnet.stellar.org",
   NETWORK_PASSPHRASE: "Test SDF Network ; September 2015",
@@ -45,6 +47,10 @@ const mockServer = stellarMock.server as unknown as {
   sendTransaction: ReturnType<typeof vi.fn>;
 };
 const mockBuildSubscribeTx = stellarMock.buildSubscribeTx as ReturnType<typeof vi.fn>;
+const mockBuildSubscribeWithEndConditionsTx =
+  stellarMock.buildSubscribeWithEndConditionsTx as ReturnType<typeof vi.fn>;
+const mockBuildSubscribeAdditionalTx =
+  stellarMock.buildSubscribeAdditionalTx as ReturnType<typeof vi.fn>;
 const mockGetAllowance = stellarMock.getAllowance as ReturnType<typeof vi.fn>;
 const mockGetProtocolFee = stellarMock.getProtocolFee as ReturnType<typeof vi.fn>;
 
@@ -647,7 +653,103 @@ describe("SubscribeForm component — inline validation on blur", () => {
       expect(onSign).toHaveBeenCalledWith("mock-xdr");
     });
   });
-});
+
+  it("builds a fixed-term subscription with both end conditions", async () => {
+      mockBuildSubscribeWithEndConditionsTx.mockResolvedValue("mock-fixed-xdr");
+      const onSign = vi.fn().mockResolvedValue("mock-hash");
+      render(
+        <SubscribeForm
+          userKey={VALID_USER}
+          onSign={onSign}
+          onSuccess={vi.fn()}
+          announce={vi.fn()}
+        />
+      );
+
+      await userEvent.type(screen.getByTestId("merchant-input"), VALID_MERCHANT);
+      await userEvent.type(screen.getByTestId("amount-input"), "5");
+      await userEvent.click(screen.getByRole("checkbox", { name: /fixed-term/i }));
+      await userEvent.type(screen.getByTestId("max-cycles-input"), "12");
+      const endAt = new Date(Date.now() + 86_400_000).toISOString().slice(0, 16);
+      fireEvent.change(screen.getByTestId("end-at-input"), { target: { value: endAt } });
+
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: /subscribe/i })).toBeEnabled()
+      );
+      await userEvent.click(screen.getByRole("button", { name: /subscribe/i }));
+      await confirmSummary();
+
+      await waitFor(() =>
+        expect(mockBuildSubscribeWithEndConditionsTx).toHaveBeenCalledWith(
+          VALID_USER,
+          VALID_MERCHANT,
+          50_000_000n,
+          2_592_000n,
+          "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+          0n,
+          null,
+          12,
+          expect.any(BigInt)
+        )
+      );
+      expect(onSign).toHaveBeenCalledWith("mock-fixed-xdr");
+  });
+
+    it("shows an error when fixed-term mode has neither end condition", async () => {
+      render(
+        <SubscribeForm
+          userKey={VALID_USER}
+          onSign={vi.fn()}
+          onSuccess={vi.fn()}
+          announce={vi.fn()}
+        />
+      );
+
+      await userEvent.type(screen.getByTestId("merchant-input"), VALID_MERCHANT);
+      await userEvent.type(screen.getByTestId("amount-input"), "5");
+      await userEvent.click(screen.getByRole("checkbox", { name: /fixed-term/i }));
+
+      expect(screen.getByTestId("fixed-term-error")).toHaveTextContent(
+        /choose at least one/i
+      );
+    });
+
+    it("builds subscribe_additional for an additional subscription", async () => {
+      mockBuildSubscribeAdditionalTx.mockResolvedValue("mock-additional-xdr");
+      const onSign = vi.fn().mockResolvedValue("mock-hash");
+      render(
+        <SubscribeForm
+          userKey={VALID_USER}
+          onSign={onSign}
+          onSuccess={vi.fn()}
+          announce={vi.fn()}
+          additional
+        />
+      );
+
+      await userEvent.type(screen.getByTestId("merchant-input"), VALID_MERCHANT);
+      await userEvent.type(screen.getByTestId("amount-input"), "5");
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: /create additional subscription/i })).toBeEnabled()
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: /create additional subscription/i })
+      );
+      await confirmSummary();
+
+      await waitFor(() =>
+        expect(mockBuildSubscribeAdditionalTx).toHaveBeenCalledWith(
+          VALID_USER,
+          VALID_MERCHANT,
+          50_000_000n,
+          2_592_000n,
+          "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+          0n
+        )
+      );
+      expect(onSign).toHaveBeenCalledWith("mock-additional-xdr");
+    });
+  });
 
 describe("SubscribeForm component — async validation gating", () => {
   beforeEach(() => {

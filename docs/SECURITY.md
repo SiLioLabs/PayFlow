@@ -120,6 +120,7 @@ See [Security specification and threat matrix](security/THREAT-MATRIX.md) for ro
 | `freeze_merchant()`, `unfreeze_merchant()`, `pause_contract()`, `unpause_contract()` | admin |
 | `freeze_merchant_as()`, `set_contract_paused_as(true)` | admin or configured operator |
 | `unfreeze_merchant_as()`, `set_contract_paused_as(false)` | admin |
+| `freeze_merchant()`, `unfreeze_merchant()`, `pause_contract_with_reason(reason)`, `unpause_contract()` | admin or configured operator |
 | `clear_fee()`, `propose_fee()`, `commit_fee()` | admin |
 | `propose_grace_period()`, `commit_grace_period()` | admin |
 | `clear_charge_history()`, `prune_charge_history()` | admin |

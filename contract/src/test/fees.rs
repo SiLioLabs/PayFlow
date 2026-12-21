@@ -2269,3 +2269,234 @@ fn test_refund_last_charge_reverses_revenue_and_fee_without_cancelling() {
     assert_eq!(client.get_total_protocol_fees(), 0);
     assert!(client.get_subscription(&user).unwrap().active);
 }
+
+// ─────────────────────────────────────────────────────────────
+// Issue #1604: fee rounding, dust amounts, and bps boundaries
+// ─────────────────────────────────────────────────────────────
+
+#[test]
+fn test_fee_rounding_floor_dust_and_bps_boundaries() {
+    let env = Env::default();
+
+    // (amount, bps, expected_fee): verifies floor truncation across dust
+    // (amount * bps < 10_000), exact multiples of 10_000, and bps boundaries.
+    let cases: &[(i128, u32, i128)] = &[
+        // Zero and non-positive amounts
+        (0, 0, 0),
+        (0, 1, 0),
+        (0, 10_000, 0),
+        (-1, 500, 0),
+        (-10_000, 10_000, 0),
+        // bps == 0 always yields zero fee
+        (1, 0, 0),
+        (9_999, 0, 0),
+        (10_000, 0, 0),
+        (1_234_567, 0, 0),
+        // bps == 1 (0.01%): dust below 10_000, first nonzero fee at 10_000
+        (1, 1, 0),
+        (9_999, 1, 0),
+        (10_000, 1, 1),
+        (19_999, 1, 1),
+        (20_000, 1, 2),
+        // Exact numerator boundaries around 10_000
+        (1, 9_999, 0),
+        (2, 4_999, 0),
+        (2, 5_000, 1),
+        (3, 3_333, 0),
+        (3, 3_334, 1),
+        (99, 100, 0),
+        (100, 100, 1),
+        (101, 100, 1),
+        (199, 100, 1),
+        (200, 100, 2),
+        // bps == 9_999: remainder always stays with the merchant
+        (10_000, 9_999, 9_999),
+        (10_001, 9_999, 9_999),
+        (20_000, 9_999, 19_998),
+        // bps == 10_000 (100%): fee takes entire amount, net == 0
+        (1, 10_000, 1),
+        (7, 10_000, 7),
+        (9_999, 10_000, 9_999),
+        (10_000, 10_000, 10_000),
+    ];
+
+    for &(amount, bps, expected_fee) in cases {
+        let fee_amount = fee::calculate_fee_amount(&env, amount, bps);
+        assert_eq!(
+            fee_amount, expected_fee,
+            "unexpected fee for amount={}, bps={}",
+            amount, bps
+        );
+        if amount >= 0 {
+            let net = amount - fee_amount;
+            assert_eq!(
+                fee_amount + net,
+                amount,
+                "sum invariant violated for amount={}, bps={}",
+                amount,
+                bps
+            );
+            assert!(fee_amount >= 0 && net >= 0);
+        }
+    }
+}
+
+#[test]
+fn test_merchant_fee_override_bounds_and_dust_rounding() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    let token = TokenClient::new(&env, &token_addr);
+    let collector = configure_fee(&env, &contract_id, 500); // global 5%
+
+    // Restrict bounds to [100, 500]; merchant override accepts both edges and rejects outside.
+    client.set_fee_bounds(&100, &500);
+
+    let below_min = client.try_set_merchant_fee_bps(&merchant, &Some(99));
+    assert_eq!(
+        below_min,
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            crate::errors::ContractErrorExt::InvalidMerchantFeeBps as u32
+        )))
+    );
+    let above_max = client.try_set_merchant_fee_bps(&merchant, &Some(501));
+    assert_eq!(
+        above_max,
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            crate::errors::ContractErrorExt::InvalidMerchantFeeBps as u32
+        )))
+    );
+
+    // Lower bound override: 100 bps (1%) on amount = 99 floors to 0 (merchant keeps all 99).
+    client.set_merchant_fee_bps(&merchant, &Some(100));
+    assert_eq!(client.get_effective_fee_bps(&merchant), 100);
+
+    let dust_amount: i128 = 99;
+    let interval: u64 = 3600;
+    client.subscribe(
+        &user,
+        &merchant,
+        &dust_amount,
+        &interval,
+        &token_addr,
+        &None,
+        &None,
+    );
+
+    env.ledger().with_mut(|l| {
+        l.timestamp += interval;
+    });
+    client.charge(&user);
+
+    let fee_dust: i128 = 0;
+    let net_dust = dust_amount - fee_dust;
+    assert_eq!(fee_dust + net_dust, dust_amount);
+    assert_eq!(token.balance(&collector), 0);
+    assert_eq!(token.balance(&merchant), dust_amount);
+    assert_eq!(client.get_total_protocol_fees(), 0);
+
+    // Upper bound override: 500 bps (5%) on amount = 100 yields fee = 5, net = 95.
+    client.set_merchant_fee_bps(&merchant, &Some(500));
+    assert_eq!(client.get_effective_fee_bps(&merchant), 500);
+    client.set_subscription_amount(&user, &100);
+
+    env.ledger().with_mut(|l| {
+        l.timestamp += interval;
+    });
+    client.charge(&user);
+
+    let expected_fee: i128 = 5;
+    let expected_net: i128 = 95;
+    assert_eq!(expected_fee + expected_net, 100);
+    assert_eq!(token.balance(&collector), expected_fee);
+    assert_eq!(token.balance(&merchant), dust_amount + expected_net);
+    assert_eq!(client.get_total_protocol_fees(), expected_fee);
+
+    // Clearing the override restores the global rate.
+    client.set_merchant_fee_bps(&merchant, &None);
+    assert_eq!(client.get_effective_fee_bps(&merchant), 500);
+}
+
+#[test]
+fn test_fee_tip_and_referral_rounding_conservation_table() {
+    // (amount, fee_bps, tip_bps, reward_bps)
+    // Includes dust fees, dust tips, dust rewards, odd remainders, and bps edges.
+    let cases: &[(i128, u32, u32, u32)] = &[
+        (1, 1, 5_000, 5_000),
+        (99, 100, 5_000, 5_000),
+        (100, 100, 5_000, 5_000),       // fee=1, tip=0, reward=0 -> collector gets 1
+        (101, 100, 1, 1),               // fee=1, tip=0, reward=0 -> collector gets 1
+        (200, 100, 5_000, 5_000),       // fee=2, tip=1, reward=0 -> collector gets 1
+        (300, 100, 3_333, 5_000),       // fee=3, tip=0, reward=1 -> collector gets 2
+        (999, 333, 2_500, 1_000),       // odd truncation across all splits
+        (10_000, 1, 5_000, 5_000),      // fee=1 at 1 bps boundary
+        (10_000, 9_999, 5_000, 5_000),  // near-100% fee with max tip and reward
+        (10_000, 10_000, 5_000, 5_000), // 100% fee (net == 0)
+        (12_345, 777, 1_234, 2_345),    // non-power-of-ten across every leg
+    ];
+
+    for &(amount, fee_bps, tip_bps, reward_bps) in cases {
+        let (env, contract_id, token_addr, user, merchant) = setup();
+        let client = FlowPayClient::new(&env, &contract_id);
+        let token = TokenClient::new(&env, &token_addr);
+        let keeper = Address::generate(&env);
+        let referrer = Address::generate(&env);
+        let collector = configure_fee(&env, &contract_id, fee_bps);
+
+        client.set_keeper_tip_bps(&tip_bps);
+        client.set_referral_reward_policy(&reward_bps, &12);
+
+        let user_before = token.balance(&user);
+        let interval: u64 = 3600;
+        client.subscribe(
+            &user,
+            &merchant,
+            &amount,
+            &interval,
+            &token_addr,
+            &None,
+            &Some(referrer.clone()),
+        );
+
+        env.ledger().with_mut(|l| {
+            l.timestamp += interval;
+        });
+        client.charge_with_tip(&user, &keeper);
+
+        let expected_fee = (amount * fee_bps as i128) / 10_000;
+        let expected_net = amount - expected_fee;
+        let expected_tip = if expected_fee > 0 {
+            (expected_fee * tip_bps as i128) / 10_000
+        } else {
+            0
+        };
+        let fee_after_tip = expected_fee - expected_tip;
+        let expected_reward = if fee_after_tip > 0 {
+            (fee_after_tip * reward_bps as i128) / 10_000
+        } else {
+            0
+        };
+        let expected_collector = expected_fee - expected_tip - expected_reward;
+
+        // Conservation invariants across every leg.
+        assert_eq!(expected_fee + expected_net, amount);
+        assert_eq!(
+            expected_collector + expected_tip + expected_reward,
+            expected_fee
+        );
+        assert_eq!(
+            expected_collector + expected_tip + expected_reward + expected_net,
+            amount
+        );
+
+        assert_eq!(token.balance(&user), user_before - amount);
+        assert_eq!(token.balance(&merchant), expected_net);
+        assert_eq!(token.balance(&keeper), expected_tip);
+        assert_eq!(token.balance(&collector), expected_collector);
+        assert_eq!(token.balance(&contract_id), expected_reward);
+        assert_eq!(
+            client.get_total_protocol_fees(),
+            expected_collector + expected_reward
+        );
+    }
+}
+
