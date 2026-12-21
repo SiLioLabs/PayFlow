@@ -58,6 +58,46 @@ function hasFreighter(): boolean {
   return typeof window !== "undefined" && Boolean(window.freighter);
 }
 
+/**
+ * Single connectivity contract for the app, merging browser online/offline
+ * detection with wallet network checks so every consumer shares one
+ * definition of "the network is down".
+ *
+ * Status derivation:
+ *  - "offline"  — the browser reports no connectivity (`navigator.onLine` / "offline" event).
+ *                 Takes precedence over everything else.
+ *  - "checking" — the browser is online and the wallet network check is in flight.
+ *  - "online"   — the browser is online and the wallet network was read successfully.
+ *  - "unknown"  — the browser is online (or cannot report) but the wallet network could
+ *                 not be verified (no compatible adapter, unsupported network query, or
+ *                 no browser environment).
+ *
+ * `networkMatch` stays optimistic (`true`) until the wallet check proves otherwise, so no
+ * mismatch warning flashes before the check completes or when it cannot run.
+ *
+ * @param adapter - Optional wallet adapter used to read the wallet's network. When omitted,
+ *   the hook falls back to `window.freighter` if present; otherwise the wallet check is
+ *   reported as unverified.
+ * @returns An object containing:
+ *   - `status`: the derived {@link NetworkStatus} ("online" | "offline" | "unknown" | "checking").
+ *   - `isOnline`: `false` only when `status === "offline"`.
+ *   - `networkMatch`: whether the wallet is on the app's network (optimistic `true` until proven otherwise).
+ *   - `walletNetwork`: network name reported by the wallet, or `""` before/without a successful check.
+ *   - `isMainnet`: whether the app network passphrase is mainnet.
+ *   - `isMainnetConfirmed`: whether the user has confirmed mainnet usage.
+ *   - `requiresMainnetConfirm`: `true` when on mainnet and not yet confirmed.
+ *   - `confirmMainnet`: callback that records mainnet confirmation.
+ * @remarks
+ * Side effects: registers `online`/`offline` listeners on `window`, polls the wallet network
+ * every 5 seconds via `setInterval` (cleared on unmount or adapter change), and reads/writes
+ * mainnet confirmation state through the network utilities.
+ * @example
+ * ```tsx
+ * const { status, isOnline, networkMatch, confirmMainnet } = useNetworkStatus(adapter);
+ * if (!isOnline) return <OfflineBanner />;
+ * if (!networkMatch) return <NetworkMismatchWarning />;
+ * ```
+ */
 export function useNetworkStatus(adapter?: WalletAdapter | null): NetworkStatusResult {
   // `null` = the environment cannot report connectivity.
   const [browserOnline, setBrowserOnline] = useState<boolean | null>(readBrowserOnline);

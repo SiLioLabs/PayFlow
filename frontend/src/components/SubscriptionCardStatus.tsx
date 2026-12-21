@@ -1,6 +1,7 @@
 import React from "react";
 import ErrorRecovery from "./ErrorRecovery";
 import type { SubscriptionHealth } from "../stellar";
+import { useI18n } from "../i18n";
 
 interface SubscriptionCardStatusProps {
   status: string;
@@ -17,7 +18,13 @@ export default function SubscriptionCardStatus({
   health,
   onIncreaseAllowance,
 }: SubscriptionCardStatusProps) {
+  const { t } = useI18n();
+
   if (!status) return null;
+
+  const statusLabel = isError
+    ? t("cards.status.error", { status })
+    : t("cards.status.success", { status });
 
   return (
     <>
@@ -27,7 +34,7 @@ export default function SubscriptionCardStatus({
         data-testid="subscription-card-status"
         style={{ color: isError ? "var(--color-danger)" : "var(--color-success)" }}
       >
-        {isError ? `⚠️ ${status}` : status}
+        {statusLabel}
       </p>
       {isError && (
         <ErrorRecovery

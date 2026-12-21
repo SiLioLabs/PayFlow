@@ -1,8 +1,32 @@
-﻿/**
+/**
  * usePolling - Runs a callback repeatedly on a fixed interval.
  *
  * Also fires the callback on tab refocus / visibility change (cooldown-throttled)
  * unless refreshOnVisibility is false. Timers are unaffected.
+ *
+ * @param options - Polling configuration.
+ * @param options.callback - Function invoked on each interval tick and on visibility refresh.
+ * @param options.interval - Interval in milliseconds between callback invocations.
+ * @param options.enabled - Whether polling is active. Defaults to `true`.
+ * @param options.refreshOnVisibility - Whether to also invoke the callback on tab refocus /
+ *   visibility change. Defaults to `true`.
+ * @returns void
+ *
+ * @remarks
+ * Side effects: registers a `setInterval` timer that is cleared on unmount or when
+ * `interval`/`enabled` change, and subscribes to visibility/focus refresh events via
+ * `useVisibilityRefresh`. The latest `callback` is always used through a ref, so the
+ * timer is not restarted when the callback identity changes.
+ *
+ * @example
+ * ```tsx
+ * usePolling({
+ *   callback: () => fetchStatus(),
+ *   interval: 5000,
+ *   enabled: isActive,
+ *   refreshOnVisibility: true,
+ * });
+ * ```
  */
 import { useEffect, useRef } from "react";
 import { useVisibilityRefresh } from "./useVisibilityRefresh";
