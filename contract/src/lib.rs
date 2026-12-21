@@ -1849,6 +1849,18 @@ impl FlowPay {
         batch::batch_charge(&env, users)
     }
 
+    /// Charges a batch of (subscriber, subscription ID) pairs in one transaction.
+    pub fn batch_charge_subscriptions(
+        env: Env,
+        keeper: Address,
+        items: Vec<(Address, u64)>,
+    ) -> Vec<ChargeResult> {
+        bump_instance_ttl(&env);
+        ensure_contract_not_paused(&env);
+        keeper.require_auth();
+        batch::batch_charge_subscriptions(&env, &keeper, items)
+    }
+
     // ─────────────────────────────────────────────────────────────
     // Subscription count
     // ─────────────────────────────────────────────────────────────
@@ -1926,6 +1938,16 @@ impl FlowPay {
             }
         }
         result
+    }
+
+    /// Returns due (subscriber, subscription ID) pairs for additional subscriptions.
+    pub fn get_next_charge_batch_by_id(
+        env: Env,
+        offset: u64,
+        limit: u32,
+        exclude_lapsed: Option<bool>,
+    ) -> Vec<(Address, u64)> {
+        batch::get_next_charge_batch_by_id(&env, offset, limit, exclude_lapsed)
     }
 
     /// Returns the subscribers whose next charge falls inside the window
@@ -3245,7 +3267,7 @@ fn charge_inner(env: Env, user: Address, keeper: Option<Address>, id: u64) {
     if id == 0 {
         charge_exec::execute_charge(&env, &user, &key, &mut sub, now, keeper.as_ref());
     } else {
-        multi_subscription::settle(&env, &user, id, &mut sub, now);
+        multi_subscription::settle(&env, &user, id, &mut sub, now, keeper.as_ref());
     }
 }
 
