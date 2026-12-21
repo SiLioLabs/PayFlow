@@ -15,7 +15,7 @@ import { useTranslation, SUPPORTED_LOCALES, type LocaleCode } from "../i18n";
 import { storage, STORAGE_KEYS } from "../services/storage";
 
 export default function LanguageSwitcher() {
-  const { locale, setLocale } = useTranslation();
+  const { locale, setLocale, t } = useTranslation();
 
   const handleChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const next = e.target.value as LocaleCode;
@@ -35,7 +35,7 @@ export default function LanguageSwitcher() {
   return (
     <select
       data-testid="language-switcher"
-      aria-label="Select language"
+      aria-label={t("common.language.select")}
       value={locale}
       onChange={handleChange}
       className="language-switcher"

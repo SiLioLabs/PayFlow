@@ -53,6 +53,28 @@ interface UseAmountDisplayResult {
  * The unit preference is stored in localStorage under "flowpay_amount_unit"
  * so it persists across page reloads. All components that show amounts should
  * use this hook for a consistent user experience.
+ *
+ * @returns {UseAmountDisplayResult} An object containing:
+ *   - `unit`: the currently selected display unit ("XLM" | "STROOP")
+ *   - `setUnit`: setter to change the display unit (persisted to localStorage)
+ *   - `displayAmount`: format a stroop amount using an explicit unit
+ *   - `displayCurrentAmount`: format a stroop amount using the global preference
+ *   - `toggleUnit`: convenience alias to toggle between "XLM" and "STROOP"
+ *
+ * @sideEffects Reads and writes the user's unit preference to localStorage via
+ *   `useLocalStorage` under the key `"flowpay_amount_unit"`, so the preference
+ *   persists across page reloads.
+ *
+ * @example
+ * ```tsx
+ * const { displayCurrentAmount, unit, setUnit, toggleUnit } = useAmountDisplay();
+ * return (
+ *   <div>
+ *     <span>{displayCurrentAmount(subscription.amount)}</span>
+ *     <button onClick={toggleUnit}>Switch from {unit}</button>
+ *   </div>
+ * );
+ * ```
  */
 export function useAmountDisplay(): UseAmountDisplayResult {
   const [unit, setUnitStored] = useLocalStorage<AmountUnit>(UNIT_STORAGE_KEY, "XLM");

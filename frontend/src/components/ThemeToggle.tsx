@@ -12,6 +12,7 @@
  */
 import React from "react";
 import { useTheme } from "../hooks/useTheme";
+import { useI18n } from "../i18n";
 
 function SunIcon() {
   return (
@@ -64,17 +65,21 @@ interface ThemeToggleProps {
 
 export default function ThemeToggle({ className }: ThemeToggleProps) {
   const { theme, toggle } = useTheme();
+  const { t } = useI18n();
+  const label = theme === "dark" ? t("common.theme.switchToLight") : t("common.theme.switchToDark");
 
   return (
     <button
       className={`btn-secondary theme-toggle${className ? ` ${className}` : ""}`}
       onClick={toggle}
-      aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
-      title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+      aria-label={label}
+      title={label}
       type="button"
     >
       {theme === "dark" ? <SunIcon /> : <MoonIcon />}
-      <span className="theme-toggle__label">{theme === "dark" ? "Light" : "Dark"}</span>
+      <span className="theme-toggle__label">
+        {theme === "dark" ? t("common.theme.light") : t("common.theme.dark")}
+      </span>
     </button>
   );
 }

@@ -30,6 +30,9 @@ const DEFAULT_PREFERENCES: AccessibilityPreferences = {
  * @sideEffects
  * - Updates React state and schedules a `requestAnimationFrame`.
  * - Reads/writes accessibility preferences via the storage helper.
+ * - Updates React state (`announcement`) via `setAnnouncement`.
+ * - Schedules a `requestAnimationFrame` callback to set the message after
+ *   clearing it, so repeated identical messages re-trigger screen readers.
  *
  * @example
  * const { announcement, announce } = useAccessibility();
@@ -77,4 +80,5 @@ export function useAccessibility() {
   );
 
   return { announcement, announce, preferences, setPreferences };
+  return { announcement, announce };
 }
