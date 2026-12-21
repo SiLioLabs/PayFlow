@@ -83,6 +83,49 @@ fn test_additional_subscriptions_charge_and_cancel_independently() {
 }
 
 #[test]
+fn test_additional_subscription_cap_enforced_and_cancelled_records_still_count() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    let cap = crate::caps::MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER;
+
+    for expected in 1..=u64::from(cap) {
+        let id = client.subscribe_additional(
+            &user,
+            &merchant,
+            &1_000_000,
+            &86_400,
+            &token_addr,
+            &None,
+        );
+        assert_eq!(id, expected);
+    }
+
+    assert!(matches!(
+        client.try_subscribe_additional(&user, &merchant, &1_000_000, &86_400, &token_addr, &None),
+        Err(Ok(error)) if error == crate::errors::ContractErrorExt::AdditionalSubscriptionLimitReached.into()
+    ));
+
+    // Cancelling a record leaves its storage slot and ID allocated, so it still
+    // counts toward the cap and cannot be used to bypass the limit.
+    client.cancel_subscription(&user, &1);
+    assert!(matches!(
+        client.try_subscribe_additional(&user, &merchant, &1_000_000, &86_400, &token_addr, &None),
+        Err(Ok(error)) if error == crate::errors::ContractErrorExt::AdditionalSubscriptionLimitReached.into()
+    ));
+
+    // The cap is per user, and the config exposes the same value.
+    let other = setup_funded_user(&env, &contract_id, &token_addr);
+    assert_eq!(
+        client.subscribe_additional(&other, &merchant, &1_000_000, &86_400, &token_addr, &None),
+        1
+    );
+    assert_eq!(
+        client.get_contract_config().max_additional_subscriptions,
+        cap
+    );
+}
+
+#[test]
 fn test_additional_subscription_ids_are_scoped_and_require_owner_auth() {
     let (env, contract_id, token_addr, user, merchant) = setup();
     let client = FlowPayClient::new(&env, &contract_id);

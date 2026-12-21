@@ -1,8 +1,10 @@
 use soroban_sdk::{contractevent, Address, Env, Vec};
 
 use crate::{
-    check_and_update_global_volume, errors::ContractError, fee, maintain_instance_ttl,
-    prepare_subscription, DataKey, SubscribeParams, Subscription, SUBSCRIPTION_TTL_LEDGERS,
+    check_and_update_global_volume,
+    errors::{ContractError, ContractErrorExt},
+    fee, maintain_instance_ttl, prepare_subscription, DataKey, SubscribeParams, Subscription,
+    SUBSCRIPTION_TTL_LEDGERS,
 };
 
 #[contractevent(topics = ["sub_id_created"])]
@@ -79,6 +81,12 @@ pub(super) fn create(
     let persistent = env.storage().persistent();
     let counter = DataKey::NextSubscriptionId(user.clone());
     let id = persistent.get(&counter).unwrap_or(1u64);
+    // `id` is the next allocator value; IDs start at 1, so `id - 1` records
+    // have been allocated. Cancelled records keep their slot and still count
+    // against the per-user cap so storage stays bounded.
+    if id.saturating_sub(1) >= u64::from(crate::caps::MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER) {
+        env.panic_with_error(ContractErrorExt::AdditionalSubscriptionLimitReached);
+    }
     let next = id
         .checked_add(1)
         .unwrap_or_else(|| env.panic_with_error(ContractError::ArithmeticOverflow));

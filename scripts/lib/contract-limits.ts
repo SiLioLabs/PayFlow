@@ -71,6 +71,12 @@ export const MAX_BATCH_PAUSE = 25;
  */
 export const MAX_WHITELIST_BATCH = 50;
 
+/**
+ * Maximum number of additional subscriptions (`subscribe_additional`) per subscriber.
+ * Mirrors contract/src/caps.rs: MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER = 50.
+ */
+export const MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER = 50;
+
 // ── Ledger-time constants ─────────────────────────────────────────────────────
 
 /**

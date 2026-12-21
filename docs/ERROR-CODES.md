@@ -86,6 +86,7 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 64   | `PauseReasonTooLong`        | Validation   | Contract pause reason > 128 bytes |
 | 65   | `MerchantNameTooLong`       | Validation   | Merchant profile name > 64 bytes |
 | 66   | `MerchantMetadataHashTooLong` | Validation | Merchant profile metadata hash > 128 bytes |
+| 67   | `AdditionalSubscriptionLimitReached` | Limit | Subscriber reached `MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` |
 
 ## ContractError / ContractErrorExt split
 
@@ -1081,6 +1082,18 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 2. Resubmit the pause call, or pass `null` to omit the reason.
 
 **Prevention:** Keep incident notes in the incident record and pass only a short summary on-chain; `get_pause_reason` returns the stored reason.
+
+### 67 — `AdditionalSubscriptionLimitReached`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `subscribe_additional` is called when the subscriber already has `MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` allocated additional subscription IDs. |
+| **Immediate cause** | The per-user allocator would exceed the cap. Cancelled records still count because their storage entries remain. |
+
+**Recovery steps**
+
+1. Reuse or update an existing subscription instead of creating another one.
+2. Use a different subscriber account if more independent subscriptions are needed.
 
 ### 65 — `MerchantNameTooLong`
 

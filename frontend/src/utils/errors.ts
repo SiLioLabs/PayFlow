@@ -117,6 +117,7 @@
  *   64 PauseReasonTooLong             (ContractErrorExt)
  *   65 MerchantNameTooLong            (ContractErrorExt)
  *   66 MerchantMetadataHashTooLong    (ContractErrorExt)
+ *   67 AdditionalSubscriptionLimitReached (ContractErrorExt)
  *
  * Codes 1–50 and 54 are `ContractError`; codes 51–53 and 55+ are
  * `ContractErrorExt` because Soroban SDK 30 caps an exported error enum at 50
@@ -226,6 +227,8 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   "error(contract, #65)": "Merchant name must be 64 bytes or fewer.",
   // 66 `MerchantMetadataHashTooLong` — merchant profile metadata hash exceeds 128 bytes.
   "error(contract, #66)": "Merchant metadata hash must be 128 bytes or fewer.",
+  // 67 `AdditionalSubscriptionLimitReached` — per-user additional subscription cap reached.
+  "error(contract, #67)": "You have reached the maximum number of additional subscriptions for this account.",
   // 63 `PendingProposalExpired` — commit_fee after the fee proposal TTL elapsed.
   "error(contract, #63)": "The pending fee proposal expired; propose it again and commit promptly.",
   "error(contract, #54)": "errors.contract.invalidAdminAddress",

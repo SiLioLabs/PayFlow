@@ -427,6 +427,8 @@ pub struct ContractConfig {
   pub whitelist_enabled: bool,
   pub paused: bool,
   pub schema_version: u32,
+  pub max_pause_seconds: u64,
+  pub max_additional_subscriptions: u32,
   pub version: String,
 }
 ```
@@ -443,6 +445,8 @@ pub struct ContractConfig {
 | `whitelist_enabled`  | `bool`            | Whether merchant whitelist enforcement is active                  |
 | `paused`             | `bool`            | Contract-wide pause flag (admin circuit breaker)                  |
 | `schema_version`     | `u32`             | Migration schema version                                          |
+| `max_pause_seconds`  | `u64`             | Maximum subscription pause duration (0 = unlimited)               |
+| `max_additional_subscriptions` | `u32` | Maximum `subscribe_additional` records per subscriber (default 50) |
 | `version`            | `String`          | Release semver of the running WASM (same as `get_version`)        |
 
 Useful for frontend config caching and keeper initialization.
@@ -3149,7 +3153,7 @@ Signatures below mirror the public functions in [`contract/src/lib.rs`](../contr
 subscribe_additional(env: Env, user: Address, merchant: Address, amount: i128, interval: u64, token: Address, trial_period: Option<u64>) -> u64
 ```
 
-Creates an independent subscription. ID zero addresses the legacy slot.
+Creates an independent subscription. ID zero addresses the legacy slot. Each subscriber can allocate at most `MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` (50) additional IDs; cancelled records still count. Exceeding the cap panics with `AdditionalSubscriptionLimitReached` (67).
 
 ### `get_subscription_by_id`
 

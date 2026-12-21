@@ -186,4 +186,7 @@ pub enum ContractErrorExt {
     MerchantNameTooLong = 65,
     /// Returned when a merchant profile metadata hash exceeds its length cap.
     MerchantMetadataHashTooLong = 66,
+    /// Returned when a subscriber tries to allocate more than
+    /// `MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` additional subscriptions.
+    AdditionalSubscriptionLimitReached = 67,
 }
