@@ -35,6 +35,10 @@
  *   API_CORS_ORIGINS   Comma-separated allowed origins, or "*" (default: none → no CORS headers)
  *   API_DEFAULT_LIMIT  Default page size (default: 50)
  *   API_MAX_LIMIT      Maximum page size (default: 500)
+ *   HEALTH_MAX_LAG_LEDGERS  Ledger lag above which /health reports degraded (default: 100)
+ *   HEALTH_MAX_LAG_SECONDS  Time lag above which /health reports degraded (default: 300)
+ *   HEALTH_RPC_CACHE_MS     How long to cache the latest ledger from the RPC (default: 5000)
+ *   STELLAR_RPC_URL / RPC_URL  Stellar RPC endpoint used for the latest ledger.
  *   DATA_DIR / DB_FILE Same as indexer.ts.
  *
  * Usage:
@@ -68,6 +72,14 @@ export interface ApiConfig {
   corsOrigins: string[];
   defaultLimit: number;
   maxLimit: number;
+  /** Ledger lag above which /health reports degraded. */
+  maxLagLedgers: number;
+  /** Time lag (seconds) above which /health reports degraded. */
+  maxLagSeconds: number;
+  /** TTL for the cached latest ledger fetched from the RPC. */
+  rpcCacheMs: number;
+  /** Stellar RPC endpoint used to read the latest ledger. */
+  rpcUrl: string;
   /** Configured API keys (plaintext, from API_KEYS). Empty disables authentication. */
   apiKeys: string[];
   /** Token-bucket capacity per client. 0 disables rate limiting. */
@@ -103,6 +115,10 @@ export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       .filter(Boolean),
     defaultLimit: intEnv(env, "API_DEFAULT_LIMIT", 50),
     maxLimit: intEnv(env, "API_MAX_LIMIT", 500),
+    maxLagLedgers: intEnv(env, "HEALTH_MAX_LAG_LEDGERS", 100),
+    maxLagSeconds: intEnv(env, "HEALTH_MAX_LAG_SECONDS", 300),
+    rpcCacheMs: intEnv(env, "HEALTH_RPC_CACHE_MS", 5000),
+    rpcUrl: env.STELLAR_RPC_URL ?? env.RPC_URL ?? "https://soroban-testnet.stellar.org",
     apiKeys: (env.API_KEYS ?? "")
       .split(",")
       .map((k) => k.trim())
@@ -442,6 +458,146 @@ function freshness(db: DatabaseSync): Record<string, unknown> {
   return { last_ledger: f.lastLedger, is_fresh: f.isFresh, staleness_seconds: f.stalenessSeconds };
 }
 
+// ── Health / indexer lag ─────────────────────────────────────────────────────
+
+/** Latest ledger as reported by the RPC. */
+export interface LatestLedger {
+  sequence: number;
+  /** Close time of the latest ledger, in unix seconds. */
+  closeTime: number;
+}
+
+/** Fetches the latest ledger from the network. Injectable for tests. */
+export type LatestLedgerFetcher = () => Promise<LatestLedger>;
+
+/** Default fetcher: calls the Stellar RPC `getLatestLedger` JSON-RPC method. */
+export function createRpcLatestLedgerFetcher(rpcUrl: string, timeoutMs = 3000): LatestLedgerFetcher {
+  return async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(rpcUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLatestLedger" }),
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error(`RPC responded with HTTP ${res.status}`);
+      const body = (await res.json()) as {
+        result?: { sequence?: number; closeTime?: number };
+        error?: { message?: string };
+      };
+      if (body.error) throw new Error(body.error.message ?? "RPC error");
+      const sequence = Number(body.result?.sequence);
+      if (!Number.isFinite(sequence)) throw new Error("RPC response missing latest ledger sequence");
+      const closeTime = Number(body.result?.closeTime);
+      return {
+        sequence,
+        closeTime: Number.isFinite(closeTime) && closeTime > 0 ? closeTime : Math.floor(Date.now() / 1000),
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
+
+/** Read the stored indexer cursor (last indexed ledger + its timestamp). */
+function readCursor(db: DatabaseSync): { ledger: number | null; timestamp: number | null } {
+  try {
+    const row = db
+      .prepare("SELECT ledger, timestamp FROM events ORDER BY ledger DESC, id DESC LIMIT 1")
+      .get() as { ledger?: number; timestamp?: number } | undefined;
+    if (!row || row.ledger === undefined) return { ledger: null, timestamp: null };
+    return {
+      ledger: Number(row.ledger),
+      timestamp: row.timestamp === undefined ? null : Number(row.timestamp),
+    };
+  } catch {
+    return { ledger: null, timestamp: null };
+  }
+}
+
+export interface HealthReport {
+  status: "ok" | "degraded";
+  last_ledger: number | null;
+  latest_ledger: number | null;
+  lag_ledgers: number | null;
+  lag_seconds: number | null;
+  max_lag_ledgers: number;
+  max_lag_seconds: number;
+  rpc_error?: string;
+}
+
+export interface HealthDeps {
+  fetchLatestLedger?: LatestLedgerFetcher;
+  now?: () => number;
+}
+
+/**
+ * Build the /health payload, including indexer lag against the network.
+ * The RPC result is cached for `config.rpcCacheMs`; RPC failures degrade the
+ * response instead of throwing.
+ */
+export function createHealthReporter(
+  config: Pick<ApiConfig, "maxLagLedgers" | "maxLagSeconds" | "rpcCacheMs" | "rpcUrl">,
+  deps: HealthDeps = {},
+): (db: DatabaseSync) => Promise<HealthReport> {
+  const fetchLatest = deps.fetchLatestLedger ?? createRpcLatestLedgerFetcher(config.rpcUrl);
+  const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
+  let cached: { value: LatestLedger; expiresAt: number } | null = null;
+  let inflight: Promise<LatestLedger> | null = null;
+
+  async function getLatest(): Promise<LatestLedger> {
+    const nowMs = Date.now();
+    if (cached && cached.expiresAt > nowMs) return cached.value;
+    if (!inflight) {
+      inflight = fetchLatest()
+        .then((value) => {
+          cached = { value, expiresAt: Date.now() + config.rpcCacheMs };
+          return value;
+        })
+        .finally(() => {
+          inflight = null;
+        });
+    }
+    return inflight;
+  }
+
+  return async (db: DatabaseSync): Promise<HealthReport> => {
+    const cursor = readCursor(db);
+    let latest: LatestLedger | null = null;
+    let rpcError: string | undefined;
+    try {
+      latest = await getLatest();
+    } catch (err) {
+      rpcError = err instanceof Error ? err.message : String(err);
+      logger.warn("Failed to fetch latest ledger for /health", { error: rpcError });
+    }
+
+    const lagLedgers =
+      latest !== null && cursor.ledger !== null ? Math.max(0, latest.sequence - cursor.ledger) : null;
+    const lagSeconds =
+      latest !== null && cursor.timestamp !== null ? Math.max(0, now() - cursor.timestamp) : null;
+
+    const degraded =
+      rpcError !== undefined ||
+      (lagLedgers !== null && lagLedgers > config.maxLagLedgers) ||
+      (lagSeconds !== null && lagSeconds > config.maxLagSeconds);
+
+    const report: HealthReport = {
+      status: degraded ? "degraded" : "ok",
+      last_ledger: cursor.ledger,
+      latest_ledger: latest?.sequence ?? null,
+      lag_ledgers: lagLedgers,
+      lag_seconds: lagSeconds,
+      max_lag_ledgers: config.maxLagLedgers,
+      max_lag_seconds: config.maxLagSeconds,
+    };
+    if (rpcError !== undefined) report.rpc_error = rpcError;
+    return report;
+  };
+}
+
 export function buildRoutes(config: Pick<ApiConfig, "defaultLimit" | "maxLimit">): Route[] {
   return [
     {
@@ -616,7 +772,19 @@ export function buildOpenApiSpec(
             },
           },
         },
-        Health: { type: "object", properties: { status: { type: "string", enum: ["ok"] } } },
+        Health: {
+          type: "object",
+          properties: {
+            status: { type: "string", enum: ["ok", "degraded"] },
+            last_ledger: { type: "integer", nullable: true },
+            latest_ledger: { type: "integer", nullable: true },
+            lag_ledgers: { type: "integer", nullable: true },
+            lag_seconds: { type: "number", nullable: true },
+            max_lag_ledgers: int,
+            max_lag_seconds: int,
+            rpc_error: str,
+          },
+        },
         Event: {
           type: "object",
           properties: {
@@ -712,9 +880,20 @@ export interface IndexerApi {
   close(): Promise<void>;
 }
 
-export function createApiServer(config: ApiConfig): IndexerApi {
+export interface CreateApiServerOptions {
+  /** Override the latest-ledger fetcher used by /health (tests). */
+  fetchLatestLedger?: LatestLedgerFetcher;
+  /** Override the clock used by /health (tests). */
+  now?: () => number;
+}
+
+export function createApiServer(config: ApiConfig, options: CreateApiServerOptions = {}): IndexerApi {
   const routes = buildRoutes(config);
   const openapi = JSON.stringify(buildOpenApiSpec(config));
+  const healthReporter = createHealthReporter(config, {
+    fetchLatestLedger: options.fetchLatestLedger,
+    now: options.now,
+  });
   const limiter = createRateLimiter(config.rateLimitCapacity, config.rateLimitRefillPerSecond);
   let db: DatabaseSync | null = null;
 
@@ -771,8 +950,15 @@ export function createApiServer(config: ApiConfig): IndexerApi {
       const url = new URL(req.url ?? "/", "http://localhost");
       if (url.pathname === "/openapi.json") return send(res, 200, null, headers, openapi);
       if (url.pathname === "/health") {
-        getDb().prepare("SELECT 1").get();
-        return send(res, 200, { status: "ok" }, headers);
+        const conn = getDb();
+        conn.prepare("SELECT 1").get();
+        void healthReporter(conn)
+          .then((report) => send(res, report.status === "ok" ? 200 : 503, report, headers))
+          .catch((err: unknown) => {
+            logger.error("Health check failed", { error: err instanceof Error ? err.message : String(err) });
+            send(res, 503, { error: { code: "database_unavailable", message: "Indexer database is not available" } }, headers);
+          });
+        return;
       }
 
       const apiKey = extractApiKey(req);
@@ -855,6 +1041,8 @@ async function main(): Promise<void> {
     db: config.dbFile,
     cors_origins: config.corsOrigins,
     max_limit: config.maxLimit,
+    max_lag_ledgers: config.maxLagLedgers,
+    max_lag_seconds: config.maxLagSeconds,
     auth_enabled: config.apiKeys.length > 0,
     rate_limit_capacity: config.rateLimitCapacity,
     rate_limit_refill_per_second: config.rateLimitRefillPerSecond,

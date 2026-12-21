@@ -8,7 +8,8 @@ import { migration001 } from "./001_initial_schema.js";
 import { migration002 } from "./002_add_event_columns.js";
 import { migration003 } from "./003_ledger_gaps.js";
 import { migration004 } from "./004_event_schema_version.js";
-import { migration005 } from "./005_webhook_dlq.js";
+import { migration005 } from "./005_unify_ledger_cursor.js";
+import { migration006 } from "./006_webhook_dlq.js";
 
 export type { Migration } from "./types.js";
 
@@ -18,6 +19,7 @@ export const migrations: readonly Migration[] = [
   migration003,
   migration004,
   migration005,
+  migration006,
 ];
 
 /** Latest schema version, derived from the migration list. */

@@ -157,6 +157,20 @@ const indexerOldestAvailableLedger = new Gauge({
   registers: [registry],
 });
 
+/** How many ledgers the indexer cursor is behind the RPC head. */
+const indexerLagLedgers = new Gauge({
+  name: "indexer_lag_ledgers",
+  help: "Number of ledgers the indexer cursor is behind the latest RPC ledger",
+  registers: [registry],
+});
+
+/** How many seconds the indexer cursor is behind the RPC head. */
+const indexerLagSeconds = new Gauge({
+  name: "indexer_lag_seconds",
+  help: "Estimated seconds the indexer cursor is behind the latest RPC ledger",
+  registers: [registry],
+});
+
 /** Total RPC failovers across multiple endpoints. */
 const rpcFailoversTotal = new Counter({
   name: "keeper_rpc_failovers_total",
@@ -609,6 +623,18 @@ export function setIndexerLedgerPosition(pos: {
 }): void {
   if (pos.lastProcessed !== undefined) indexerLastProcessedLedger.set(pos.lastProcessed);
   if (pos.oldestAvailable !== undefined) indexerOldestAvailableLedger.set(pos.oldestAvailable);
+}
+
+/**
+ * Record the indexer lag relative to the latest RPC ledger. These are the same
+ * values reported by the API `/health` endpoint so dashboards and alerts agree.
+ */
+export function setIndexerLag(lag: {
+  lagLedgers: number;
+  lagSeconds: number;
+}): void {
+  indexerLagLedgers.set(Math.max(0, lag.lagLedgers));
+  indexerLagSeconds.set(Math.max(0, lag.lagSeconds));
 }
 
 /**
