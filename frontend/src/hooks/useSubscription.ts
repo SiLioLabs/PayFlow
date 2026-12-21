@@ -14,6 +14,14 @@
  * @returns {string|null} returns.error - Error message if the fetch failed
  * @returns {Function} returns.refresh - Manually re-fetches the subscription
  *
+ * @remarks
+ * Side effects: performs a `getSubscription` RPC call on mount and whenever
+ * `userKey`, `refreshTrigger`, or the circuit breaker state changes; reads the
+ * RPC circuit breaker from `RpcHealthContext` (skipping the call and reporting
+ * "RPC unavailable" when open); and re-fetches when the tab becomes visible or
+ * the window regains focus via `useVisibilityRefresh` (throttled by the
+ * visibility cooldown).
+ *
  * @example
  * const { subscription, loading, error, refresh } = useSubscription(publicKey);
  *
@@ -28,8 +36,10 @@ import { getSubscription } from "../stellar";
 import type { Subscription } from "../types";
 import { useRpcHealthContext } from "../context/RpcHealthContext";
 import { useVisibilityRefresh } from "./useVisibilityRefresh";
+import { useI18n } from "../i18n";
 
 export function useSubscription(userKey: string, refreshTrigger?: number) {
+  const { t } = useI18n();
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +55,7 @@ export function useSubscription(userKey: string, refreshTrigger?: number) {
 
   const refresh = useCallback(async () => {
     if (circuitOpen) {
-      setError("RPC unavailable");
+      setError(t("errors.rpcUnavailable"));
       setLoading(false);
       return;
     }
@@ -60,7 +70,7 @@ export function useSubscription(userKey: string, refreshTrigger?: number) {
     } finally {
       setLoading(false);
     }
-  }, [userKey, circuitOpen]);
+  }, [userKey, circuitOpen, t]);
 
   // Re-read contract state when the user returns to the tab, throttled by
   // the default 5s cooldown to avoid RPC bursts on rapid alt-tab.

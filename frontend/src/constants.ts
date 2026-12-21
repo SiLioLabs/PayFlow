@@ -29,11 +29,16 @@ export const SECONDS_PER_MONTH = 2_592_000;
 // Contract actions also enforce the lower caps below, mirrored from contract/src/lib.rs.
 export const MAX_STROOPS = 9_000_000_000_000_000n;
 
+/**
+ * Billing interval options. `labelKey` is an i18n catalog key (see
+ * `src/i18n/en.ts`); `label` is retained for non-React callers and mirrors the
+ * English catalog text exactly.
+ */
 export const BILLING_INTERVALS = [
-  { label: "Daily", value: SECONDS_PER_DAY },
-  { label: "Weekly", value: SECONDS_PER_WEEK },
-  { label: "Monthly (~30d)", value: SECONDS_PER_MONTH },
-] satisfies { label: string; value: number }[];
+  { label: "Daily", labelKey: "common.intervals.daily", value: SECONDS_PER_DAY },
+  { label: "Weekly", labelKey: "common.intervals.weekly", value: SECONDS_PER_WEEK },
+  { label: "Monthly (~30d)", labelKey: "common.intervals.monthly", value: SECONDS_PER_MONTH },
+] satisfies { label: string; labelKey: string; value: number }[];
 
 export const DEFAULT_EXPIRATION_LEDGER = 30;
 
@@ -100,3 +105,69 @@ export const CONTRACT_LIMITS = {
 
 /** Hard cap on the number of entries persisted to the address book. */
 export const MAX_ADDRESS_BOOK_ENTRIES = 250;
+
+/**
+ * Contract ABI version range this UI build is compatible with.
+ *
+ * Single source of truth for the compatibility classifier: the UI reads
+ * `get_version()` / `get_schema_version()` from the connected contract and
+ * compares the parsed major/minor pair against this range.
+ *
+ * - Same major, minor within [minMinor, maxMinor] → compatible.
+ * - Same major, minor outside the range → minor mismatch (non-blocking banner).
+ * - Major outside [minMajor, maxMajor] → incompatible (blocking banner).
+ */
+export const SUPPORTED_CONTRACT_VERSION = {
+  minMajor: 1,
+  maxMajor: 1,
+  minMinor: 0,
+  maxMinor: 9,
+} as const;
+
+export type SupportedContractVersion = typeof SUPPORTED_CONTRACT_VERSION;
+
+/** Parsed contract version, as returned by the contract's version getters. */
+export interface ContractVersion {
+  major: number;
+  minor: number;
+  patch?: number;
+}
+
+export type ContractVersionCompatibility =
+  | "compatible"
+  | "minor-mismatch"
+  | "incompatible";
+
+/**
+ * Classify a contract version against {@link SUPPORTED_CONTRACT_VERSION}.
+ *
+ * Returns `"incompatible"` when the major version falls outside the supported
+ * range, `"minor-mismatch"` when the major matches but the minor is outside
+ * the supported range, and `"compatible"` otherwise.
+ */
+export function classifyContractVersion(
+  version: ContractVersion,
+  supported: SupportedContractVersion = SUPPORTED_CONTRACT_VERSION,
+): ContractVersionCompatibility {
+  if (version.major < supported.minMajor || version.major > supported.maxMajor) {
+    return "incompatible";
+  }
+  if (version.minor < supported.minMinor || version.minor > supported.maxMinor) {
+    return "minor-mismatch";
+  }
+  return "compatible";
+}
+
+/** Human-readable rendering of a supported version range, e.g. "1.0 – 1.9". */
+export function formatSupportedContractVersion(
+  supported: SupportedContractVersion = SUPPORTED_CONTRACT_VERSION,
+): string {
+  return `${supported.minMajor}.${supported.minMinor} – ${supported.maxMajor}.${supported.maxMinor}`;
+}
+
+/** Human-readable rendering of a contract version, e.g. "1.4.2" or "1.4". */
+export function formatContractVersion(version: ContractVersion): string {
+  return version.patch === undefined
+    ? `${version.major}.${version.minor}`
+    : `${version.major}.${version.minor}.${version.patch}`;
+}

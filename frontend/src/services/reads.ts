@@ -15,7 +15,6 @@ import type { Subscription, ChargeEvent, SubscriptionValidationReport } from "..
 import { ScValDecoder } from "./scval";
 import { dedupedCall } from "./rpcCache";
 import {
-  server,
   getServer,
   CONTRACT_ID,
   TOKEN_CONTRACT_ID,
@@ -24,6 +23,36 @@ import {
   horizonBaseUrl,
   simulateContractRead,
 } from "./rpc";
+
+/**
+ * Shared helper: simulate a read-only contract call using the single shared
+ * server instance. Returns the raw retval (or null when the simulation fails
+ * or returns void).
+ */
+async function simulateRead(
+  caller: string,
+  method: string,
+  args: xdr.ScVal[] = []
+): Promise<xdr.ScVal | null> {
+  const s = getServer();
+  const contract = new Contract(CONTRACT_ID);
+  const account = await s.getAccount(caller);
+
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(contract.call(method, ...args))
+    .setTimeout(30)
+    .build();
+
+  const result = await s.simulateTransaction(tx);
+  if ("error" in result) throw new Error((result as { error: string }).error);
+
+  const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
+  if (!retval || retval.switch().name === "scvVoid") return null;
+  return retval;
+}
 
 export interface MerchantSubscriber {
   subscriber: string;
@@ -211,8 +240,9 @@ export function getDailySpent(user: string): Promise<bigint> {
 
 export function getDayStart(user: string): Promise<bigint | null> {
   return dedupedCall(`getDayStart:${user}`, async () => {
+    const s = getServer();
     const contract = new Contract(CONTRACT_ID);
-    const account = await server.getAccount(user);
+    const account = await s.getAccount(user);
 
     const tx = new TransactionBuilder(account, {
       fee: BASE_FEE,
@@ -222,7 +252,7 @@ export function getDayStart(user: string): Promise<bigint | null> {
       .setTimeout(30)
       .build();
 
-    const result = await server.simulateTransaction(tx);
+    const result = await s.simulateTransaction(tx);
     if ("error" in result) throw new Error((result as { error: string }).error);
 
     const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
@@ -517,8 +547,9 @@ export function getSubscriptionHealth(user: string): Promise<SubscriptionHealth 
 export function simulateCharge(user: string): Promise<ChargeSimResult | null> {
   return dedupedCall(`simulateCharge:${user}`, async () => {
     try {
+      const s = getServer();
       const contract = new Contract(CONTRACT_ID);
-      const account = await server.getAccount(user);
+      const account = await s.getAccount(user);
 
       const tx = new TransactionBuilder(account, {
         fee: BASE_FEE,
@@ -528,7 +559,7 @@ export function simulateCharge(user: string): Promise<ChargeSimResult | null> {
         .setTimeout(30)
         .build();
 
-      const result = await server.simulateTransaction(tx);
+      const result = await s.simulateTransaction(tx);
       if ("error" in result) throw new Error((result as { error: string }).error);
 
       const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
@@ -737,8 +768,9 @@ export function getTokenBalance(owner: string, tokenId: string): Promise<bigint>
 
   return dedupedCall(`getTokenBalance:${owner}:${tokenId}`, async () => {
     try {
+      const s = getServer();
       const tokenContract = new Contract(tokenId);
-      const account = await server.getAccount(owner);
+      const account = await s.getAccount(owner);
 
       const tx = new TransactionBuilder(account, {
         fee: BASE_FEE,
@@ -748,7 +780,7 @@ export function getTokenBalance(owner: string, tokenId: string): Promise<bigint>
         .setTimeout(30)
         .build();
 
-      const result = await server.simulateTransaction(tx);
+      const result = await s.simulateTransaction(tx);
       if ("error" in result) return 0n;
 
       const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
@@ -1265,20 +1297,8 @@ export async function estimateExtendTtlFee(
 export function getSubscriptionToken(user: string): Promise<string | null> {
   return dedupedCall(`getSubscriptionToken:${user}`, async () => {
     try {
-      const contract = new Contract(CONTRACT_ID);
-      const account = await server.getAccount(user);
-      const tx = new TransactionBuilder(account, {
-        fee: BASE_FEE,
-        networkPassphrase: NETWORK_PASSPHRASE,
-      })
-        .addOperation(contract.call("get_subscription", addressVal(user)))
-        .setTimeout(30)
-        .build();
-
-      const result = await server.simulateTransaction(tx);
-      if ("error" in result) return null;
-      const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
-      if (!retval || retval.switch().name === "scvVoid") return null;
+      const retval = await simulateRead(user, "get_subscription", [addressVal(user)]);
+      if (!retval) return null;
 
       const decoded = ScValDecoder.decodeStruct(retval, {
         token: ScValDecoder.decodeAddress,
@@ -1290,23 +1310,92 @@ export function getSubscriptionToken(user: string): Promise<string | null> {
   });
 }
 
+export interface ContractVersionInfo {
+  version: string;
+  major: number;
+  minor: number;
+  patch: number;
+  schemaVersion: number | null;
+}
+
+export function parseContractVersion(version: string): {
+  major: number;
+  minor: number;
+  patch: number;
+} | null {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+  };
+}
+
+/**
+ * Reads the connected contract's version (and schema version when available).
+ * Cached per contract id so the version is fetched once per contract id.
+ * Returns null gracefully if the views are missing or the call fails.
+ */
+export function getContractVersion(caller: string): Promise<ContractVersionInfo | null> {
+  return dedupedCall(
+    `contractVersion:${CONTRACT_ID}`,
+    async () => {
+      if (!CONTRACT_ID) return null;
+
+      let version: string | null = null;
+      try {
+        const retval = await simulateContractRead(caller, "get_version", []);
+        if (retval && retval.switch().name !== "scvVoid") {
+          version = parseScString(retval);
+        }
+      } catch {
+        version = null;
+      }
+
+      if (!version) return null;
+
+      const parsed = parseContractVersion(version);
+      if (!parsed) return null;
+
+      let schemaVersion: number | null = null;
+      try {
+        const schemaRetval = await simulateContractRead(caller, "get_schema_version", []);
+        if (schemaRetval && schemaRetval.switch().name !== "scvVoid") {
+          const type = schemaRetval.switch().name;
+          if (type === "scvU32") {
+            schemaVersion = Number(schemaRetval.u32());
+          } else if (type === "scvU64") {
+            schemaVersion = Number(schemaRetval.u64());
+          } else if (type === "scvI32") {
+            schemaVersion = Number(schemaRetval.i32());
+          } else {
+            const asString = parseScString(schemaRetval);
+            const asNumber = Number(asString);
+            schemaVersion = Number.isFinite(asNumber) ? asNumber : null;
+          }
+        }
+      } catch {
+        schemaVersion = null;
+      }
+
+      return {
+        version,
+        major: parsed.major,
+        minor: parsed.minor,
+        patch: parsed.patch,
+        schemaVersion,
+      };
+    },
+    { ttlMs: 60 * 60 * 1000 }
+  );
+}
+
 export function getReferral(user: string): Promise<string | null> {
   return dedupedCall(`getReferral:${user}`, async () => {
     try {
-      const contract = new Contract(CONTRACT_ID);
-      const account = await server.getAccount(user);
-      const tx = new TransactionBuilder(account, {
-        fee: BASE_FEE,
-        networkPassphrase: NETWORK_PASSPHRASE,
-      })
-        .addOperation(contract.call("get_referral", addressVal(user)))
-        .setTimeout(30)
-        .build();
-
-      const result = await server.simulateTransaction(tx);
-      if ("error" in result) return null;
-      const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
-      if (!retval || retval.switch().name === "scvVoid") return null;
+      const retval = await simulateRead(user, "get_referral", [addressVal(user)]);
+      if (!retval) return null;
       return ScValDecoder.decodeAddress(retval);
     } catch {
       return null;
@@ -1317,20 +1406,8 @@ export function getReferral(user: string): Promise<string | null> {
 export function getReferrer(user: string): Promise<string | null> {
   return dedupedCall(`getReferrer:${user}`, async () => {
     try {
-      const contract = new Contract(CONTRACT_ID);
-      const account = await server.getAccount(user);
-      const tx = new TransactionBuilder(account, {
-        fee: BASE_FEE,
-        networkPassphrase: NETWORK_PASSPHRASE,
-      })
-        .addOperation(contract.call("get_referrer", addressVal(user)))
-        .setTimeout(30)
-        .build();
-
-      const result = await server.simulateTransaction(tx);
-      if ("error" in result) return null;
-      const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
-      if (!retval || retval.switch().name === "scvVoid") return null;
+      const retval = await simulateRead(user, "get_referrer", [addressVal(user)]);
+      if (!retval) return null;
       return ScValDecoder.decodeAddress(retval);
     } catch {
       return null;
