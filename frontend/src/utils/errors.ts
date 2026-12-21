@@ -113,8 +113,10 @@
  *   56 PauseExceedsMaxDuration        (ContractErrorExt)
  *   57 InvalidEndCondition            (ContractErrorExt)
  *   62 AmountBelowMinimum              (ContractErrorExt)
- *   62 PauseReasonTooLong             (ContractErrorExt)
  *   63 PendingProposalExpired        (ContractErrorExt)
+ *   64 PauseReasonTooLong             (ContractErrorExt)
+ *   65 MerchantNameTooLong            (ContractErrorExt)
+ *   66 MerchantMetadataHashTooLong    (ContractErrorExt)
  *
  * Codes 1–50 and 54 are `ContractError`; codes 51–53 and 55+ are
  * `ContractErrorExt` because Soroban SDK 30 caps an exported error enum at 50
@@ -218,8 +220,12 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   // 61 `InvalidEndCondition` — end condition leaves no future charge possible.
   "error(contract, #61)": "Subscription end conditions must allow at least one future charge.",
   "error(contract, #62)": "Amount is below the contract's configured minimum.",
-  // 62 `PauseReasonTooLong` — pause reason exceeds MAX_PAUSE_REASON_BYTES (128).
-  "error(contract, #62)": "Pause reason must be 128 bytes or fewer.",
+  // 64 `PauseReasonTooLong` — pause reason exceeds MAX_PAUSE_REASON_BYTES (128).
+  "error(contract, #64)": "Pause reason must be 128 bytes or fewer.",
+  // 65 `MerchantNameTooLong` — merchant profile name exceeds 64 bytes.
+  "error(contract, #65)": "Merchant name must be 64 bytes or fewer.",
+  // 66 `MerchantMetadataHashTooLong` — merchant profile metadata hash exceeds 128 bytes.
+  "error(contract, #66)": "Merchant metadata hash must be 128 bytes or fewer.",
   // 63 `PendingProposalExpired` — commit_fee after the fee proposal TTL elapsed.
   "error(contract, #63)": "The pending fee proposal expired; propose it again and commit promptly.",
   "error(contract, #54)": "errors.contract.invalidAdminAddress",

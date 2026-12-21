@@ -1,10 +1,14 @@
 use crate::caps::MAX_PAUSE_REASON_BYTES;
-use crate::errors::ContractError;
+use crate::errors::{ContractError, ContractErrorExt};
 use crate::events;
 use crate::merchant_stats;
 use crate::DataKey;
-use crate::{MAX_BATCH_SIZE_CEILING, MAX_WHITELIST_BATCH_SIZE, MERCHANT_STATE_TTL_LEDGERS};
-use soroban_sdk::{Address, Env, Vec};
+use crate::MerchantProfile;
+use crate::{
+    MAX_BATCH_SIZE_CEILING, MAX_MERCHANT_METADATA_HASH_LEN, MAX_MERCHANT_NAME_LEN,
+    MAX_WHITELIST_BATCH_SIZE, MERCHANT_STATE_TTL_LEDGERS,
+};
+use soroban_sdk::{Address, Env, String, Vec};
 
 // ─────────────────────────────────────────────────────────────
 // Whitelist batch limit
@@ -354,4 +358,44 @@ pub fn get_freeze_reason(env: &Env, merchant: &Address) -> Option<soroban_sdk::S
     env.storage()
         .persistent()
         .get(&DataKey::MerchantFreezeReason(merchant.clone()))
+}
+
+/// Sets or replaces the optional profile for `merchant`.
+///
+/// `name` is capped at `MAX_MERCHANT_NAME_LEN` (64 bytes) and `metadata_hash`
+/// at `MAX_MERCHANT_METADATA_HASH_LEN` (128 bytes). Callers must gate this on
+/// merchant auth.
+pub fn set_merchant_profile(
+    env: &Env,
+    merchant: &Address,
+    name: String,
+    metadata_hash: String,
+) {
+    if name.len() > MAX_MERCHANT_NAME_LEN {
+        env.panic_with_error(ContractErrorExt::MerchantNameTooLong);
+    }
+    if metadata_hash.len() > MAX_MERCHANT_METADATA_HASH_LEN {
+        env.panic_with_error(ContractErrorExt::MerchantMetadataHashTooLong);
+    }
+
+    let profile = MerchantProfile {
+        name: name.clone(),
+        metadata_hash: metadata_hash.clone(),
+    };
+    let key = DataKey::MerchantProfile(merchant.clone());
+    env.storage().persistent().set(&key, &profile);
+    env.storage().persistent().extend_ttl(
+        &key,
+        crate::SUBSCRIPTION_TTL_LEDGERS,
+        crate::SUBSCRIPTION_TTL_LEDGERS,
+    );
+
+    events::publish_merchant_profile_set(env, merchant, &name, &metadata_hash);
+}
+
+/// Returns the on-chain profile for `merchant`, or `None` when unset.
+pub fn get_merchant_profile(env: &Env, merchant: &Address) -> Option<MerchantProfile> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::MerchantProfile(merchant.clone()))
 }

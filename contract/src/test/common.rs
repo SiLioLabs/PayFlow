@@ -91,6 +91,14 @@ fn assert_last_event(env: &Env, topic: &str) {
     assert_eq!(data_unit, ());
 }
 
+fn assert_last_event_topic(env: &Env, topic: &str) {
+    let events = contract_events(env);
+    let (_, topics, _) = events.get(events.len() - 1).unwrap();
+    let topic_symbol: Symbol = topics.get(0).unwrap().try_into_val(env).unwrap();
+
+    assert_eq!(topic_symbol, Symbol::new(env, topic));
+}
+
 fn assert_last_user_event(env: &Env, topic: &str, user: &Address) {
     let events = contract_events(env);
     let (_, topics, _) = events.get(events.len() - 1).unwrap();

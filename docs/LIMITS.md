@@ -119,6 +119,7 @@ capped entrypoint below reads one of them, so this is the complete set.
 | `TOP_MERCHANTS_PAGE_SIZE`         | 20    | `get_top_merchants_by_subs`                  | No                     |
 | `WHITELIST_PAGE_SIZE`             | 50    | `get_whitelist_page`                         | No                     |
 | `MAX_SUBSCRIPTIONS_BATCH`         | 50    | `get_subscriptions`                           | No                     |
+| `MAX_PAUSE_REASON_BYTES`          | 128   | `pause_contract_with_reason` / `set_paused_as_with_reason` reason cap | No                     |
 
 Two consequences worth internalising:
 
