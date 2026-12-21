@@ -5,8 +5,6 @@ import { useRpcHealthContext } from "./context/RpcHealthContext";
 import { ToastProvider } from "./context/ToastContext";
 import { I18nProvider, useI18n } from "./i18n";
 import { useToast } from "./hooks/useToast";
-import SubscribeForm from "./components/SubscribeForm";
-import Dashboard from "./components/Dashboard";
 import RpcSettings from "./components/RpcSettings";
 import { useNetworkStatus } from "./hooks/useNetworkStatus";
 import { useAdmin } from "./hooks/useAdmin";
@@ -26,9 +24,10 @@ import { ShortcutRegistryContext } from "./context/ShortcutRegistry";
 import { hasSubscribeLinkParams } from "./utils/subscribeLink";
 import { SkeletonBlock } from "./components/Skeleton";
 
-// Lazy-load the two heaviest route components so they are excluded from the
-// initial bundle (Issue #445 follow-up). MerchantDashboard and AdminDashboard
-// are only rendered when the user navigates to their respective tabs.
+// Lazy-load route components so they are excluded from the initial bundle
+// (Issue #445 follow-up) and only fetched when the user navigates to a route.
+const Dashboard = lazy(() => import("./components/Dashboard"));
+const SubscribeForm = lazy(() => import("./components/SubscribeForm"));
 const MerchantDashboard = lazy(() => import("./components/MerchantDashboard"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 
@@ -48,6 +47,36 @@ function RouteFallback({ label }: { label: string }) {
 
 type Tab = "dashboard" | "subscribe" | "merchant" | "admin";
 
+const TAB_PATHS: Record<Tab, string> = {
+  dashboard: "/",
+  subscribe: "/subscribe",
+  merchant: "/merchant",
+  admin: "/admin",
+};
+
+/** Derive the active view from the URL pathname (Issue #1632). */
+function tabFromPathname(pathname: string): Tab {
+  const normalized = pathname.replace(/\/+$/, "") || "/";
+  switch (normalized) {
+    case "/merchant":
+      return "merchant";
+    case "/admin":
+      return "admin";
+    case "/subscribe":
+      return "subscribe";
+    default:
+      return "dashboard";
+  }
+}
+
+/** Resolve the initial view, honoring legacy `?` subscribe links. */
+function resolveInitialTab(): Tab {
+  if (hasSubscribeLinkParams(window.location.search)) {
+    return "subscribe";
+  }
+  return tabFromPathname(window.location.pathname);
+}
+
 function AppInner() {
   const { t } = useI18n();
   const {
@@ -62,10 +91,36 @@ function AppInner() {
   } = useWallet();
   const { announcement, announce } = useAccessibility();
   const { healthy, circuitOpen } = useRpcHealthContext();
-  const [tab, setTab] = useState<Tab>(() =>
-    hasSubscribeLinkParams(window.location.search) ? "subscribe" : "dashboard"
-  );
+  const [tab, setTabState] = useState<Tab>(resolveInitialTab);
   const [refresh, setRefresh] = useState(0);
+
+  // Keep the view in sync with browser back/forward navigation.
+  useEffect(() => {
+    const handlePopState = () => {
+      setTabState(tabFromPathname(window.location.pathname));
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  // Normalize the URL on initial load so deep links and legacy `?` subscribe
+  // links both map to a canonical path that survives reload.
+  useEffect(() => {
+    const initialTab = resolveInitialTab();
+    const targetPath = TAB_PATHS[initialTab];
+    if (window.location.pathname !== targetPath) {
+      window.history.replaceState(null, "", targetPath);
+    }
+    setTabState(initialTab);
+  }, []);
+
+  const setTab = useCallback((next: Tab) => {
+    setTabState(next);
+    const targetPath = TAB_PATHS[next];
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState(null, "", targetPath);
+    }
+  }, []);
   const [showRpcSettings, setShowRpcSettings] = useState(false);
   const [showShortcutHelp, setShowShortcutHelp] = useState(false);
   const shortcutRegistry = useContext(ShortcutRegistryContext);
@@ -311,18 +366,20 @@ function AppInner() {
               hidden={tab !== "subscribe"}
             >
               {tab === "subscribe" && (
-                <SubscribeForm
-                  key={publicKey}
-                  userKey={publicKey}
-                  onSign={signAndSubmit}
-                  onSuccess={() => {
-                    setTab("dashboard");
-                    setRefresh((r) => r + 1);
-                  }}
-                  isPaused={!gatePassed}
-                  announce={announce}
-                  isOffline={!isOnline}
-                />
+                <Suspense fallback={<RouteFallback label="subscribe form" />}>
+                  <SubscribeForm
+                    key={publicKey}
+                    userKey={publicKey}
+                    onSign={signAndSubmit}
+                    onSuccess={() => {
+                      setTab("dashboard");
+                      setRefresh((r) => r + 1);
+                    }}
+                    isPaused={!gatePassed}
+                    announce={announce}
+                    isOffline={!isOnline}
+                  />
+                </Suspense>
               )}
             </div>
             <div
@@ -332,15 +389,17 @@ function AppInner() {
               hidden={tab !== "dashboard"}
             >
               {tab === "dashboard" && (
-                <Dashboard
-                  key={publicKey}
-                  userKey={publicKey}
-                  onSign={signAndSubmit}
-                  refreshTrigger={refresh}
-                  announce={announce}
-                  isPaused={!gatePassed}
-                  isOffline={!isOnline}
-                />
+                <Suspense fallback={<RouteFallback label="dashboard" />}>
+                  <Dashboard
+                    key={publicKey}
+                    userKey={publicKey}
+                    onSign={signAndSubmit}
+                    refreshTrigger={refresh}
+                    announce={announce}
+                    isPaused={!gatePassed}
+                    isOffline={!isOnline}
+                  />
+                </Suspense>
               )}
             </div>
             <div
