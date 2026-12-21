@@ -397,6 +397,8 @@ export async function buildPayPerUseTx(user: string, amount: bigint): Promise<st
   return buildTx(user, "pay_per_use", [addressVal(user), nativeToScVal(amount, { type: "i128" })]);
 }
 
+export async function buildWithdrawReferralRewardsTx(user: string, token: string): Promise<string> {
+  return buildTx(user, "withdraw_referral_rewards", [addressVal(user), addressVal(token)]);
 export async function buildPayPerUseSubscriptionTx(
   user: string,
   id: number,
@@ -2276,6 +2278,28 @@ export function getReferrer(user: string): Promise<string | null> {
   });
 }
 
+export function getReferralRewardBalance(user: string, token: string): Promise<bigint> {
+  return dedupedCall(`getReferralRewardBalance:${user}:${token}`, async () => {
+    const s = getServer();
+    const contract = new Contract(CONTRACT_ID);
+    const account = await s.getAccount(user);
+    const tx = new TransactionBuilder(account, {
+      fee: BASE_FEE,
+      networkPassphrase: NETWORK_PASSPHRASE,
+    })
+      .addOperation(
+        contract.call("get_referral_reward_balance", addressVal(user), addressVal(token))
+      )
+      .setTimeout(30)
+      .build();
+
+    const result = await s.simulateTransaction(tx);
+    if ("error" in result) throw new Error(result.error);
+
+    const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
+    return retval ? ScValDecoder.decodeI128(retval) : 0n;
+  });
+}
 /** Returns the pending admin address awaiting accept_admin(), or null if none. */
 export async function getContractPendingAdmin(sourcePublicKey: string): Promise<string | null> {
   if (!CONTRACT_ID) return null;
