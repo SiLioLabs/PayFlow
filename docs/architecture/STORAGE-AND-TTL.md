@@ -97,6 +97,7 @@ Every variant declared in the `DataKey` enum in `contract/src/types.rs` is liste
 | `ContractPauseInfo`                | `ContractPauseInfo { reason: Option<String>, actor: Address, paused_at: u64 }` | instance | Shares instance TTL | `pause_contract_inner` on pause; removed by `unpause_contract_inner` | `get_pause_reason`, `contract_paused` event payload |
 | `MinInterval`                      | `u64`                                                             | instance     | Shares instance TTL                                                        | `set_min_interval`                                                                                                                                                                                                        | `get_min_interval`, `subscribe*` (default `3600` if unset)                                                                           |
 | `MerchantRevenueHistory(Address)`  | `Vec<i128>`                                                       | persistent   | `extend_ttl(1_555_200, 1_555_200)` on append                               | `increment_revenue_with_daily`; removed by `clear_merchant_revenue_history`                                                                                                                                               | `get_merchant_revenue_history`                                                                                                       |
+| `MerchantRevenueAggregate(Address)` | `MerchantRevenueAggregate { total, count, min, max }` (running summary) | persistent   | `extend_ttl(1_555_200, 1_555_200)` on write / backfill                     | `increment_revenue_with_daily`; `decrement_revenue` (total); lazily backfilled by `get_merchant_revenue_summary`; removed by `clear_revenue_history` / `reset_merchant_revenue` | `get_merchant_revenue_summary`                                                                                                       |
 | `SubscriberIndex(u64)`             | `Address`                                                         | persistent   | `extend_ttl` ~1 year on append                                             | `subscribe*` → `append_subscriber_index`                                                                                                                                                                                  | `get_subscriber_at`, `get_subscriber_page`                                                                                           |
 | `SubscriberIndexSize`              | `u64`                                                             | persistent   | `extend_ttl(SUBSCRIPTION_TTL_LEDGERS, SUBSCRIPTION_TTL_LEDGERS)` on append (`append_subscriber_index`, issue #1010) and by the admin-only `extend_subscriber_index_ttl` entrypoint, which also re-bumps every `SubscriberIndex` slot in the same call | `append_subscriber_index`; `clear_subscriber_index_entry` (also opportunistically re-bumps size TTL)                                                                                                                     | `get_subscriber_count`, `get_subscriber_page`, `append_subscriber_index`, `extend_subscriber_index_ttl`                               |
 | `SubscriberIndexSlot(Address)`     | `u64`                                                             | persistent   | `extend_ttl(SUBSCRIPTION_TTL_LEDGERS, SUBSCRIPTION_TTL_LEDGERS)` on append | `append_subscriber_index`, `transfer_subscriber_index`; removed by `remove_subscriber_index`, `clear_subscriber_index_entry`                                                                                             | `remove_subscriber_index`, `transfer_subscriber_index`, `clear_subscriber_index_entry`                                               |
@@ -181,6 +182,7 @@ graph TD
         MerchantRevenueDay
         MerchantRevenueDayIndex
         MerchantRevenueHistory
+        MerchantRevenueAggregate
         MerchantSubCount
         MerchantSubIndex
         MerchantSubIndexSlot
@@ -234,6 +236,18 @@ graph TD
 
 ---
 
+## 4a. Merchant revenue aggregates migration (issue #1595)
+
+`get_merchant_revenue_summary` returns `(total, count, min, max)`. Previously it walked the retained `MerchantRevenueHistory` on every call. The running aggregate is now stored in `MerchantRevenueAggregate(Address)`:
+
+- Updated at write time by `increment_revenue_with_daily` (every charge / pay-per-use). When the history ring buffer drops an entry at `MAX_REVENUE_HISTORY` (100), the aggregate is recomputed only if the dropped entry was the window min or max; otherwise min/max update in O(1).
+- `total` stays in sync with `MerchantRevenue(Address)`, including `decrement_revenue` refunds.
+- **Migration / lazy backfill:** existing merchants have no aggregate key. The first `get_merchant_revenue_summary` call after upgrading sees the missing key, walks the retained history once, stores the aggregate, and returns it. Later reads are O(1) and do not walk history. No schema version bump is needed because absence of the key is a supported state and self-heals on read or the next charge.
+- `clear_revenue_history`, `clear_merchant_revenue_history` and `reset_merchant_revenue` remove the aggregate together with the history. The next charge or summary read rebuilds it.
+
+---
+
+## 4b. Charge-history v5 schema: footprint and rent impact
 ## 4a. Charge-history v5 schema: footprint and rent impact
 
 Schema v5 changes each charge-history entry from a timestamp (`u64`) to a `ChargeRecord { timestamp: u64, amount: i128, fee: i128 }`.
