@@ -366,6 +366,53 @@ export async function buildExtendSubscriptionTtlTx(
 }
 
 /**
+ * Builds a `set_metadata(user, label)` transaction that stores (or overwrites)
+ * the short label attached to a subscription. Sourced from — and requires the
+ * authorization of — the subscriber themselves.
+ *
+ * The contract caps the label at 64 UTF-8 bytes (`MetadataLabelTooLong`,
+ * error 14); callers should validate client-side before building to avoid a
+ * round trip that is guaranteed to fail.
+ */
+export async function buildSetMetadataTx(user: string, label: string): Promise<string> {
+  return buildTx(user, "set_metadata", [
+    addressVal(user),
+    nativeToScVal(label, { type: "string" }),
+  ]);
+}
+
+/**
+ * Builds a `clear_metadata(user)` transaction that removes the label attached
+ * to a subscription. Requires the subscriber's authorization; clearing an
+ * unset label is a no-op on-chain.
+ */
+export async function buildClearMetadataTx(user: string): Promise<string> {
+  return buildTx(user, "clear_metadata", [addressVal(user)]);
+}
+
+/**
+ * Builds an `extend_trial(user, additional_seconds)` transaction that pushes a
+ * subscription's trial end (its `last_charged` timestamp) further into the
+ * future.
+ *
+ * The transaction is sourced from `caller` (typically the merchant's wallet,
+ * which also funds the fee), but the contract calls `user.require_auth()` —
+ * the subscriber's authorization is required too, exactly like
+ * `cancel_and_refund_prorated`. Callers must surface that dual-auth caveat.
+ *
+ * `additionalSeconds` is bounded on-chain: at least 1 second
+ * (`IntervalMustBePositive`, error 3), at most 90 days per call and never
+ * beyond now + 365 days (`TrialExtensionExceedsMaximum`, error 48) — see
+ * `CONTRACT_LIMITS` in constants.ts.
+ */
+export async function buildExtendTrialTx(
+  caller: string,
+  user: string,
+  additionalSeconds: bigint
+): Promise<string> {
+  return buildTx(caller, "extend_trial", [
+    addressVal(user),
+    nativeToScVal(additionalSeconds, { type: "u64" }),
  * Builds an XDR transaction for `set_operator`.
  * Admin-only. Sets the emergency operator role to `operatorAddress`.
  */

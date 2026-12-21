@@ -1,5 +1,11 @@
 import React, { useCallback, useState } from "react";
-import { getSubscriptionToken, getReferral, getReferrer, getSubscriptionHealth } from "../stellar";
+import {
+  getSubscriptionToken,
+  getReferral,
+  getReferrer,
+  getSubscriptionHealth,
+  getSubscriptionMetadata,
+} from "../stellar";
 import Spinner from "./Spinner";
 import { useToast } from "../hooks/useToast";
 import { useI18n } from "../i18n";
@@ -139,6 +145,7 @@ export default function SubscriptionExport({
           let token: string | null = null;
           let referral: string | null = null;
           let referrer: string | null = null;
+          let label: string | null = null;
           let healthActive: boolean | null = null;
           let healthPaused: boolean | null = null;
           let healthChargeDue: boolean | null = null;
@@ -146,15 +153,17 @@ export default function SubscriptionExport({
 
           if (subscriber) {
             try {
-              const [tokenRes, referralRes, referrerRes, healthRes] = await Promise.all([
+              const [tokenRes, referralRes, referrerRes, healthRes, labelRes] = await Promise.all([
                 getSubscriptionToken(subscriber),
                 getReferral(subscriber),
                 getReferrer(subscriber),
                 getSubscriptionHealth(subscriber),
+                getSubscriptionMetadata(subscriber),
               ]);
               token = tokenRes;
               referral = referralRes;
               referrer = referrerRes;
+              label = labelRes;
               if (healthRes) {
                 healthActive = healthRes.active;
                 healthPaused = healthRes.is_paused;
@@ -178,6 +187,9 @@ export default function SubscriptionExport({
               enriched[header] = referral;
             } else if (header === "referrer") {
               enriched[header] = referrer;
+            } else if (header === "label") {
+              // On-chain metadata wins; fall back to a label the caller already passed in.
+              enriched[header] = label ?? (record[header] !== undefined ? record[header] : null);
             } else if (header === "health_active") {
               enriched[header] = healthActive;
             } else if (header === "health_paused") {

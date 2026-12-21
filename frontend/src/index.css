@@ -782,6 +782,55 @@ input::placeholder {
   margin-top: var(--space-1);
 }
 
+/* Inline label editor (Issue #1622) */
+.subscription-card__label-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.subscription-card__label-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.subscription-card__label-edit-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.subscription-card__label-input {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-primary);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  min-width: 180px;
+}
+
+.subscription-card__label-count {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted, var(--color-text));
+  font-variant-numeric: tabular-nums;
+}
+
+.subscription-card__label-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.subscription-card__label-edit {
+  padding: 2px var(--space-2);
+  font-size: var(--text-xs);
+}
+
 .subscription-rows {
   display: flex;
   flex-direction: column;
@@ -1655,6 +1704,37 @@ button.allowance-health-badge:focus-visible {
   padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-md);
   background: var(--color-danger-bg);
+}
+
+/* Trial extension action (Issue #1621) */
+.mst-extend-btn {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  margin-top: var(--space-1);
+}
+
+.mst-trial-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.mst-trial-input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.mst-trial-input {
+  width: 90px;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-primary);
+  color: var(--color-text);
+  font-size: var(--text-sm);
 }
 
 .mst-refund-summary {

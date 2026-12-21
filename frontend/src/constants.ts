@@ -117,6 +117,29 @@ export const CONTRACT_LIMITS = {
    */
   MAX_BATCH_WHITELIST: 50,
   /**
+   * Max `label` (UTF-8 bytes) accepted by `set_metadata()` —
+   * `label.len() > 64` panics with `MetadataLabelTooLong` (#14) in
+   * contract/src/subscription_metadata.rs.
+   */
+  MAX_METADATA_LABEL_BYTES: 64,
+  /**
+   * Min `additional_seconds` accepted by `extend_trial()` — zero panics with
+   * `IntervalMustBePositive` (#3) in contract/src/trial.rs. The UI works in
+   * whole days, so its own floor (1 day) sits above this contract minimum.
+   */
+  MIN_TRIAL_EXTENSION_SECONDS: 1,
+  /**
+   * Max `additional_seconds` per `extend_trial()` call — 90 days in seconds.
+   * Exceeding it panics with `TrialExtensionExceedsMaximum` (#48) in
+   * contract/src/trial.rs (`MAX_TRIAL_EXTENSION`).
+   */
+  MAX_TRIAL_EXTENSION_SECONDS: 90 * 24 * 60 * 60,
+  /**
+   * Max trial end distance from "now" enforced by `extend_trial()` — 365 days
+   * in seconds (`MAX_TOTAL_TRIAL` in contract/src/trial.rs), so chained
+   * extensions can never grant an effectively unlimited free subscription.
+   */
+  MAX_TOTAL_TRIAL_SECONDS: 365 * 24 * 60 * 60,
    * Bounds for `set_max_batch_size()` — mirrors the contract setter's
    * accepted range so the Limits panel can validate before submitting.
    */

@@ -45,6 +45,8 @@ const mockGetPauseUntil = vi.fn();
 const mockGetTrialEnd = vi.fn();
 const mockGetSubscriptionHealth = vi.fn();
 const mockSimulateCharge = vi.fn();
+const mockBuildSetMetadataTx = vi.fn();
+const mockBuildClearMetadataTx = vi.fn();
 vi.mock("../stellar", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../stellar")>();
   return {
@@ -54,6 +56,8 @@ vi.mock("../stellar", async (importOriginal) => {
     getTrialEnd: (...args: unknown[]) => mockGetTrialEnd(...args),
     getSubscriptionHealth: (...args: unknown[]) => mockGetSubscriptionHealth(...args),
     simulateCharge: (...args: unknown[]) => mockSimulateCharge(...args),
+    buildSetMetadataTx: (...args: unknown[]) => mockBuildSetMetadataTx(...args),
+    buildClearMetadataTx: (...args: unknown[]) => mockBuildClearMetadataTx(...args),
     buildCancelTx: vi.fn().mockResolvedValue("cancel-xdr"),
   };
 });
@@ -1205,6 +1209,146 @@ describe("SubscriptionCard", () => {
       const status = screen.getByTestId("subscription-card-status");
       expect(status).toHaveTextContent(/⚠️ Connection dropped unexpectedly/);
       expect(status).toHaveClass("text-error");
+    });
+  });
+
+  // ── Subscription label editor (Issue #1622) ────────────────────────────────
+
+  describe("subscription label editor (#1622)", () => {
+    const renderCard = (overrides?: Partial<Subscription>) =>
+      render(
+        <SubscriptionCard
+          subscription={createMockSubscription(overrides)}
+          userKey={mockUserKey}
+          onSign={mockOnSign}
+          onRefresh={mockOnRefresh}
+        />
+      );
+
+    beforeEach(() => {
+      mockBuildSetMetadataTx.mockResolvedValue("set-metadata-xdr");
+      mockBuildClearMetadataTx.mockResolvedValue("clear-metadata-xdr");
+      mockOnSign.mockResolvedValue("test-hash");
+      mockOnRefresh.mockReset();
+    });
+
+    it("displays the current label with an edit trigger", async () => {
+      renderCard();
+      await waitFor(() => {
+        expect(screen.getByTestId("subscription-label")).toHaveTextContent("Premium Plan");
+      });
+      expect(screen.getByTestId("label-edit")).toHaveTextContent("Edit label");
+    });
+
+    it("saves a new label through set_metadata and shows the status", async () => {
+      renderCard();
+      await userEvent.click(screen.getByTestId("label-edit"));
+
+      const input = screen.getByTestId("label-input");
+      expect(input).toHaveValue("Premium Plan");
+      await userEvent.clear(input);
+      await userEvent.type(input, "Work stuff");
+      expect(screen.getByTestId("label-byte-count")).toHaveTextContent("10/64 bytes");
+
+      await userEvent.click(screen.getByTestId("label-save"));
+
+      await waitFor(() => {
+        expect(screen.getByTestId("label-status")).toHaveTextContent("Label saved.");
+      });
+      expect(mockBuildSetMetadataTx).toHaveBeenCalledWith(mockUserKey, "Work stuff");
+      expect(mockOnSign).toHaveBeenCalledWith("set-metadata-xdr");
+      expect(mockOnRefresh).toHaveBeenCalled();
+      expect(screen.getByTestId("subscription-label")).toHaveTextContent("Work stuff");
+    });
+
+    it("disables save when the draft is empty", async () => {
+      renderCard();
+      await userEvent.click(screen.getByTestId("label-edit"));
+      await userEvent.clear(screen.getByTestId("label-input"));
+
+      expect(screen.getByTestId("label-save")).toBeDisabled();
+      expect(screen.getByTestId("label-byte-count")).toHaveTextContent("0/64 bytes");
+    });
+
+    it("rejects a 65-byte label client-side with the length alert", async () => {
+      renderCard();
+      await userEvent.click(screen.getByTestId("label-edit"));
+
+      await userEvent.clear(screen.getByTestId("label-input"));
+      await userEvent.type(screen.getByTestId("label-input"), "a".repeat(65));
+
+      expect(screen.getByTestId("label-too-long")).toBeInTheDocument();
+      expect(screen.getByTestId("label-byte-count")).toHaveTextContent("65/64 bytes");
+      expect(screen.getByTestId("label-save")).toBeDisabled();
+      expect(mockBuildSetMetadataTx).not.toHaveBeenCalled();
+    });
+
+    it("counts UTF-8 bytes rather than JS characters", async () => {
+      renderCard();
+      await userEvent.click(screen.getByTestId("label-edit"));
+      await userEvent.clear(screen.getByTestId("label-input"));
+
+      // 33 × "é" = 66 UTF-8 bytes but only 33 JS characters.
+      fireEvent.change(screen.getByTestId("label-input"), {
+        target: { value: "é".repeat(33) },
+      });
+      expect(screen.getByTestId("label-byte-count")).toHaveTextContent("66/64 bytes");
+      expect(screen.getByTestId("label-too-long")).toBeInTheDocument();
+      expect(screen.getByTestId("label-save")).toBeDisabled();
+
+      // 32 × "é" = exactly 64 bytes → allowed.
+      fireEvent.change(screen.getByTestId("label-input"), {
+        target: { value: "é".repeat(32) },
+      });
+      expect(screen.getByTestId("label-byte-count")).toHaveTextContent("64/64 bytes");
+      expect(screen.queryByTestId("label-too-long")).not.toBeInTheDocument();
+      expect(screen.getByTestId("label-save")).toBeEnabled();
+    });
+
+    it("clears the label through clear_metadata", async () => {
+      renderCard();
+      await userEvent.click(screen.getByTestId("label-edit"));
+      await userEvent.click(screen.getByTestId("label-clear"));
+
+      await waitFor(() => {
+        expect(screen.getByTestId("label-status")).toHaveTextContent("Label cleared.");
+      });
+      expect(mockBuildClearMetadataTx).toHaveBeenCalledWith(mockUserKey);
+      expect(mockOnSign).toHaveBeenCalledWith("clear-metadata-xdr");
+      expect(mockOnRefresh).toHaveBeenCalled();
+      expect(screen.getByTestId("subscription-label")).toHaveTextContent("No label set");
+    });
+
+    it("surfaces the friendly error 14 message when the contract rejects the label", async () => {
+      mockBuildSetMetadataTx.mockRejectedValue(new Error("Error(Contract, #14)"));
+      renderCard();
+      await userEvent.click(screen.getByTestId("label-edit"));
+
+      await userEvent.clear(screen.getByTestId("label-input"));
+      await userEvent.type(screen.getByTestId("label-input"), "x");
+      await userEvent.click(screen.getByTestId("label-save"));
+
+      await waitFor(() => {
+        expect(screen.getByTestId("label-error")).toHaveTextContent(
+          "Label must be 64 bytes or fewer."
+        );
+      });
+      expect(mockOnSign).not.toHaveBeenCalled();
+    });
+
+    it("offers 'Add label' with a disabled save when no label is set", async () => {
+      // No label set: absent from the Subscription record.
+      renderCard({ label: undefined });
+      await waitFor(() => {
+        expect(screen.getByTestId("subscription-label")).toHaveTextContent("No label set");
+      });
+
+      const trigger = screen.getByTestId("label-edit");
+      expect(trigger).toHaveTextContent("Add label");
+
+      await userEvent.click(trigger);
+      expect(screen.getByTestId("label-save")).toBeDisabled();
+      expect(mockBuildSetMetadataTx).not.toHaveBeenCalled();
     });
   });
 });

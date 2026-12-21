@@ -1,5 +1,5 @@
 import { render, screen, fireEvent } from "@testing-library/react";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 import SubscriptionHistory from "../components/SubscriptionHistory";
 
@@ -344,5 +344,94 @@ describe("SubscriptionHistory explorer network (#1254)", () => {
   it("renders public explorer links on mainnet", async () => {
     const href = await renderOnNetwork(PUBLIC_PASSPHRASE);
     expect(href).toContain("/public/tx/");
+  });
+});
+
+// ── Subscription label in history (#1622) ─────────────────────────────────────
+
+describe("SubscriptionHistory label (#1622)", () => {
+  /** jsdom's Blob has no `.text()`; read it through FileReader instead. */
+  function readBlob(blob: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    });
+  }
+
+  let capturedBlob: Blob | null;
+  let createObjectURLSpy: ReturnType<typeof vi.fn<[Blob], string>>;
+  let anchorClickSpy: { mockRestore(): void };
+  let originalCreateObjectURL: typeof URL.createObjectURL | undefined;
+  let originalRevokeObjectURL: typeof URL.revokeObjectURL | undefined;
+
+  beforeEach(() => {
+    capturedBlob = null;
+    createObjectURLSpy = vi.fn<[Blob], string>((blob: Blob) => {
+      capturedBlob = blob;
+      return "blob:payflow-csv";
+    });
+    originalCreateObjectURL = URL.createObjectURL;
+    originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = createObjectURLSpy as unknown as typeof URL.createObjectURL;
+    URL.revokeObjectURL = vi.fn() as unknown as typeof URL.revokeObjectURL;
+    // The component triggers the download via an <a> click; stub it so jsdom
+    // does not attempt navigation.
+    anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    if (originalCreateObjectURL) URL.createObjectURL = originalCreateObjectURL;
+    else delete (URL as { createObjectURL?: unknown }).createObjectURL;
+    if (originalRevokeObjectURL) URL.revokeObjectURL = originalRevokeObjectURL;
+    else delete (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
+    anchorClickSpy.mockRestore();
+  });
+
+  function renderWithLabel(label?: string | null) {
+    defaultMock();
+    return render(<SubscriptionHistory userKey="GABC123" label={label} />);
+  }
+
+  it("shows the label chip next to the heading when one is provided", () => {
+    renderWithLabel("Premium Plan");
+    expect(screen.getByTestId("history-label")).toHaveTextContent("Premium Plan");
+  });
+
+  it("omits the label chip when no label is set", () => {
+    renderWithLabel(null);
+    expect(screen.queryByTestId("history-label")).not.toBeInTheDocument();
+    renderWithLabel(undefined);
+    expect(screen.queryByTestId("history-label")).not.toBeInTheDocument();
+  });
+
+  it("includes the label as a column in the exported CSV", async () => {
+    renderWithLabel("Premium Plan");
+
+    fireEvent.click(screen.getByRole("button", { name: /export charge history as csv/i }));
+
+    expect(createObjectURLSpy).toHaveBeenCalledTimes(1);
+    expect(capturedBlob).not.toBeNull();
+    const csv = await readBlob(capturedBlob!);
+
+    // Header keeps the Label column…
+    expect(csv).toContain('"Date","Amount (XLM)","TX Hash","Merchant","Label"');
+    // …and every row carries the subscriber's label.
+    expect(csv).toContain('"Premium Plan"');
+    expect(anchorClickSpy).toHaveBeenCalled();
+  });
+
+  it("exports an empty Label cell when no label is set", async () => {
+    renderWithLabel(null);
+
+    fireEvent.click(screen.getByRole("button", { name: /export charge history as csv/i }));
+
+    expect(capturedBlob).not.toBeNull();
+    const csv = await readBlob(capturedBlob!);
+    expect(csv).toContain('"Label"');
+    expect(csv).not.toContain('"Premium Plan"');
   });
 });
