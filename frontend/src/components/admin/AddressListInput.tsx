@@ -1,5 +1,6 @@
 import React, { useId } from "react";
 import { parseAddressList } from "../../utils/addressValidation";
+import { useI18n } from "../../i18n";
 
 interface Props {
   /** Field label rendered above the textarea */
@@ -23,9 +24,10 @@ export default function AddressListInput({
   label,
   value,
   onChange,
-  placeholder = "One Stellar address per line (G…)",
+  placeholder,
   disabled = false,
 }: Props) {
+  const { t } = useI18n();
   const id = useId();
   const descId = `${id}-desc`;
 
@@ -49,7 +51,7 @@ export default function AddressListInput({
         rows={6}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
+        placeholder={placeholder ?? t("admin.addressList.placeholder")}
         disabled={disabled}
         spellCheck={false}
         style={{ fontFamily: "monospace", resize: "vertical" }}
@@ -63,25 +65,30 @@ export default function AddressListInput({
           >
             {valid.length > 0 && (
               <li style={{ color: "var(--color-success, #22c55e)" }}>
-                ✓ {valid.length} valid address{valid.length !== 1 ? "es" : ""}
+                ✓{" "}
+                {t("admin.addressList.validCount", { count: valid.length })}
               </li>
             )}
             {invalid.length > 0 && (
               <li className="text-error">
-                ✗ {invalid.length} invalid address{invalid.length !== 1 ? "es" : ""}:
+                ✗{" "}
+                {t("admin.addressList.invalidCount", { count: invalid.length })}:
                 <ul style={{ paddingLeft: "1rem", marginTop: "2px" }}>
                   {invalid.slice(0, 5).map((addr) => (
                     <li key={addr} style={{ fontFamily: "monospace", wordBreak: "break-all" }}>
                       {addr.length > 40 ? `${addr.slice(0, 20)}…${addr.slice(-8)}` : addr}
                     </li>
                   ))}
-                  {invalid.length > 5 && <li>…and {invalid.length - 5} more</li>}
+                  {invalid.length > 5 && (
+                    <li>{t("admin.addressList.moreInvalid", { count: invalid.length - 5 })}</li>
+                  )}
                 </ul>
               </li>
             )}
             {duplicates.length > 0 && (
               <li style={{ color: "var(--color-warning, #f59e0b)" }}>
-                ⚠ {duplicates.length} duplicate{duplicates.length !== 1 ? "s" : ""} will be removed
+                ⚠{" "}
+                {t("admin.addressList.duplicatesRemoved", { count: duplicates.length })}
               </li>
             )}
           </ul>

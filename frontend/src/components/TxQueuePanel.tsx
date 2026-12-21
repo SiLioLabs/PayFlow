@@ -17,14 +17,15 @@ import {
 import { explorerTxUrl } from "../stellar";
 import CopyButton from "./CopyButton";
 import { formatTimeWithSeconds } from "../utils/format";
+import { useI18n } from "../i18n";
 
 // ── Status helpers ─────────────────────────────────────────────────────────────
 
-const STATUS_LABEL: Record<TxEntry["status"], string> = {
-  pending: "Pending",
-  submitted: "Submitted",
-  confirmed: "Confirmed",
-  failed: "Failed",
+const STATUS_LABEL_KEY: Record<TxEntry["status"], string> = {
+  pending: "tx.queue.status.pending",
+  submitted: "tx.queue.status.submitted",
+  confirmed: "tx.queue.status.confirmed",
+  failed: "tx.queue.status.failed",
 };
 
 const STATUS_CLASS: Record<TxEntry["status"], string> = {
@@ -54,6 +55,7 @@ interface TxEntryRowProps {
 }
 
 function TxEntryRow({ entry }: TxEntryRowProps) {
+  const { t } = useI18n();
   const [retrying, setRetrying] = useState(false);
   const retryCallback = entry.retry;
 
@@ -76,15 +78,17 @@ function TxEntryRow({ entry }: TxEntryRowProps) {
   const isInterrupted = entry.status === "pending" && !entry.hash;
   const showRecovery = isInterrupted || entry.status === "failed";
 
+  const statusLabel = t(STATUS_LABEL_KEY[entry.status]);
+
   return (
-    <li className="tx-queue-entry" aria-label={`Transaction: ${entry.operation}`}>
+    <li className="tx-queue-entry" aria-label={t("tx.queue.entry.ariaLabel", { operation: entry.operation })}>
       <div className="tx-queue-entry__header">
         <span className="tx-queue-entry__operation">{entry.operation}</span>
         <span
           className={`tx-queue-entry__status ${STATUS_CLASS[entry.status]}`}
-          aria-label={`Status: ${STATUS_LABEL[entry.status]}`}
+          aria-label={t("tx.queue.entry.statusAriaLabel", { status: statusLabel })}
         >
-          {STATUS_LABEL[entry.status]}
+          {statusLabel}
         </span>
       </div>
 
@@ -100,11 +104,14 @@ function TxEntryRow({ entry }: TxEntryRowProps) {
               target="_blank"
               rel="noopener noreferrer"
               className="tx-queue-entry__explorer-link text-sm"
-              aria-label={`View transaction ${entry.hash} on Stellar.Expert`}
+              aria-label={t("tx.queue.entry.viewOnExplorer", { hash: entry.hash })}
             >
               {truncateHash(entry.hash)}
             </a>
-            <CopyButton text={entry.hash} ariaLabel={`Copy transaction hash ${entry.hash}`} />
+            <CopyButton
+              text={entry.hash}
+              ariaLabel={t("tx.queue.entry.copyHash", { hash: entry.hash })}
+            />
           </span>
         )}
       </div>
@@ -114,7 +121,7 @@ function TxEntryRow({ entry }: TxEntryRowProps) {
           className="tx-queue-entry__preview-fee text-xs text-muted"
           data-testid={`tx-preview-fee-${entry.id}`}
         >
-          Estimated fee: {entry.preview.feeXlm} XLM
+          {t("tx.queue.entry.estimatedFee", { fee: entry.preview.feeXlm })}
         </p>
       )}
 
@@ -124,7 +131,7 @@ function TxEntryRow({ entry }: TxEntryRowProps) {
           role="status"
           data-testid={`tx-preview-error-${entry.id}`}
         >
-          Simulation: {entry.preview.errorMessage}
+          {t("tx.queue.entry.simulation", { message: entry.preview.errorMessage })}
           {entry.preview.errorCode && ` (${entry.preview.errorCode})`}
         </p>
       )}
@@ -136,15 +143,14 @@ function TxEntryRow({ entry }: TxEntryRowProps) {
           style={{ background: "var(--color-warning-bg)", borderColor: "var(--color-warning)" }}
         >
           <span className="text-sm" style={{ color: "var(--color-warning-text)" }}>
-            Interrupted — wallet closed before confirmation. Check explorer; if no recent tx, you
-            may retry. Retrying will re-simulate before submitting.
+            {t("tx.queue.entry.interrupted")}
           </span>
         </div>
       )}
 
       {entry.status === "failed" && (
         <div className="tx-queue-entry__error" role="alert">
-          <span className="text-sm text-error">{entry.error ?? "Unknown error"}</span>
+          <span className="text-sm text-error">{entry.error ?? t("tx.queue.entry.unknownError")}</span>
         </div>
       )}
 
@@ -158,29 +164,34 @@ function TxEntryRow({ entry }: TxEntryRowProps) {
               className="btn-secondary tx-queue-entry__retry"
               onClick={handleRetry}
               disabled={retrying}
-              aria-label={`${isInterrupted ? "Resume" : "Retry"} ${entry.operation}`}
-              title="Re-simulates before resubmitting to catch allowance/daily-limit errors"
+              aria-label={t(
+                isInterrupted ? "tx.queue.entry.resumeAriaLabel" : "tx.queue.entry.retryAriaLabel",
+                { operation: entry.operation }
+              )}
+              title={t("tx.queue.entry.retryTitle")}
             >
-              {retrying ? "Retrying…" : isInterrupted ? "Resume" : "Retry"}
+              {retrying
+                ? t("tx.queue.entry.retrying")
+                : isInterrupted
+                  ? t("tx.queue.entry.resume")
+                  : t("tx.queue.entry.retry")}
             </button>
           ) : isInterrupted ? (
-            <span className="text-sm text-muted">
-              No retry available — rebuild the transaction and try again.
-            </span>
+            <span className="text-sm text-muted">{t("tx.queue.entry.noRetryAvailable")}</span>
           ) : null}
           <button
             className="btn-secondary tx-queue-entry__discard"
             onClick={handleDiscard}
-            aria-label={`Discard ${entry.operation}`}
+            aria-label={t("tx.queue.entry.discardAriaLabel", { operation: entry.operation })}
           >
-            Discard
+            {t("tx.queue.entry.discard")}
           </button>
         </div>
       )}
 
       {(isInterrupted || entry.status === "pending") && (
         <p className="text-xs text-muted" style={{ marginTop: 4 }}>
-          ⚠ Double-submit risk: only retry if explorer shows no matching recent transaction.
+          {t("tx.queue.entry.doubleSubmitWarning")}
         </p>
       )}
     </li>
@@ -190,6 +201,7 @@ function TxEntryRow({ entry }: TxEntryRowProps) {
 // ── Main panel ────────────────────────────────────────────────────────────────
 
 export default function TxQueuePanel() {
+  const { t } = useI18n();
   const [entries, setEntries] = useState<TxEntry[]>([]);
   const [open, setOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
@@ -250,6 +262,8 @@ export default function TxQueuePanel() {
     <section
       className={`tx-queue-panel${open ? " tx-queue-panel--open" : ""}`}
       aria-label="Transaction queue"
+      aria-label={t("tx.queue.panel.ariaLabel")}
+      aria-expanded={open}
     >
       <div
         className="tx-queue-panel__live-region"
@@ -276,12 +290,17 @@ export default function TxQueuePanel() {
         onClick={handleToggle}
         aria-controls="tx-queue-list"
         aria-expanded={open}
-        aria-label={open ? "Collapse transaction queue" : "Expand transaction queue"}
+        aria-label={
+          open ? t("tx.queue.panel.collapseAriaLabel") : t("tx.queue.panel.expandAriaLabel")
+        }
       >
         <span className="tx-queue-panel__title">
-          Transactions
+          {t("tx.queue.panel.title")}
           {pendingCount > 0 && (
-            <span className="tx-queue-panel__badge" aria-label={`${pendingCount} in progress`}>
+            <span
+              className="tx-queue-panel__badge"
+              aria-label={t("tx.queue.panel.inProgressAriaLabel", { count: pendingCount })}
+            >
               {pendingCount}
             </span>
           )}
@@ -298,23 +317,26 @@ export default function TxQueuePanel() {
             <button
               className="btn-secondary tx-queue-panel__clear-all"
               onClick={handleClearAll}
-              aria-label="Clear all transactions"
+              aria-label={t("tx.queue.panel.clearAllAriaLabel")}
             >
-              Clear all
+              {t("tx.queue.panel.clearAll")}
             </button>
             <button
               className="btn-secondary tx-queue-panel__close"
               onClick={handleClose}
-              aria-label="Close transaction queue panel"
+              aria-label={t("tx.queue.panel.closeAriaLabel")}
             >
-              Close
+              {t("tx.queue.panel.close")}
             </button>
           </div>
           <p className="text-xs text-muted" style={{ padding: "8px 16px 0", margin: 0 }}>
-            Pending items survive reload. Interrupted signings stay pending until you resume or
-            discard.
+            {t("tx.queue.panel.hint")}
           </p>
-          <ul id="tx-queue-list" className="tx-queue-list" aria-label="Recent transactions">
+          <ul
+            id="tx-queue-list"
+            className="tx-queue-list"
+            aria-label={t("tx.queue.panel.listAriaLabel")}
+          >
             {entries.map((entry) => (
               <TxEntryRow key={entry.id} entry={entry} />
             ))}

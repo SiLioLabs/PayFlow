@@ -1,13 +1,16 @@
-import React, { useMemo, useRef, useState } from "react";
-import { useContractEvents } from "../hooks/useContractEvents";
+import React, { useState } from "react";
 import { ChargeEvent } from "../types";
 import { STROOPS_PER_XLM } from "../constants";
 import { explorerTxUrl, NETWORK_PASSPHRASE } from "../stellar";
 import Spinner from "./Spinner";
 import CopyButton from "./CopyButton";
-import { ChargeHistorySkeleton } from "./Skeleton";
 import ChargeReceipt from "./ChargeReceipt";
 import { formatDate } from "../utils/format";
+import { useSubscriptionHistory } from "../hooks/useSubscriptionHistory";
+import { exportToCsv, truncateHash } from "../utils/subscriptionHistory";
+import { SubscriptionHistoryFilterPanel } from "./SubscriptionHistoryFilterPanel";
+import { SubscriptionHistoryStates } from "./SubscriptionHistoryStates";
+import { useI18n } from "../i18n";
 
 interface Props {
   userKey: string;
@@ -32,8 +35,8 @@ function csvCell(value: string): string {
  * Build a CSV string from charge events and trigger a browser download.
  * Columns: Date, Amount (XLM), TX Hash, Merchant
  */
-function exportToCsv(events: ChargeEvent[]): void {
-  const header = ["Date", "Amount (XLM)", "TX Hash", "Merchant"].map(csvCell).join(",");
+function exportToCsv(events: ChargeEvent[], headers: string[]): void {
+  const header = headers.map(csvCell).join(",");
 
   const rows = events.map((event) => {
     const date = event.date.toISOString().slice(0, 10); // YYYY-MM-DD, locale-independent
@@ -78,14 +81,17 @@ function hasActiveFilters(f: FilterState): boolean {
  * Validates the filter combination and returns a user-facing error string
  * or null if everything is fine.
  */
-function validateFilters(f: FilterState): string | null {
+function validateFilters(
+  f: FilterState,
+  t: (key: string) => string
+): string | null {
   if (f.startDate && f.endDate && f.startDate > f.endDate) {
-    return "Start date must be on or before end date.";
+    return t("cards.history.errorDateRange");
   }
   const min = parseFloat(f.minXlm);
   const max = parseFloat(f.maxXlm);
   if (f.minXlm && f.maxXlm && !isNaN(min) && !isNaN(max) && min > max) {
-    return "Min amount must be less than or equal to max amount.";
+    return t("cards.history.errorAmountRange");
   }
   return null;
 }
@@ -118,28 +124,42 @@ function applyFilters(events: ChargeEvent[], f: FilterState): ChargeEvent[] {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export default function SubscriptionHistory({ userKey }: Props) {
+  const { t } = useI18n();
   const {
-    events: contractEvents,
     loading,
     error,
     refresh,
     loadMore,
     hasMore,
-  } = useContractEvents("charged", userKey);
-
-  // Cache of the last successfully fetched events for stale-while-revalidate.
-  const cachedEventsRef = useRef<ChargeEvent[]>([]);
-
-  // Client-side pagination state.
-  const [page, setPage] = useState(1);
+    filters,
+    filterError,
+    hasActiveFilters,
+    displayEvents,
+    filteredEvents,
+    pageEvents,
+    pageStart,
+    safePage,
+    totalPages,
+    hasData,
+    handleFilterChange,
+    clearFilters,
+    setPage,
+  } = useSubscriptionHistory(userKey);
 
   // Receipt modal state: holds the event whose receipt is currently open.
   const [receiptEvent, setReceiptEvent] = useState<ChargeEvent | null>(null);
 
+  if (!hasData) {
+    return (
+      <SubscriptionHistoryStates
+        loading={loading}
+        error={error}
+        onRetry={refresh}
+      />
   // Filter state — persists while component is mounted.
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
 
-  const filterError = validateFilters(filters);
+  const filterError = validateFilters(filters, t);
 
   // Memoize the sorted event array — re-sorts only when the raw array reference changes.
   const allEvents = useMemo<ChargeEvent[]>(() => {
@@ -215,9 +235,9 @@ export default function SubscriptionHistory({ userKey }: Props) {
     return (
       <div className="card" aria-busy="true">
         <h3 className="subscription-card__title" style={{ marginBottom: "var(--space-4)" }}>
-          Charge History
+          {t("cards.history.title")}
         </h3>
-        <p className="sr-only">Loading charge history</p>
+        <p className="sr-only">{t("cards.history.loading")}</p>
         <div className="charge-history-list" role="list">
           <ChargeHistorySkeleton />
           <ChargeHistorySkeleton />
@@ -230,13 +250,13 @@ export default function SubscriptionHistory({ userKey }: Props) {
   if (!hasData && error) {
     return (
       <div className="card" role="alert" aria-live="assertive">
-        <h3 className="subscription-card__title">Charge History</h3>
+        <h3 className="subscription-card__title">{t("cards.history.title")}</h3>
         <div className="error-state" style={{ padding: "var(--space-4) 0" }}>
           <p style={{ color: "var(--color-danger)", marginBottom: "var(--space-3)" }}>
-            Unable to load charge history.
+            {t("cards.history.loadError")}
           </p>
           <button onClick={refresh} className="btn-primary">
-            Retry
+            {t("cards.history.retry")}
           </button>
         </div>
       </div>
@@ -246,9 +266,9 @@ export default function SubscriptionHistory({ userKey }: Props) {
   if (!hasData) {
     return (
       <div className="card">
-        <h3 className="subscription-card__title">Charge History</h3>
+        <h3 className="subscription-card__title">{t("cards.history.title")}</h3>
         <p className="no-sub-text" style={{ padding: "var(--space-4) 0" }}>
-          No charges yet. Your subscription billing history will appear here.
+          {t("cards.history.empty")}
         </p>
       </div>
     );
@@ -266,19 +286,35 @@ export default function SubscriptionHistory({ userKey }: Props) {
         }}
       >
         <h3 className="subscription-card__title" style={{ margin: 0 }}>
-          Charge History
+          {t("cards.history.title")}
         </h3>
         <button
           className="btn-secondary"
-          onClick={() => exportToCsv(filteredEvents)}
+          onClick={() =>
+            exportToCsv(filteredEvents, [
+              t("cards.history.csvDate"),
+              t("cards.history.csvAmount"),
+              t("cards.history.csvTxHash"),
+              t("cards.history.csvMerchant"),
+            ])
+          }
           disabled={filteredEvents.length === 0}
-          aria-label="Export charge history as CSV"
-          title="Download charge history as a CSV file"
+          aria-label={t("cards.history.exportAria")}
+          title={t("cards.history.exportTitle")}
         >
-          Export CSV
+          {t("cards.history.exportCsv")}
         </button>
       </div>
 
+      <SubscriptionHistoryFilterPanel
+        filters={filters}
+        filterError={filterError}
+        hasActiveFilters={hasActiveFilters}
+        filteredCount={filteredEvents.length}
+        totalCount={displayEvents.length}
+        onFilterChange={handleFilterChange}
+        onClearFilters={clearFilters}
+      />
       {/* ── Filter panel ───────────────────────────────────────────────────── */}
       <div
         className="history-filters"
@@ -292,14 +328,14 @@ export default function SubscriptionHistory({ userKey }: Props) {
           borderRadius: "var(--radius-md, 8px)",
           border: "1px solid var(--color-border)",
         }}
-        aria-label="Filter charge history"
+        aria-label={t("cards.history.filterAria")}
       >
         {/* Date range */}
         <div
           style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", alignItems: "center" }}
         >
           <label style={{ fontSize: "0.8rem", fontWeight: 500 }}>
-            From
+            {t("cards.history.from")}
             <input
               type="date"
               data-testid="filter-start-date"
@@ -314,11 +350,11 @@ export default function SubscriptionHistory({ userKey }: Props) {
                 color: "var(--color-text)",
                 fontSize: "0.8rem",
               }}
-              aria-label="Filter start date"
+              aria-label={t("cards.history.filterStartDateAria")}
             />
           </label>
           <label style={{ fontSize: "0.8rem", fontWeight: 500 }}>
-            To
+            {t("cards.history.to")}
             <input
               type="date"
               data-testid="filter-end-date"
@@ -333,7 +369,7 @@ export default function SubscriptionHistory({ userKey }: Props) {
                 color: "var(--color-text)",
                 fontSize: "0.8rem",
               }}
-              aria-label="Filter end date"
+              aria-label={t("cards.history.filterEndDateAria")}
             />
           </label>
         </div>
@@ -343,7 +379,7 @@ export default function SubscriptionHistory({ userKey }: Props) {
           style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", alignItems: "center" }}
         >
           <label style={{ fontSize: "0.8rem", fontWeight: 500 }}>
-            Min XLM
+            {t("cards.history.minXlm")}
             <input
               type="number"
               data-testid="filter-min-xlm"
@@ -362,11 +398,11 @@ export default function SubscriptionHistory({ userKey }: Props) {
                 color: "var(--color-text)",
                 fontSize: "0.8rem",
               }}
-              aria-label="Filter minimum amount in XLM"
+              aria-label={t("cards.history.filterMinAria")}
             />
           </label>
           <label style={{ fontSize: "0.8rem", fontWeight: 500 }}>
-            Max XLM
+            {t("cards.history.maxXlm")}
             <input
               type="number"
               data-testid="filter-max-xlm"
@@ -385,7 +421,7 @@ export default function SubscriptionHistory({ userKey }: Props) {
                 color: "var(--color-text)",
                 fontSize: "0.8rem",
               }}
-              aria-label="Filter maximum amount in XLM"
+              aria-label={t("cards.history.filterMaxAria")}
             />
           </label>
         </div>
@@ -398,7 +434,7 @@ export default function SubscriptionHistory({ userKey }: Props) {
             onClick={clearFilters}
             style={{ fontSize: "0.8rem", padding: "4px 10px" }}
           >
-            Clear filters
+            {t("cards.history.clearFilters")}
           </button>
         )}
       </div>
@@ -430,8 +466,10 @@ export default function SubscriptionHistory({ userKey }: Props) {
           }}
           aria-live="polite"
         >
-          Showing {filteredEvents.length} of {displayEvents.length} charge
-          {displayEvents.length !== 1 ? "s" : ""}
+          {t("cards.history.showingCount")
+            .replace("{filtered}", String(filteredEvents.length))
+            .replace("{total}", String(displayEvents.length))
+            .replace("{plural}", displayEvents.length !== 1 ? "s" : "")}
         </p>
       )}
 
@@ -446,26 +484,26 @@ export default function SubscriptionHistory({ userKey }: Props) {
             opacity: 0.7,
           }}
           aria-live="polite"
-          aria-label="Refreshing charge history"
+          aria-label={t("cards.history.refreshingAria")}
         >
           <Spinner />
-          <span style={{ fontSize: "0.8rem" }}>Refreshing…</span>
+          <span style={{ fontSize: "0.8rem" }}>{t("cards.history.refreshing")}</span>
         </div>
       )}
 
       {/* Empty state after filtering */}
-      {filteredEvents.length === 0 && hasActiveFilters(filters) && !filterError && (
+      {filteredEvents.length === 0 && hasActiveFilters && !filterError && (
         <div
           data-testid="filter-empty-state"
           style={{ padding: "var(--space-4) 0", textAlign: "center" }}
         >
-          <p className="no-sub-text">No charges match the current filters.</p>
+          <p className="no-sub-text">{t("cards.history.filterEmpty")}</p>
           <button
             className="btn-secondary"
             onClick={clearFilters}
             style={{ marginTop: "var(--space-2)" }}
           >
-            Clear filters
+            {t("cards.history.clearFilters")}
           </button>
         </div>
       )}
@@ -507,7 +545,7 @@ export default function SubscriptionHistory({ userKey }: Props) {
                 }}
               >
                 <span className="merchant-row__address" style={{ fontSize: "0.875rem" }}>
-                  To: {truncateHash(event.merchant)}
+                  {t("cards.history.toMerchant").replace("{merchant}", truncateHash(event.merchant))}
                 </span>
                 <div style={{ display: "flex", alignItems: "center", gap: "var(--space-1)" }}>
                   <a
@@ -525,10 +563,13 @@ export default function SubscriptionHistory({ userKey }: Props) {
                     className="btn-secondary"
                     style={{ fontSize: "0.75rem", padding: "2px 8px" }}
                     onClick={() => setReceiptEvent(event)}
-                    aria-label={`View receipt for charge on ${formatDate(event.date)}`}
+                    aria-label={t("cards.history.receiptAria").replace(
+                      "{date}",
+                      formatDate(event.date)
+                    )}
                     data-testid={`view-receipt-${pageStart + index}`}
                   >
-                    Receipt
+                    {t("cards.history.receipt")}
                   </button>
                 </div>
               </div>
@@ -540,7 +581,7 @@ export default function SubscriptionHistory({ userKey }: Props) {
       {hasMore && (
         <div style={{ textAlign: "center", padding: "var(--space-4) 0" }}>
           <button onClick={loadMore} className="btn-secondary" disabled={loading}>
-            Load more
+            {t("cards.history.loadMore")}
           </button>
         </div>
       )}
@@ -560,22 +601,24 @@ export default function SubscriptionHistory({ userKey }: Props) {
             className="btn-secondary"
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             disabled={safePage <= 1}
-            aria-label="Previous page"
+            aria-label={t("cards.history.previousAria")}
           >
-            Previous
+            {t("cards.history.previous")}
           </button>
 
           <span data-testid="history-page-info" style={{ fontSize: "0.875rem" }}>
-            Page {safePage} of {totalPages}
+            {t("cards.history.pageInfo")
+              .replace("{page}", String(safePage))
+              .replace("{total}", String(totalPages))}
           </span>
 
           <button
             className="btn-secondary"
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             disabled={safePage >= totalPages}
-            aria-label="Next page"
+            aria-label={t("cards.history.nextAria")}
           >
-            Next
+            {t("cards.history.next")}
           </button>
         </div>
       )}

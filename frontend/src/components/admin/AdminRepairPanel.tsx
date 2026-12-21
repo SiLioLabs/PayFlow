@@ -28,6 +28,7 @@ import { useAdmin } from "../../hooks/useAdmin";
 import { useSubscription } from "../../hooks/useSubscription";
 import { useTransaction } from "../../hooks/useTransaction";
 import { useToast } from "../../hooks/useToast";
+import { useI18n } from "../../i18n";
 import AddressInput from "../AddressInput";
 import ConfirmModal from "../ConfirmModal";
 import Spinner from "../Spinner";
@@ -55,6 +56,7 @@ function ViolationList({ items, prefix }: { items: string[]; prefix: string }) {
 }
 
 export default function AdminRepairPanel({ adminKey, onSign, gatePassed = true }: Props) {
+  const { t } = useI18n();
   const { isAdmin, adminAddress, loading: adminLoading, error: adminError } = useAdmin(adminKey);
   const { toasts, addToast, removeToast, pauseToast, resumeToast } = useToast();
   const repairTx = useTransaction();
@@ -88,7 +90,7 @@ export default function AdminRepairPanel({ adminKey, onSign, gatePassed = true }
   const runValidation = useCallback(async () => {
     const trimmed = userAddress.trim();
     if (!StrKey.isValidEd25519PublicKey(trimmed)) {
-      setValidationError("Enter a valid Stellar public key (G…).");
+      setValidationError(t("admin.repair.invalidAddress"));
       return;
     }
 
@@ -135,9 +137,9 @@ export default function AdminRepairPanel({ adminKey, onSign, gatePassed = true }
       setRepairResultCount(fixedCount);
 
       if (fixedCount != null) {
-        addToast(`Repair successful. Fixed inconsistencies: ${fixedCount}`, "success", hash);
+        addToast(t("admin.repair.toastSuccessWithCount", { count: fixedCount }), "success", hash);
       } else {
-        addToast("Repair transaction confirmed.", "success", hash);
+        addToast(t("admin.repair.toastSuccess"), "success", hash);
       }
 
       setSubscriptionRefresh((n: number) => n + 1);
@@ -145,7 +147,7 @@ export default function AdminRepairPanel({ adminKey, onSign, gatePassed = true }
       await refreshSubscription();
     } catch (e: unknown) {
       const msg = friendlyError(e instanceof Error ? e.message : String(e));
-      addToast(`Repair failed: ${msg}`, "error");
+      addToast(t("admin.repair.toastFailed", { error: msg }), "error");
     }
   }
 
@@ -160,10 +162,10 @@ export default function AdminRepairPanel({ adminKey, onSign, gatePassed = true }
 
       <header className="mb-4">
         <h3 id="subscription-repair-heading" className="text-lg font-semibold">
-          Subscription Repair
+          {t("admin.repair.heading")}
         </h3>
         <p className="text-sm text-muted">
-          Diagnose corrupted subscription records and execute authorized on-chain repairs.
+          {t("admin.repair.description")}
         </p>
       </header>
 
@@ -177,24 +179,24 @@ export default function AdminRepairPanel({ adminKey, onSign, gatePassed = true }
           <span>🔒</span>
           <span>
             {!gatePassed
-              ? "Configuration gate failed. Repair actions are disabled."
+              ? t("admin.repair.gateFailed")
               : adminError
                 ? adminError
                 : adminAddress
-                  ? "Connected wallet is not the contract admin. Repair actions are disabled."
-                  : "Admin credentials could not be verified. Repair actions are disabled."}
+                  ? t("admin.repair.notAdmin")
+                  : t("admin.repair.unverified")}
           </span>
         </div>
       )}
 
       {isAdmin && (
         <p className="text-sm text-muted mb-4">
-          Signed in as contract admin <code className="text-xs">{adminAddress?.slice(0, 8)}…</code>
+          {t("admin.repair.signedInAs")} <code className="text-xs">{adminAddress?.slice(0, 8)}…</code>
         </p>
       )}
 
       <div className="form-group mb-4">
-        <AddressInput label="Subscriber address" value={userAddress} onChange={setUserAddress} />
+        <AddressInput label={t("admin.repair.subscriberAddress")} value={userAddress} onChange={setUserAddress} />
         {/* Re-running while a request is in flight is intentionally allowed:
             `latestValidationSeqRef` discards the stale response. Native
             `disabled` would make that race guard unreachable from the UI. */}
@@ -209,10 +211,10 @@ export default function AdminRepairPanel({ adminKey, onSign, gatePassed = true }
           {validationPhase === "loading" ? (
             <span className="flex gap-2 items-center">
               <Spinner size="sm" />
-              Validating…
+              {t("admin.repair.validating")}
             </span>
           ) : (
-            "Validate subscription"
+            t("admin.repair.validateButton")
           )}
         </button>
       </div>
@@ -224,7 +226,7 @@ export default function AdminRepairPanel({ adminKey, onSign, gatePassed = true }
           data-testid="repair-empty-state"
           aria-live="polite"
         >
-          Enter a subscriber address and run validation to inspect on-chain integrity.
+          {t("admin.repair.emptyState")}
         </p>
       )}
 
@@ -236,10 +238,10 @@ export default function AdminRepairPanel({ adminKey, onSign, gatePassed = true }
           data-testid="repair-validation-error"
           style={{ borderColor: "var(--color-danger)" }}
         >
-          <h4 className="text-base font-semibold mb-2">Validation Error</h4>
+          <h4 className="text-base font-semibold mb-2">{t("admin.repair.validationErrorHeading")}</h4>
           <p className="text-sm text-error mb-3">{validationError}</p>
           <button type="button" className="btn-secondary" onClick={runValidation}>
-            Retry validation
+            {t("admin.repair.retryValidation")}
           </button>
         </div>
       )}
@@ -250,7 +252,7 @@ export default function AdminRepairPanel({ adminKey, onSign, gatePassed = true }
           {hasFailures ? (
             <>
               <h4 className="text-base font-semibold mb-2" style={{ color: "var(--color-danger)" }}>
-                Subscription Validation Failed
+                {t("admin.repair.validationFailedHeading")}
               </h4>
               <ul className="subscription-repair-panel__violations">
                 {validationMessages.map((message) => (
@@ -261,7 +263,7 @@ export default function AdminRepairPanel({ adminKey, onSign, gatePassed = true }
               {report.missingRecords.length > 0 && (
                 <details className="mb-3 mt-3">
                   <summary className="text-sm font-medium cursor-pointer">
-                    Missing records ({report.missingRecords.length})
+                    {t("admin.repair.missingRecords", { count: report.missingRecords.length })}
                   </summary>
                   <ViolationList items={report.missingRecords} prefix="missing" />
                 </details>
@@ -270,7 +272,7 @@ export default function AdminRepairPanel({ adminKey, onSign, gatePassed = true }
               {report.invalidStateTransitions.length > 0 && (
                 <details className="mb-3">
                   <summary className="text-sm font-medium cursor-pointer">
-                    Invalid state transitions ({report.invalidStateTransitions.length})
+                    {t("admin.repair.invalidTransitions", { count: report.invalidStateTransitions.length })}
                   </summary>
                   <ViolationList items={report.invalidStateTransitions} prefix="transition" />
                 </details>
@@ -279,7 +281,7 @@ export default function AdminRepairPanel({ adminKey, onSign, gatePassed = true }
               {report.corruptedReferences.length > 0 && (
                 <details className="mb-3">
                   <summary className="text-sm font-medium cursor-pointer">
-                    Corrupted references ({report.corruptedReferences.length})
+                    {t("admin.repair.corruptedReferences", { count: report.corruptedReferences.length })}
                   </summary>
                   <ViolationList items={report.corruptedReferences} prefix="ref" />
                 </details>
@@ -291,14 +293,14 @@ export default function AdminRepairPanel({ adminKey, onSign, gatePassed = true }
                 disabled={!canRepair}
                 aria-disabled={!canRepair}
                 onClick={() => setShowRepairConfirm(true)}
-                title={!isAdmin ? "Contract admin wallet required" : undefined}
+                title={!isAdmin ? t("admin.repair.adminWalletRequired") : undefined}
               >
-                {repairTx.status === "pending" ? "Repairing…" : "Repair subscription"}
+                {repairTx.status === "pending" ? t("admin.repair.repairing") : t("admin.repair.repairButton")}
               </button>
 
               {!isAdmin && (
                 <p className="text-sm text-muted mt-2">
-                  Repair requires authorization from the contract admin wallet.
+                  {t("admin.repair.repairRequiresAdmin")}
                 </p>
               )}
             </>
@@ -308,10 +310,10 @@ export default function AdminRepairPanel({ adminKey, onSign, gatePassed = true }
                 className="text-base font-semibold mb-2"
                 style={{ color: "var(--color-success)" }}
               >
-                Subscription validation passed
+                {t("admin.repair.validationPassedHeading")}
               </h4>
               <p className="text-sm text-muted">
-                No structural inconsistencies were detected for this address.
+                {t("admin.repair.validationPassedDescription")}
               </p>
             </>
           )}
@@ -322,15 +324,15 @@ export default function AdminRepairPanel({ adminKey, onSign, gatePassed = true }
               style={{ background: "var(--color-success-bg)", color: "var(--color-success-text)" }}
               role="status"
             >
-              <strong>Repair successful</strong>
-              <p className="text-sm mb-0 mt-1">Fixed inconsistencies: {repairResultCount}</p>
+              <strong>{t("admin.repair.repairSuccessful")}</strong>
+              <p className="text-sm mb-0 mt-1">{t("admin.repair.fixedInconsistencies", { count: repairResultCount })}</p>
             </div>
           )}
 
           {validatedAddress && subscription && (
             <details className="mt-4">
               <summary className="text-sm font-medium cursor-pointer">
-                Current subscription state
+                {t("admin.repair.currentState")}
               </summary>
               <pre className="text-xs mt-2 overflow-auto">
                 {JSON.stringify(subscription, null, 2)}
@@ -342,7 +344,7 @@ export default function AdminRepairPanel({ adminKey, onSign, gatePassed = true }
 
       {showRepairConfirm && (
         <ConfirmModal
-          message={`Repair subscription data for ${validatedAddress}? This submits an on-chain recovery transaction.`}
+          message={t("admin.repair.confirmMessage", { address: validatedAddress ?? "" })}
           onConfirm={performRepair}
           onCancel={() => setShowRepairConfirm(false)}
         />
