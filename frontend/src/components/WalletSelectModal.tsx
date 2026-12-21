@@ -2,6 +2,8 @@ import React, { useEffect, useState, useRef, useCallback } from "react";
 import { WalletAdapter } from "../services/wallets/WalletAdapter";
 import type { WalletStatus } from "../hooks/useWalletStatus";
 import { useFocusTrap } from "../hooks/useFocusTrap";
+import { storage, STORAGE_KEYS } from "../services/storage";
+import { useI18n } from "../i18n";
 
 interface WalletSelectModalProps {
   adapters: WalletAdapter[];
@@ -21,12 +23,17 @@ export default function WalletSelectModal({
   const [installedAdapters, setInstalledAdapters] = useState<
     { adapter: WalletAdapter; installed: boolean }[]
   >(() => adapters.map((adapter) => ({ adapter, installed: true })));
-  const [lastAttemptedAdapter, setLastAttemptedAdapter] = useState<WalletAdapter | null>(null);
+  const [lastAttemptedAdapter, setLastAttemptedAdapter] = useState<WalletAdapter | null>(() => {
+    const lastId = storage.get<string>(STORAGE_KEYS.WALLET_LAST_SELECTED);
+    if (!lastId) return null;
+    return adapters.find((adapter) => adapter.id === lastId) ?? null;
+  });
   const [isChecking, setIsChecking] = useState(adapters.length > 0);
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
 
   const modalRef = useRef<HTMLDivElement>(null);
   useFocusTrap(modalRef, true, onClose);
+  const { t } = useI18n();
 
   const checkAdapters = useCallback(() => {
     let mounted = true;
@@ -66,19 +73,19 @@ export default function WalletSelectModal({
         setIsChecking(false);
 
         if (failures === adapters.length && adapters.length > 0) {
-          setDiscoveryError("Failed to detect available wallets.");
+          setDiscoveryError(t("wallet.select.discoveryFailedMessage"));
         }
       })
       .catch(() => {
         if (!mounted) return;
         setIsChecking(false);
-        setDiscoveryError("Failed to check wallet availability.");
+        setDiscoveryError(t("wallet.select.discoveryCheckFailedMessage"));
       });
 
     return () => {
       mounted = false;
     };
-  }, [adapters]);
+  }, [adapters, t]);
 
   useEffect(() => {
     return checkAdapters();
@@ -86,6 +93,7 @@ export default function WalletSelectModal({
 
   function handleSelect(adapter: WalletAdapter) {
     setLastAttemptedAdapter(adapter);
+    storage.set(STORAGE_KEYS.WALLET_LAST_SELECTED, adapter.id);
     onSelect(adapter);
   }
 
@@ -103,8 +111,10 @@ export default function WalletSelectModal({
         aria-modal="true"
         aria-labelledby="wallet-modal-title"
       >
-        <h3 id="wallet-modal-title" className="text-xl font-bold mb-4">Connect Wallet</h3>
-        <p className="text-muted mb-4">Select a wallet to connect to PayFlow.</p>
+        <h3 id="wallet-modal-title" className="text-xl font-bold mb-4">
+          {t("wallet.select.title")}
+        </h3>
+        <p className="text-muted mb-4">{t("wallet.select.description")}</p>
 
         {/* Discovery error state with retry */}
         {discoveryError && (
@@ -121,7 +131,7 @@ export default function WalletSelectModal({
             data-testid="wallet-discovery-error"
           >
             <p style={{ color: "var(--color-danger-text)", fontSize: "13px", marginBottom: "8px" }}>
-              <strong>Discovery Failed:</strong> {discoveryError}
+              <strong>{t("wallet.select.discoveryFailedLabel")}</strong> {discoveryError}
             </p>
             <button
               className="btn-secondary"
@@ -129,7 +139,7 @@ export default function WalletSelectModal({
               style={{ fontSize: "12px", padding: "6px 12px" }}
               data-testid="wallet-discovery-retry-button"
             >
-              Retry Check
+              {t("wallet.select.retryCheck")}
             </button>
           </div>
         )}
@@ -149,7 +159,7 @@ export default function WalletSelectModal({
             data-testid="wallet-connection-error"
           >
             <p style={{ color: "var(--color-danger-text)", fontSize: "13px", marginBottom: "8px" }}>
-              <strong>Connection Failed:</strong> {error}
+              <strong>{t("wallet.select.connectionFailedLabel")}</strong> {error}
             </p>
             {retryAdapter && (
               <button
@@ -157,9 +167,9 @@ export default function WalletSelectModal({
                 onClick={() => handleSelect(retryAdapter)}
                 style={{ fontSize: "12px", padding: "6px 12px" }}
                 data-testid="wallet-retry-button"
-                aria-label={`Retry connecting to ${retryAdapter.name}`}
+                aria-label={t("wallet.select.retryAriaLabel", { name: retryAdapter.name })}
               >
-                Retry
+                {t("wallet.select.retry")}
               </button>
             )}
           </div>
@@ -187,13 +197,13 @@ export default function WalletSelectModal({
                   <span className="font-semibold">{adapter.name}</span>
                   {isConnecting && lastAttemptedAdapter?.id === adapter.id && (
                     <span className="text-muted" style={{ fontSize: "0.875rem" }}>
-                      (Connecting...)
+                      {t("wallet.select.connecting")}
                     </span>
                   )}
                 </div>
                 {!installed && (
                   <span className="badge badge-warning" style={{ fontSize: "0.75rem" }}>
-                    Not Installed
+                    {t("wallet.select.notInstalled")}
                   </span>
                 )}
               </button>
@@ -213,7 +223,7 @@ export default function WalletSelectModal({
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        Get {adapter.name}
+                        {t("wallet.select.getWallet", { name: adapter.name })}
                       </a>
                     </>
                   )}
@@ -223,19 +233,19 @@ export default function WalletSelectModal({
           ))}
           {isChecking && installedAdapters.length === 0 && (
             <p className="text-muted text-center py-4" role="status">
-              Checking for available wallets...
+              {t("wallet.select.checking")}
             </p>
           )}
           {!isChecking && installedAdapters.length === 0 && !discoveryError && (
             <p className="text-muted text-center py-4" role="status">
-              No wallets available.
+              {t("wallet.select.noWallets")}
             </p>
           )}
         </div>
 
         <div className="modal-actions">
           <button className="btn-secondary" onClick={onClose} disabled={isConnecting}>
-            Cancel
+            {t("wallet.select.cancel")}
           </button>
         </div>
       </div>

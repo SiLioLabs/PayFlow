@@ -10,6 +10,8 @@ declare global {
   }
 }
 
+const RABET_NOT_FOUND = "Rabet wallet not found. Install it from rabet.io";
+
 export class RabetAdapter implements WalletAdapter {
   id = "rabet";
   name = "Rabet";
@@ -23,10 +25,16 @@ export class RabetAdapter implements WalletAdapter {
 
   async connect(): Promise<string> {
     if (!window.rabet) {
-      throw new Error("Rabet wallet not found. Install it from rabet.io");
+      throw new Error(RABET_NOT_FOUND);
     }
-    await window.rabet.connect();
-    return window.rabet.getPublicKey();
+    try {
+      await window.rabet.connect();
+      return await window.rabet.getPublicKey();
+    } catch (err) {
+      throw new Error(
+        `Rabet connection failed: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
   }
 
   async disconnect(): Promise<void> {
@@ -34,8 +42,19 @@ export class RabetAdapter implements WalletAdapter {
   }
 
   async signTransaction(xdr: string, networkPassphrase?: string): Promise<string> {
-    if (!window.rabet) throw new Error("Rabet not available");
+    if (!window.rabet) {
+      throw new Error(RABET_NOT_FOUND);
+    }
+    if (!xdr) {
+      throw new Error("Rabet signTransaction requires a transaction XDR");
+    }
     const network = networkPassphrase?.includes("Test SDF") ? "testnet" : "public";
-    return window.rabet.signTransaction({ xdr, network });
+    try {
+      return await window.rabet.signTransaction({ xdr, network });
+    } catch (err) {
+      throw new Error(
+        `Rabet signing failed: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
   }
 }

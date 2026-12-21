@@ -79,6 +79,12 @@ fn test_top_merchants_tie_breaking_and_limit() {
     let top1 = client.get_top_merchants_by_subs(&1u32);
     assert_eq!(top1.len(), 1);
     assert_eq!(top1.get(0).unwrap(), (m1.clone(), 1u32));
+
+    // A requested limit larger than the merchant index returns all entries.
+    let top3 = client.get_top_merchants_by_subs(&3u32);
+    assert_eq!(top3.len(), 2);
+    assert_eq!(top3.get(0).unwrap(), (m1.clone(), 1u32));
+    assert_eq!(top3.get(1).unwrap(), (m2.clone(), 1u32));
 }
 
 #[test]
