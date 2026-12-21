@@ -280,7 +280,7 @@ fn test_charge_history_page_overflow_inputs_and_trim_boundary() {
 
     env.as_contract(&contract_id, || {
         for timestamp in 1..=12 {
-            subscription_history::record_charge(&env, &user, timestamp);
+            subscription_history::record_charge(&env, &user, timestamp, 0, 0);
         }
     });
 
@@ -296,12 +296,78 @@ fn test_charge_history_page_overflow_inputs_and_trim_boundary() {
     assert_eq!(wide_page.get(10).unwrap(), 12);
 
     env.as_contract(&contract_id, || {
-        subscription_history::record_charge(&env, &user, 13);
+        subscription_history::record_charge(&env, &user, 13, 0, 0);
     });
     let after_trim = client.get_charge_history_page(&user, &0, &u32::MAX, &true);
     assert_eq!(after_trim.len(), 12);
     assert_eq!(after_trim.get(0).unwrap(), 2);
     assert_eq!(after_trim.get(11).unwrap(), 13);
+}
+
+#[test]
+fn test_charge_history_detailed_records_amount_and_fee() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+
+    let interval: u64 = 86400;
+    let amount: i128 = 1_0000000;
+    client.subscribe(
+        &user,
+        &merchant,
+        &amount,
+        &interval,
+        &token_addr,
+        &None,
+        &None,
+    );
+
+    env.ledger().with_mut(|l| {
+        l.timestamp += interval + 1;
+    });
+    client.charge(&user);
+
+    let detailed = client.get_charge_history_detailed(&user);
+    assert_eq!(detailed.len(), 1);
+    let record = detailed.get(0).unwrap();
+    assert_eq!(record.timestamp, env.ledger().timestamp());
+    assert_eq!(record.amount, amount);
+    assert_eq!(record.fee, 0);
+
+    // Compatibility getter still returns timestamps only.
+    let timestamps = client.get_charge_history(&user);
+    assert_eq!(timestamps.len(), 1);
+    assert_eq!(timestamps.get(0).unwrap(), record.timestamp);
+}
+
+#[test]
+fn test_charge_history_detailed_falls_back_to_legacy_timestamps() {
+    let (env, contract_id, _token_addr, user, _merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+
+    env.as_contract(&contract_id, || {
+        let mut legacy: Vec<u64> = Vec::new(&env);
+        legacy.push_back(100);
+        legacy.push_back(200);
+        env.storage()
+            .persistent()
+            .set(&DataKey::ChargeHistory(user.clone()), &legacy);
+    });
+
+    let detailed = client.get_charge_history_detailed(&user);
+    assert_eq!(detailed.len(), 2);
+    let first = detailed.get(0).unwrap();
+    assert_eq!(first.timestamp, 100);
+    assert_eq!(first.amount, 0);
+    assert_eq!(first.fee, 0);
+    let second = detailed.get(1).unwrap();
+    assert_eq!(second.timestamp, 200);
+    assert_eq!(second.amount, 0);
+    assert_eq!(second.fee, 0);
+
+    let timestamps = client.get_charge_history(&user);
+    assert_eq!(timestamps.len(), 2);
+    assert_eq!(timestamps.get(0).unwrap(), 100);
+    assert_eq!(timestamps.get(1).unwrap(), 200);
 }
 
 #[test]

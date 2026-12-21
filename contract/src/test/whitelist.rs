@@ -750,6 +750,65 @@ fn test_freeze_unfreeze_freeze_emits_exactly_three_events() {
 
 /// freeze → freeze → unfreeze → unfreeze emits exactly 2 events.
 #[test]
+fn test_merchant_profile_set_and_get_roundtrip() {
+    let (env, contract_id, _token_addr, _user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+
+    assert!(client.get_merchant_profile(&merchant).is_none());
+
+    let name = soroban_sdk::String::from_str(&env, "Acme Coffee");
+    let metadata_hash = soroban_sdk::String::from_str(&env, "sha256:abc123");
+    client.set_merchant_profile(&merchant, &name, &metadata_hash);
+
+    let profile = client.get_merchant_profile(&merchant).unwrap();
+    assert_eq!(profile.name, name);
+    assert_eq!(profile.metadata_hash, metadata_hash);
+}
+
+#[test]
+fn test_set_merchant_profile_rejects_name_over_cap() {
+    let (env, contract_id, _token_addr, _user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+
+    let long_name = soroban_sdk::String::from_str(&env, &"a".repeat(65));
+    let metadata_hash = soroban_sdk::String::from_str(&env, "sha256:abc123");
+    let result = client.try_set_merchant_profile(&merchant, &long_name, &metadata_hash);
+    assert_eq!(
+        result,
+        Err(Ok(soroban_sdk::Error::from_contract_error(62)))
+    );
+}
+
+#[test]
+fn test_set_merchant_profile_rejects_metadata_hash_over_cap() {
+    let (env, contract_id, _token_addr, _user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+
+    let name = soroban_sdk::String::from_str(&env, "Acme Coffee");
+    let long_hash = soroban_sdk::String::from_str(&env, &"b".repeat(129));
+    let result = client.try_set_merchant_profile(&merchant, &name, &long_hash);
+    assert_eq!(
+        result,
+        Err(Ok(soroban_sdk::Error::from_contract_error(63)))
+    );
+}
+
+#[test]
+fn test_merchant_profile_emits_event() {
+    let (env, contract_id, _token_addr, _user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+
+    let name = soroban_sdk::String::from_str(&env, "Acme Coffee");
+    let metadata_hash = soroban_sdk::String::from_str(&env, "sha256:abc123");
+    client.set_merchant_profile(&merchant, &name, &metadata_hash);
+
+    let events = contract_events(&env);
+    let (_, topics, _) = events.get(events.len() - 1).unwrap();
+    let topic_symbol: Symbol = topics.get(0).unwrap().try_into_val(&env).unwrap();
+    assert_eq!(topic_symbol, Symbol::new(&env, "merchant_profile_set"));
+}
+
+#[test]
 fn test_freeze_freeze_unfreeze_unfreeze_emits_two_events() {
     let (env, contract_id, _token_addr, _user, merchant) = setup();
     let client = FlowPayClient::new(&env, &contract_id);

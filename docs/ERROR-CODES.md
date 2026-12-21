@@ -82,8 +82,10 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 60   | `PauseExceedsMaxDuration`   | Limit / timing | `pause_until` expiry is more than `max_pause_seconds` away |
 | 61   | `InvalidEndCondition`       | Validation   | `subscribe_with_end_conditions` with `max_cycles = 0` or `end_at` not in the future |
 | 62   | `AmountBelowMinimum`        | Validation   | Recurring or pay-per-use amount below the configured floor |
-| 62   | `PauseReasonTooLong`        | Validation   | Contract pause reason > 128 bytes |
 | 63   | `PendingProposalExpired`    | State        | `commit_fee` after the pending fee proposal's TTL elapsed |
+| 64   | `PauseReasonTooLong`        | Validation   | Contract pause reason > 128 bytes |
+| 65   | `MerchantNameTooLong`       | Validation   | `set_merchant_profile` display name longer than 64 bytes |
+| 66   | `MerchantMetadataHashTooLong` | Validation | `set_merchant_profile` metadata hash longer than 128 bytes |
 
 ## ContractError / ContractErrorExt split
 
@@ -1066,19 +1068,17 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 1. Use `max_cycles >= 1` and an `end_at` later than the current ledger time.
 2. Call `subscribe_with_end_conditions` again.
 
-### 62 — `PauseReasonTooLong`
+### 62 — `AmountBelowMinimum`
 
 | Field               | Detail |
 | ------------------- | ------ |
-| **When it occurs**  | `pause_contract_with_reason` or `set_paused_as_with_reason(..., paused = true)` receives a `Some(reason)` longer than `MAX_PAUSE_REASON_BYTES` (128 bytes). |
-| **Immediate cause** | The optional operator reason would exceed the same byte length cap as a merchant freeze reason. |
+| **When it occurs**  | A recurring amount or pay-per-use payment is below the configured `get_min_amount()` floor. |
+| **Immediate cause** | The amount is lower than the administrator-configured contract-wide minimum (default: 1 token base unit). |
 
 **Recovery steps**
 
-1. Shorten the reason to at most 128 bytes (UTF-8 byte length, not character count).
-2. Resubmit the pause call, or pass `null` to omit the reason.
-
-**Prevention:** Keep incident notes in the incident record and pass only a short summary on-chain; `get_pause_reason` returns the stored reason.
+1. Read `get_min_amount()` and submit an amount at least that large.
+2. For an existing subscription, ask the admin to update its recurring amount if it should meet a newly raised floor.
 
 ### 63 — `PendingProposalExpired`
 
@@ -1095,19 +1095,43 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 
 **Prevention:** Do not stage a fee proposal until the collector, bps, and bounds review are ready. Re-proposing overwrites the marker and restarts the TTL window.
 
----
-
-### 62 — `AmountBelowMinimum`
+### 64 — `PauseReasonTooLong`
 
 | Field               | Detail |
 | ------------------- | ------ |
-| **When it occurs**  | A recurring amount or pay-per-use payment is below the configured `get_min_amount()` floor. |
-| **Immediate cause** | The amount is lower than the administrator-configured contract-wide minimum (default: 1 token base unit). |
+| **When it occurs**  | `pause_contract_with_reason` or `set_paused_as_with_reason(..., paused = true)` receives a `Some(reason)` longer than `MAX_PAUSE_REASON_BYTES` (128 bytes). |
+| **Immediate cause** | The optional operator reason would exceed the same byte length cap as a merchant freeze reason. |
 
 **Recovery steps**
 
-1. Read `get_min_amount()` and submit an amount at least that large.
-2. For an existing subscription, ask the admin to update its recurring amount if it should meet a newly raised floor.
+1. Shorten the reason to at most 128 bytes (UTF-8 byte length, not character count).
+2. Resubmit the pause call, or pass `null` to omit the reason.
+
+**Prevention:** Keep incident notes in the incident record and pass only a short summary on-chain; `get_pause_reason` returns the stored reason.
+
+### 65 — `MerchantNameTooLong`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `set_merchant_profile` is called with a display name longer than 64 bytes. |
+| **Immediate cause** | The profile name exceeds `MAX_MERCHANT_NAME_LEN`. |
+
+**Recovery steps**
+
+1. Shorten the display name to 64 bytes or fewer.
+2. Call `set_merchant_profile` again.
+
+### 66 — `MerchantMetadataHashTooLong`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `set_merchant_profile` is called with a metadata hash longer than 128 bytes. |
+| **Immediate cause** | The metadata hash exceeds `MAX_MERCHANT_METADATA_HASH_LEN`. |
+
+**Recovery steps**
+
+1. Shorten the metadata pointer (for example, use a hash or short URL) to 128 bytes or fewer.
+2. Call `set_merchant_profile` again.
 
 ---
 
@@ -1117,7 +1141,7 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 | -------------- | ------------------------------------------------------------ | ----------------------------- |
 | Auth / access  | 8, 10, 22, 57                                                | User + admin                  |
 | State          | 1, 4, 5, 7, 16, 17, 18, 21, 23, 24, 30, 36, 41, 42, 44, 45, 50, 51, 52, 56, 58, 63 | Deployer, user, admin, keeper |
-| Validation     | 2, 3, 11, 12, 13, 14, 19, 26, 27, 29, 32, 33, 34, 35, 38, 39, 46, 47, 48, 53, 54, 55, 59, 61, 62 | Client / admin tooling   |
+| Validation     | 2, 3, 11, 12, 13, 14, 19, 26, 27, 29, 32, 33, 34, 35, 38, 39, 46, 47, 48, 53, 54, 55, 59, 61, 62, 64, 65, 66 | Client / admin tooling   |
 | Limit / timing | 6, 9, 15, 20, 25, 28, 40, 49, 60                             | Keeper + user                 |
 
 ---

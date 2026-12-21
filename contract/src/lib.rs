@@ -2590,6 +2590,14 @@ impl FlowPay {
         subscription_history::get_charge_history_count(&env, &user)
     }
 
+    /// Returns the last (up to 12) charge records for a subscriber, ordered
+    /// oldest -> newest. Each record carries `timestamp`, gross `amount`, and
+    /// protocol `fee`. Legacy entries migrated from the timestamp-only schema
+    /// read back with `amount = 0, fee = 0`.
+    pub fn get_charge_history_detailed(env: Env, user: Address) -> Vec<ChargeRecord> {
+        subscription_history::get_charge_history_detailed(&env, &user)
+    }
+
     // ─────────────────────────────────────────────────────────────
     // Protocol stats
     // ─────────────────────────────────────────────────────────────

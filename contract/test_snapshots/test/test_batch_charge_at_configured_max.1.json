@@ -1111,7 +1111,7 @@
               "key": {
                 "vec": [
                   {
-                    "symbol": "ChargeHistory"
+                    "symbol": "ChargeHistoryV2"
                   },
                   {
                     "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOLZM"
@@ -1122,7 +1122,32 @@
               "val": {
                 "vec": [
                   {
-                    "u64": "86401"
+                    "map": [
+                      {
+                        "key": {
+                          "symbol": "amount"
+                        },
+                        "val": {
+                          "i128": "10000000"
+                        }
+                      },
+                      {
+                        "key": {
+                          "symbol": "fee"
+                        },
+                        "val": {
+                          "i128": "0"
+                        }
+                      },
+                      {
+                        "key": {
+                          "symbol": "timestamp"
+                        },
+                        "val": {
+                          "u64": "86401"
+                        }
+                      }
+                    ]
                   }
                 ]
               }
@@ -1142,7 +1167,7 @@
               "key": {
                 "vec": [
                   {
-                    "symbol": "ChargeHistory"
+                    "symbol": "ChargeHistoryV2"
                   },
                   {
                     "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAARQG5"
@@ -1153,7 +1178,32 @@
               "val": {
                 "vec": [
                   {
-                    "u64": "86401"
+                    "map": [
+                      {
+                        "key": {
+                          "symbol": "amount"
+                        },
+                        "val": {
+                          "i128": "10000000"
+                        }
+                      },
+                      {
+                        "key": {
+                          "symbol": "fee"
+                        },
+                        "val": {
+                          "i128": "0"
+                        }
+                      },
+                      {
+                        "key": {
+                          "symbol": "timestamp"
+                        },
+                        "val": {
+                          "u64": "86401"
+                        }
+                      }
+                    ]
                   }
                 ]
               }
@@ -1173,7 +1223,7 @@
               "key": {
                 "vec": [
                   {
-                    "symbol": "ChargeHistory"
+                    "symbol": "ChargeHistoryV2"
                   },
                   {
                     "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATYON"
@@ -1184,7 +1234,32 @@
               "val": {
                 "vec": [
                   {
-                    "u64": "86401"
+                    "map": [
+                      {
+                        "key": {
+                          "symbol": "amount"
+                        },
+                        "val": {
+                          "i128": "10000000"
+                        }
+                      },
+                      {
+                        "key": {
+                          "symbol": "fee"
+                        },
+                        "val": {
+                          "i128": "0"
+                        }
+                      },
+                      {
+                        "key": {
+                          "symbol": "timestamp"
+                        },
+                        "val": {
+                          "u64": "86401"
+                        }
+                      }
+                    ]
                   }
                 ]
               }
@@ -1204,7 +1279,7 @@
               "key": {
                 "vec": [
                   {
-                    "symbol": "ChargeHistory"
+                    "symbol": "ChargeHistoryV2"
                   },
                   {
                     "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVAX5"
@@ -1215,7 +1290,32 @@
               "val": {
                 "vec": [
                   {
-                    "u64": "86401"
+                    "map": [
+                      {
+                        "key": {
+                          "symbol": "amount"
+                        },
+                        "val": {
+                          "i128": "10000000"
+                        }
+                      },
+                      {
+                        "key": {
+                          "symbol": "fee"
+                        },
+                        "val": {
+                          "i128": "0"
+                        }
+                      },
+                      {
+                        "key": {
+                          "symbol": "timestamp"
+                        },
+                        "val": {
+                          "u64": "86401"
+                        }
+                      }
+                    ]
                   }
                 ]
               }
@@ -1235,7 +1335,7 @@
               "key": {
                 "vec": [
                   {
-                    "symbol": "ChargeHistory"
+                    "symbol": "ChargeHistoryV2"
                   },
                   {
                     "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAXI7N"
@@ -1246,7 +1346,32 @@
               "val": {
                 "vec": [
                   {
-                    "u64": "86401"
+                    "map": [
+                      {
+                        "key": {
+                          "symbol": "amount"
+                        },
+                        "val": {
+                          "i128": "10000000"
+                        }
+                      },
+                      {
+                        "key": {
+                          "symbol": "fee"
+                        },
+                        "val": {
+                          "i128": "0"
+                        }
+                      },
+                      {
+                        "key": {
+                          "symbol": "timestamp"
+                        },
+                        "val": {
+                          "u64": "86401"
+                        }
+                      }
+                    ]
                   }
                 ]
               }

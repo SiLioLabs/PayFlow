@@ -109,6 +109,7 @@ This document tracks the current public contract surface in [contract/src/lib.rs
   - [get\_subscription\_label](#get_subscription_label)
   - [clear\_metadata](#clear_metadata)
   - [get\_charge\_history](#get_charge_history)
+  - [get\_charge\_history\_detailed](#get_charge_history_detailed)
   - [get\_protocol\_stats](#get_protocol_stats)
   - [pause\_contract](#pause_contract)
   - [unpause\_contract](#unpause_contract)
@@ -350,6 +351,8 @@ pub enum DataKey {
   SchemaVersion,
   SubscriptionMeta(Address),
   ChargeHistory(Address),
+  ChargeHistoryV2(Address),
+  MerchantProfile(Address),
   GlobalVolumeWindow,
   ContractPaused,
   MinInterval,
@@ -2623,6 +2626,24 @@ CLI example:
 soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_charge_history --user <USER_ADDRESS>
 ```
 
+### `get_charge_history_detailed`
+
+```
+get_charge_history_detailed(env: Env, user: Address) -> Vec<ChargeRecord>
+```
+
+Auth: none.
+
+Returns: `Vec<ChargeRecord>`, the subscriber's most recent charges (at most 12, oldest first). Each `ChargeRecord` is `{ timestamp: u64, amount: i128, fee: i128 }`: the ledger timestamp, the gross amount charged, and the protocol fee booked for that charge.
+
+For subscribers still on the legacy timestamp-only schema, or for entries converted by the v4 → v5 migration, `amount` and `fee` are `0` because those values were never stored. `get_charge_history` and `get_charge_history_page` continue to return timestamps only.
+
+CLI example:
+
+```bash
+soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_charge_history_detailed --user <USER_ADDRESS>
+```
+
 ### `get_protocol_stats`
 
 > Summary: Returns a snapshot of all protocol-level state in a single call.
@@ -2667,7 +2688,7 @@ pause_contract_with_reason(env: Env, reason: Option<String>)
 
 Auth: admin only. Returns: `()`.
 
-`reason` is optional (`null` to omit) and must be at most 128 bytes; longer values fail with `PauseReasonTooLong` (62). On success the reason, acting admin, and ledger timestamp are stored as instance state, returned by [`get_pause_reason`](#get_pause_reason), and included in the `contract_paused` event payload.
+`reason` is optional (`null` to omit) and must be at most 128 bytes; longer values fail with `PauseReasonTooLong` (64). On success the reason, acting admin, and ledger timestamp are stored as instance state, returned by [`get_pause_reason`](#get_pause_reason), and included in the `contract_paused` event payload.
 
 CLI example:
 
@@ -2862,7 +2883,7 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_charge_histo
 
 #### Pagination Guide
 
-`ChargeHistory(user)` is a `Vec<u64>` of up to 12 charge timestamps, stored **oldest → newest**. Every successful `charge()` appends a timestamp; once the vector holds 12 entries, the next append drops entry `0` (the oldest) before pushing the new one. In other words, storage itself is the ring buffer — `get_charge_history_page` slices whatever is currently in it (in ascending or descending order). There is no separate "total charge count" stored anywhere; the longest history you can ever page through is 12 entries, because older charges are physically gone.
+Schema v5 stores charge history under `ChargeHistoryV2(user)` as a `Vec<ChargeRecord>` of up to 12 entries, stored **oldest → newest**. Every successful `charge()` appends `{ timestamp, amount, fee }`; once the vector holds 12 entries, the next append drops entry `0` (the oldest) before pushing the new one. Legacy `ChargeHistory(user)` (`Vec<u64>` timestamps) is still read for unmigrated subscribers, mapped to records with `amount = 0, fee = 0`, and is removed by the v4 → v5 migration or the next charge. `get_charge_history` / `get_charge_history_page` project these records to timestamps; `get_charge_history_detailed` returns the records. In other words, storage itself is the ring buffer — paging slices whatever is currently in it (in ascending or descending order). There is no separate "total charge count" stored anywhere; the longest history you can ever page through is 12 entries, because older charges are physically gone.
 
 **Slicing algorithm (from [`subscription_history.rs`](../contract/src/subscription_history.rs)):**
 
@@ -3118,6 +3139,8 @@ The following contract methods are smaller configuration, lookup, maintenance, o
 | `set_merchant_fee_recipient` | Merchant | Sets the merchant's custom protocol-fee recipient. |
 | `get_merchant_fee_recipient` | None | Reads a merchant's custom protocol-fee recipient, if set. |
 | `get_merchant_freeze_reason` | None | Returns a merchant's recorded freeze reason, if any. |
+| `set_merchant_profile` | Merchant | Sets or replaces the merchant's optional on-chain profile. |
+| `get_merchant_profile` | None | Returns the merchant's on-chain profile, if set. |
 | `get_merchant_revenue_day_page` | None | Returns a bounded page of daily merchant revenue. |
 | `get_next_charge_batch` | None | Returns the next page of charge-eligible subscribers for a keeper. |
 | `extend_subscriber_index_ttl` | Admin | Extends storage TTLs for the subscriber index. |
@@ -3127,7 +3150,8 @@ The following contract methods are smaller configuration, lookup, maintenance, o
 | `get_subscription_health` | None | Returns health indicators for a subscriber's subscription. |
 | `get_merchant_sub_counts` | None | Returns subscriber counts for multiple merchants. |
 | `get_referral` | None | Compatibility alias for `get_referrer`. |
-| `get_charge_history_count` | None | Returns the number of retained charge timestamps. |
+| `get_charge_history_count` | None | Returns the number of retained charge entries. |
+| `get_charge_history_detailed` | None | Returns retained charge records with timestamp, gross amount and protocol fee. |
 | `prune_charge_history` | Admin | Clears a subscriber's charge history. |
 | `get_global_volume_cap` | None | Returns the effective global hourly volume cap. |
 | `get_global_volume_window` | None | Returns accumulated volume and the current window start. |

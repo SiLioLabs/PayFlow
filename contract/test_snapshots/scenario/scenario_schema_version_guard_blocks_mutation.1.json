@@ -624,7 +624,7 @@
               "key": {
                 "vec": [
                   {
-                    "symbol": "MigratedToV4"
+                    "symbol": "MigratedToV5"
                   },
                   {
                     "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITA4"
@@ -651,7 +651,7 @@
               "key": {
                 "vec": [
                   {
-                    "symbol": "MigratedToV4"
+                    "symbol": "MigratedToV5"
                   },
                   {
                     "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDR4"
@@ -1089,7 +1089,7 @@
                       "key": {
                         "vec": [
                           {
-                            "symbol": "MigratedToV4Count"
+                            "symbol": "MigratedToV5Count"
                           }
                         ]
                       },
@@ -1106,7 +1106,7 @@
                         ]
                       },
                       "val": {
-                        "u32": 4
+                        "u32": 5
                       }
                     },
                     {

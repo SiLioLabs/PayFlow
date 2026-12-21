@@ -347,20 +347,35 @@ fn temporary_ttl(_env: &Env, _key: &DataKey) -> u32 {
 pub fn get_storage_footprint(env: &Env, user: &Address) -> StorageFootprint {
     let mut entries = Vec::new(env);
 
-    let mut push_persistent = |name: &str, key: DataKey| {
+    fn push_persistent(env: &Env, entries: &mut Vec<StorageEntryFootprint>, name: &str, key: DataKey) {
         entries.push_back(StorageEntryFootprint {
             key: Symbol::new(env, name),
             present: env.storage().persistent().has(&key),
             ttl_ledgers: persistent_ttl(env, &key),
         });
-    };
-    push_persistent("subscription", subscription_key(env, user));
-    push_persistent("referral", DataKey::Referral(user.clone()));
-    push_persistent("metadata", DataKey::SubscriptionMeta(user.clone()));
-    push_persistent("charge_history", DataKey::ChargeHistory(user.clone()));
-    push_persistent("index_slot", DataKey::SubscriberIndexSlot(user.clone()));
-    push_persistent("pause_expiry", DataKey::PauseExpiry(user.clone()));
-    push_persistent("terms", DataKey::SubscriptionTerms(user.clone()));
+    }
+    push_persistent(env, &mut entries, "subscription", subscription_key(env, user));
+    push_persistent(env, &mut entries, "referral", DataKey::Referral(user.clone()));
+    push_persistent(env, &mut entries, "metadata", DataKey::SubscriptionMeta(user.clone()));
+
+    // Charge history has two on-chain shapes during the v4 -> v5 transition:
+    // legacy `ChargeHistory` (Vec<u64>) and `ChargeHistoryV2`
+    // (Vec<ChargeRecord>). Report them as one logical per-user entry.
+    let legacy_history = DataKey::ChargeHistory(user.clone());
+    let detailed_history = DataKey::ChargeHistoryV2(user.clone());
+    let has_detailed = env.storage().persistent().has(&detailed_history);
+    entries.push_back(StorageEntryFootprint {
+        key: Symbol::new(env, "charge_history"),
+        present: has_detailed || env.storage().persistent().has(&legacy_history),
+        ttl_ledgers: if has_detailed {
+            persistent_ttl(env, &detailed_history)
+        } else {
+            persistent_ttl(env, &legacy_history)
+        },
+    });
+    push_persistent(env, &mut entries, "index_slot", DataKey::SubscriberIndexSlot(user.clone()));
+    push_persistent(env, &mut entries, "pause_expiry", DataKey::PauseExpiry(user.clone()));
+    push_persistent(env, &mut entries, "terms", DataKey::SubscriptionTerms(user.clone()));
 
     // `last_charge` and `last_skip` share one underlying `BillingState` key, so
     // their presence flags read the inner options while reporting that key's

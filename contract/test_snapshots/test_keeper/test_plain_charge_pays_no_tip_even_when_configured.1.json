@@ -354,7 +354,7 @@
               "key": {
                 "vec": [
                   {
-                    "symbol": "ChargeHistory"
+                    "symbol": "ChargeHistoryV2"
                   },
                   {
                     "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOLZM"
@@ -365,7 +365,32 @@
               "val": {
                 "vec": [
                   {
-                    "u64": "1003601"
+                    "map": [
+                      {
+                        "key": {
+                          "symbol": "amount"
+                        },
+                        "val": {
+                          "i128": "10000000"
+                        }
+                      },
+                      {
+                        "key": {
+                          "symbol": "fee"
+                        },
+                        "val": {
+                          "i128": "500000"
+                        }
+                      },
+                      {
+                        "key": {
+                          "symbol": "timestamp"
+                        },
+                        "val": {
+                          "u64": "1003601"
+                        }
+                      }
+                    ]
                   }
                 ]
               }
@@ -1018,7 +1043,7 @@
                         ]
                       },
                       "val": {
-                        "u32": 4
+                        "u32": 5
                       }
                     },
                     {

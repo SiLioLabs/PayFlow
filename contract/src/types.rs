@@ -148,6 +148,15 @@ pub enum DataKey {
     ContractPauseInfo,
     // Ledger sequence at which a `PendingFee` proposal expires; instance storage
     PendingFeeExpiresAt,
+    // Feature: detailed charge-history records (issue #1597)
+    ChargeHistoryV2(Address),
+    // Optional on-chain merchant profile (issue #1599)
+    MerchantProfile(Address),
+    // Feature: paged schema migration v4 -> v5 (charge history). Per-account
+    // marker and counter, separate from the v4 subscription-id migration so a
+    // contract that already holds v4 markers can still migrate to v5.
+    MigratedToV5(Address),
+    MigratedToV5Count,
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -182,6 +191,8 @@ pub const GLOBAL_MAX_VOLUME_PER_HOUR: i128 = 50_000_000_000_000; // 50 trillion 
 pub const HOUR_IN_SECONDS: u64 = 3600;
 pub const MAX_AMOUNT: i128 = 100_000_000_000;
 pub const MAX_SUBSCRIPTION_AMOUNT: i128 = 100_000_000_000_000;
+pub const MAX_MERCHANT_NAME_LEN: u32 = 64;
+pub const MAX_MERCHANT_METADATA_HASH_LEN: u32 = 128;
 /// Maximum permitted subscription billing interval in seconds (400 years).
 ///
 /// Rationale: `last_charged + interval` and `last_charged + interval + grace_period`
@@ -280,6 +291,26 @@ pub struct LastChargeRecord {
     pub net: i128,
     /// Ledger timestamp at which the charge executed.
     pub charged_at: u64,
+}
+
+/// One charge-history entry: the timestamp plus the gross amount charged and
+/// the protocol fee booked for that charge. Stored under
+/// `DataKey::ChargeHistoryV2` (schema v5). Legacy `Vec<u64>` entries under
+/// `DataKey::ChargeHistory` read back with `amount = 0, fee = 0` until migrated.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChargeRecord {
+    pub timestamp: u64,
+    pub amount: i128,
+    pub fee: i128,
+}
+
+/// Optional on-chain merchant profile (issue #1599).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MerchantProfile {
+    pub name: String,
+    pub metadata_hash: String,
 }
 
 /// One per-subscriber storage key in the rent footprint returned by

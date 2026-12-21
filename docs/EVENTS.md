@@ -1002,6 +1002,32 @@ Events related to merchant management.
   }
   ```
 
+### merchant_profile_set
+
+- **Trigger**: `set_merchant_profile(merchant, name, metadata_hash)`
+- **Topic keys**: `["merchant_profile_set", merchant_address]`
+- **Payload schema**:
+  ```rust
+  {
+    merchant: Address,
+    name: String,          // display name, max 64 bytes
+    metadata_hash: String, // off-chain metadata pointer, max 128 bytes
+    ledger_sequence: u32
+  }
+  ```
+- **JSON example**:
+  ```json
+  {
+    "topic": ["merchant_profile_set", "GDEF...ABC"],
+    "data": {
+      "merchant": "GDEF...ABC",
+      "name": "Acme Coffee",
+      "metadata_hash": "sha256:9f86d081...",
+      "ledger_sequence": 12345
+    }
+  }
+  ```
+
 ### merchant_revenue_reset
 
 - **Trigger**: `reset_merchant_revenue()` (admin operation)
@@ -1023,7 +1049,6 @@ Events related to merchant management.
     }
   }
   ```
-
 ### merchant_revenue_pruned
 
 - **Trigger**: `prune_merchant_revenue_days()` (admin operation)

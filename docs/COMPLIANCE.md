@@ -119,7 +119,7 @@ Useful for proving _current_ terms, not historical charges.
 
 ### Step 4 — Cross-check recent charge timestamps on-chain
 
-Contract storage keeps at most the last **12** charge timestamps per subscriber (`get_charge_history` / `get_charge_history_page`). That list has **no** amounts, fees, or transaction hashes. Use it only as a quick “were they charged recently?” check — not as the full journal. Details: [API.md](./API.md) charge-history sections.
+Contract storage keeps at most the last **12** charge entries per subscriber (`get_charge_history_detailed`, new in schema v5) with timestamp, gross amount and protocol fee. `get_charge_history` / `get_charge_history_page` still return timestamps only. Entries migrated from schema v4 carry `amount = 0` and `fee = 0` because those values were never stored. There are still no transaction hashes. Details: [API.md](./API.md) charge-history sections.
 
 ### Step 5 — Assemble the audit package
 
