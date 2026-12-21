@@ -11,7 +11,6 @@ A detailed breakdown of the PayFlow repository as tracked in git. Compared again
 ```
 PayFlow/
 ├── .husky/              # Git hooks (pre-commit, pre-push)
-├── .kiro/               # Spec notes under .kiro/specs/
 ├── contract/            # Soroban smart contract (Rust)
 ├── vesting/             # Academy vesting contract (Rust)
 ├── deployments/         # deploy-pipeline config + manifest
@@ -35,7 +34,7 @@ PayFlow/
 └── …                    # Additional tracked root notes/scripts (see Root files)
 ```
 
-Checked-in directories: `contract/`, `deployments/`, `docs/`, `frontend/`, `scripts/`, `tests/`, `.husky/`, `.kiro/`. There is no tracked `.github/` workflow tree in this repository at documentation time.
+Checked-in directories: `contract/`, `deployments/`, `docs/`, `frontend/`, `scripts/`, `tests/`, `.husky/`. There is no tracked `.github/` workflow tree in this repository at documentation time.
 
 ---
 
@@ -243,6 +242,7 @@ docs/
 ├── CONTRIBUTING-FRONTEND.md
 ├── DAILY-LIMITS.md
 ├── DEPLOYMENT.md
+├── design/                  # Design notes, each with an implementation status
 ├── ERROR-CODES.md
 ├── EVENT-DRIVEN-GUIDE.md
 ├── EVENTS.md

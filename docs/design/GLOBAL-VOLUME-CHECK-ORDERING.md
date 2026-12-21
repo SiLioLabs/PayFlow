@@ -1,6 +1,72 @@
-# Global Volume Check Ordering - Bugfix Design
+# Design: Global Volume Check Ordering
 
-## Overview
+> **Status: Implemented** (reviewed against `master` for issue #1683)
+>
+> The global hourly volume check runs before any token transfer, via a checks-effects-interactions layout rather than the literal reordering this design described.
+
+**Evidence**
+
+- `charge_exec::execute_charge` plans the fee split, calls `check_and_update_global_volume(env, sub.amount)`, performs its state writes, and defers the token interaction to `settle_subscription_charge` as the last step (`contract/src/charge_exec.rs`).
+- `pay_per_use` calls `check_and_update_global_volume(env, amount)` after `plan_pay_per_use` and calls `settle_pay_per_use` last (`contract/src/lib.rs`). `multi_subscription.rs` uses the same check.
+- Breaching the cap panics with `GlobalVolumeExceeded` (#28). Tests in `contract/src/test/daily_limit.rs` cover reaching the cap exactly, exceeding it by one stroop, and window rollover. `contract/src/test/scenario.rs` covers a charge that breaches a lowered cap.
+- The cap is now configurable: `set_global_volume_cap`, `get_global_volume_cap` and `get_global_volume_window` exist, and enforcement reads `effective_global_volume_cap` (an override, else the compile-time constant).
+
+**Differences from this design**
+
+- The cap is no longer only the `GLOBAL_MAX_VOLUME_PER_HOUR` constant; an admin override takes precedence.
+- Token movement is isolated in `settle_*` helpers (issue #1434), so "no transfer before the check" holds structurally. The check is not the first statement of the function; fee accrual in the plan step precedes it, and the Soroban host reverts all writes when the call panics.
+
+The sections below are the original bugfix requirements and design, kept as the rationale for the ordering.
+
+## Bugfix requirements
+
+### Introduction
+
+The PayFlow contract performs hourly volume capacity checks via `check_and_update_global_volume()` to enforce the `GLOBAL_MAX_VOLUME_PER_HOUR` (50 trillion stroops) limit. Currently, this check runs **AFTER** token transfers in both `charge()` and `pay_per_use()` paths. When the cap is breached, a panic occurs after transfers have already been initiated, violating fail-closed expectations. The fix reorders checks to run **BEFORE** any token transfers, ensuring atomic fail-closed behavior and alignment between simulate/execute paths.
+
+### Bug Analysis
+
+#### Current Behavior (Defect)
+
+1.1 WHEN attempting a charge that would exceed the hourly volume cap THEN the system transfers tokens to the merchant before checking the cap, then panics after transfer attempt, resulting in inconsistent state and violated fail-closed expectations
+
+1.2 WHEN attempting a pay-per-use transaction that would exceed the hourly volume cap THEN the system transfers tokens (and protocol fees to the fee collector if applicable) before checking the cap, then panics, leaving partial transfers in-flight
+
+1.3 WHEN the volume cap is breached in `charge()` path THEN the `execute_charge()` function is called even though the transaction fails, causing additional state mutations after cap panic
+
+1.4 WHEN operating at or near the exact hourly capacity THEN transfer attempts may partially commit before cap check rejects them, creating race conditions between cap enforcement and token movement
+
+#### Expected Behavior (Correct)
+
+2.1 WHEN attempting a charge that would exceed the hourly volume cap THEN the system SHALL check capacity and reject before any token transfer is initiated, transferring zero tokens and panicking with `GlobalVolumeExceeded`
+
+2.2 WHEN attempting a pay-per-use transaction that would exceed the hourly volume cap THEN the system SHALL check capacity and reject before any token transfer (merchant or fee transfer) is initiated, transferring zero tokens and panicking with `GlobalVolumeExceeded`
+
+2.3 WHEN a charge would exceed the cap THEN the system SHALL NOT call `execute_charge()` and SHALL NOT mutate subscription state, allowing the transaction to fail atomically before any state changes
+
+2.4 WHEN the accumulated volume plus the requested amount exactly equals the cap THEN the system SHALL permit the charge and update volume, accepting it at the boundary
+
+2.5 WHEN the accumulated volume plus the requested amount exceeds the cap by one stroops THEN the system SHALL reject the charge before any transfer and panic with `GlobalVolumeExceeded`
+
+#### Unchanged Behavior (Regression Prevention)
+
+3.1 WHEN a charge is within capacity THEN the system SHALL CONTINUE TO transfer the full subscription amount to the merchant and record it in revenue tracking
+
+3.2 WHEN a pay-per-use with protocol fees is within capacity THEN the system SHALL CONTINUE TO transfer fees to the fee collector and the remaining amount to the merchant as before
+
+3.3 WHEN the hourly window boundary is crossed (current_time >= window_start + HOUR_IN_SECONDS) THEN the system SHALL CONTINUE TO reset accumulated_volume to zero and start a new window
+
+3.4 WHEN multiple charges are attempted within the same hour THEN the system SHALL CONTINUE TO accumulate volumes correctly, rejecting only when the cumulative total exceeds the cap
+
+3.5 WHEN a subscription is charged successfully THEN the system SHALL CONTINUE TO update `last_charged`, record charge history, emit events, and maintain all existing side effects
+
+3.6 WHEN a pay-per-use is successful THEN the system SHALL CONTINUE TO record spending limits, merchant revenue, daily limits, and emit events as before
+
+3.7 WHEN the contract is paused THEN the system SHALL CONTINUE TO reject all charge and pay-per-use attempts before any cap check or transfer
+
+## Design
+
+### Overview
 
 The PayFlow contract's hourly volume capacity check (`GLOBAL_MAX_VOLUME_PER_HOUR = 50 trillion stroops`) currently runs **AFTER** token transfers in both `charge()` and `pay_per_use()` paths. When the cap is exceeded, transfers have already been initiated before rejection occurs, violating fail-closed semantics and creating inconsistent state.
 
@@ -9,7 +75,7 @@ This design reorders volume checks to execute **BEFORE** any token transfers, en
 - Consistency between simulate and execute paths
 - Clear separation: capacity reserve before transfers, window updates only on success
 
-## Glossary
+### Glossary
 
 - **Bug_Condition (C)**: Inputs where token transfers occur before global volume capacity is verified
 - **Property (P)**: Correct behavior when cap is enforced: checks occur atomically before transfers
@@ -23,9 +89,9 @@ This design reorders volume checks to execute **BEFORE** any token transfers, en
 - **HOUR_IN_SECONDS**: Constant = 3600, defines window rollover interval
 - **execute_charge()**: Function in `contract/src/charge_exec.rs` that handles post-transfer bookkeeping
 
-## Bug Details
+### Bug Details
 
-### Bug Condition
+#### Bug Condition
 
 The bug manifests when a user attempts a charge or pay-per-use transaction that would exceed the `GLOBAL_MAX_VOLUME_PER_HOUR` cap. The system is either not correctly checking the cap before transfer initiation, or is allowing token movement to begin before enforcing the constraint.
 
@@ -42,7 +108,7 @@ FUNCTION isBugCondition(input)
 END FUNCTION
 ```
 
-### Examples
+#### Examples
 
 **Example 1: Over-cap charge (defective behavior)**
 - Current window accumulated volume: 49.5T stroops
@@ -68,9 +134,9 @@ END FUNCTION
 - Expected: Reject before transfer
 - Actual (edge case): Should reject
 
-## Expected Behavior
+### Expected Behavior
 
-### Preservation Requirements
+#### Preservation Requirements
 
 **Unchanged Behaviors:**
 
@@ -86,7 +152,7 @@ END FUNCTION
 
 All transactions where `new_volume <= GLOBAL_MAX_VOLUME_PER_HOUR` should be completely unaffected by this fix. All window rollover calculations, event emission, revenue tracking, and subscription state updates for successful charges shall remain unchanged.
 
-## Hypothesized Root Cause
+### Hypothesized Root Cause
 
 Based on the bug description, the most likely issues are:
 
@@ -98,7 +164,7 @@ Based on the bug description, the most likely issues are:
 
 4. **Window Rollover Interleaving**: The `check_and_update_global_volume()` function checks the window boundary and resets if needed. If this reset interleaves with transfers, window state may become inconsistent. The entire check-and-update must be atomic before any transfer.
 
-## Correctness Properties
+### Correctness Properties
 
 Property 1: Bug Condition - Global Volume Cap Enforcement Before Transfer
 
@@ -112,9 +178,9 @@ _For any_ transaction where the bug condition does NOT hold (accumulated volume 
 
 **Validates: Requirements 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7**
 
-## Fix Implementation
+### Fix Implementation
 
-### Changes Required
+#### Changes Required
 
 Assuming our root cause analysis is correct:
 
@@ -149,7 +215,7 @@ Assuming our root cause analysis is correct:
    - Option B: Move volume check into `execute_charge()` as first operation
    - Recommended: Option A (pre-check in batch loop) to maintain single check location and fail-closed semantics
 
-### Implementation Details
+#### Implementation Details
 
 **In `charge()` function:**
 ```
@@ -195,16 +261,16 @@ Line 29: pub fn batch_charge(env: &Env, users: Vec<Address>) -> Vec<ChargeResult
 }
 ```
 
-## Testing Strategy
+### Testing Strategy
 
-### Validation Approach
+#### Validation Approach
 
 The testing strategy follows a three-phase approach:
 1. **Exploratory**: Verify the bug exists on unfixed code by demonstrating over-cap attempts transfer tokens
 2. **Fix Checking**: Verify fixed code rejects over-cap attempts before transfer
 3. **Preservation Checking**: Verify fixed code preserves all existing behavior for within-cap transactions
 
-### Exploratory Bug Condition Checking
+#### Exploratory Bug Condition Checking
 
 **Goal**: Surface counterexamples that demonstrate the bug BEFORE implementing the fix. Confirm or refute the root cause analysis. If we refute, we will need to re-hypothesize.
 
@@ -233,7 +299,7 @@ The testing strategy follows a three-phase approach:
 - Batch charges bypass volume checks entirely
 - Possible causes: Volume check placement after transfers, missing checks in batch path
 
-### Fix Checking
+#### Fix Checking
 
 **Goal**: Verify that for all inputs where the bug condition holds, the fixed function produces the expected behavior (rejects before transfer).
 
@@ -247,7 +313,7 @@ FOR ALL input WHERE isBugCondition(input) DO
 END FOR
 ```
 
-### Preservation Checking
+#### Preservation Checking
 
 **Goal**: Verify that for all inputs where the bug condition does NOT hold, the fixed function produces the same result as the original function.
 
@@ -302,7 +368,7 @@ END FOR
    - Transaction bringing accumulated volume to exactly GLOBAL_MAX_VOLUME_PER_HOUR accepts
    - Transaction bringing it to exactly + 1 stroops rejects
 
-### Unit Tests
+#### Unit Tests
 
 - Test volume check with initial window (new hour, volume = 0)
 - Test volume check near window boundary (crossing HOUR_IN_SECONDS)
@@ -313,7 +379,7 @@ END FOR
 - Test batch processes users and accumulates volumes correctly
 - Test each over-cap scenario rejects without state mutation
 
-### Property-Based Tests
+#### Property-Based Tests
 
 - **Property 1**: For random within-cap transactions, fixed and original implementations produce identical results
 - **Property 2**: For over-cap transactions, fixed implementation rejects before any transfer
@@ -322,7 +388,7 @@ END FOR
 - **Property 5**: Batch operations respect accumulated volume across multiple users
 - **Property 6**: Exact capacity boundary (accumulated + amount == cap) accepts; (accumulated + amount > cap) rejects
 
-### Integration Tests
+#### Integration Tests
 
 - Full transaction flow: subscribe → charge (within cap) → verify revenue recorded
 - Full transaction flow: pay-per-use (within cap) → verify daily limits and merchant revenue
@@ -330,3 +396,4 @@ END FOR
 - Multiple charges crossing hour boundary with volume reset
 - Batch charge with mixed results (some skip, some charged, all within cap)
 - Batch charge with over-cap user in batch (verify rejection before transfer)
+
