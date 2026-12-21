@@ -730,6 +730,20 @@ Events related to admin operations.
   }
   ```
 
+### min_amount_set
+
+- **Trigger**: `set_min_amount()`
+- **Topic keys**: `["min_amount_set"]`
+- **Payload schema**:
+  ```rust
+  {
+    old: i128,
+    new: i128
+  }
+  ```
+- **Meaning**: The admin changed the contract-wide minimum payment amount in
+  token base units.
+
 ### merch_hist_cleared
 
 - **Compatibility**: topic spelling is **permanent** (see [Permanent abbreviated topics](#permanent-abbreviated-topics)). Do not rename to `merchant_history_cleared`.

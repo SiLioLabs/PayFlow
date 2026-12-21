@@ -81,6 +81,7 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 59   | `InvalidOperatorAddress`    | Validation   | Operator cannot be the contract itself |
 | 60   | `PauseExceedsMaxDuration`   | Limit / timing | `pause_until` expiry is more than `max_pause_seconds` away |
 | 61   | `InvalidEndCondition`       | Validation   | `subscribe_with_end_conditions` with `max_cycles = 0` or `end_at` not in the future |
+| 62   | `AmountBelowMinimum`        | Validation   | Recurring or pay-per-use amount below the configured floor |
 | 62   | `PauseReasonTooLong`        | Validation   | Contract pause reason > 128 bytes |
 | 63   | `PendingProposalExpired`    | State        | `commit_fee` after the pending fee proposal's TTL elapsed |
 
@@ -1093,6 +1094,20 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 3. Budget the propose → verify → commit ceremony inside one ~24-hour window; see [two-step admin playbooks](operations/TWO-STEP-ADMIN-PLAYBOOKS.md).
 
 **Prevention:** Do not stage a fee proposal until the collector, bps, and bounds review are ready. Re-proposing overwrites the marker and restarts the TTL window.
+
+---
+
+### 62 — `AmountBelowMinimum`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | A recurring amount or pay-per-use payment is below the configured `get_min_amount()` floor. |
+| **Immediate cause** | The amount is lower than the administrator-configured contract-wide minimum (default: 1 token base unit). |
+
+**Recovery steps**
+
+1. Read `get_min_amount()` and submit an amount at least that large.
+2. For an existing subscription, ask the admin to update its recurring amount if it should meet a newly raised floor.
 
 ---
 

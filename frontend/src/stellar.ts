@@ -2379,6 +2379,7 @@ export interface ContractConfig {
   feeCollector: string | null;
   gracePeriod: bigint;
   minInterval: bigint;
+  minAmount: bigint;
   maxBatchSize: number;
   globalVolumeCap: bigint;
   whitelistEnabled: boolean;
@@ -2401,6 +2402,7 @@ export function getContractConfig(caller: string): Promise<ContractConfig | null
         feeCollector: (v) => ScValDecoder.decodeOption(v, ScValDecoder.decodeAddress),
         gracePeriod: (v) => ScValDecoder.decodeU64(v),
         minInterval: (v) => ScValDecoder.decodeU64(v),
+        minAmount: (v) => ScValDecoder.decodeI128(v),
         maxBatchSize: decodeU32,
         globalVolumeCap: (v) => ScValDecoder.decodeI128(v),
         whitelistEnabled: ScValDecoder.decodeBool,

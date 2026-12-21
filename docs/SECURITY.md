@@ -68,7 +68,7 @@ The contract admin is a highly trusted role. An admin-compromised deployment may
 | `initialize`, `set_initial_admin` | Configures the token and initial admin. | Setup only; `initialize` requires the supplied admin signature and cannot be repeated. |
 | `transfer_admin`, `accept_admin` | Transfers administrative authority to a pending address. | Two-step: current admin proposes; pending admin accepts. |
 | `set_operator` | Assigns or clears the emergency operator. | Admin-signed direct change with `operator_changed` event. |
-| `pause_contract`, `unpause_contract`, `freeze_merchant`, `unfreeze_merchant` | Emergency billing pause and merchant freeze controls. | Admin or designated operator; operator cannot use fee setters or upgrades. |
+| `pause_contract`, `unpause_contract`, `freeze_merchant`, `unfreeze_merchant` | Admin may stop and restore operations. The designated operator may only pause the contract and freeze merchants through the `_as` entrypoints. | Operator is stop-only; admin alone can unpause or unfreeze. |
 | `set_subscription_amount`, `set_subscription_interval` | Rewrites an existing user's amount or billing interval. | Direct; only the stored subscription is changed. |
 | `set_min_interval` | Raises or lowers the minimum allowed subscription interval. | Direct, no on-chain delay. |
 | `batch_pause_subscriptions`, `batch_cancel` | Pauses or cancels many subscriptions in one call. | Direct batch action; subject to batch limits. |
@@ -117,6 +117,9 @@ See [Security specification and threat matrix](security/THREAT-MATRIX.md) for ro
 | `set_min_interval()` | admin |
 | `add_merchant()`, `remove_merchant()` | admin |
 | `set_whitelist_enabled()` | admin |
+| `freeze_merchant()`, `unfreeze_merchant()`, `pause_contract()`, `unpause_contract()` | admin |
+| `freeze_merchant_as()`, `set_contract_paused_as(true)` | admin or configured operator |
+| `unfreeze_merchant_as()`, `set_contract_paused_as(false)` | admin |
 | `freeze_merchant()`, `unfreeze_merchant()`, `pause_contract_with_reason(reason)`, `unpause_contract()` | admin or configured operator |
 | `clear_fee()`, `propose_fee()`, `commit_fee()` | admin |
 | `propose_grace_period()`, `commit_grace_period()` | admin |

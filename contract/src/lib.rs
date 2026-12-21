@@ -6,10 +6,10 @@ extern crate std;
 
 // Note on Limits:
 // Limit validation and constraints are modularized across:
-// - `validation.rs`: Amount validation (`MAX_SUBSCRIPTION_AMOUNT`), interval validation, and allowance checks.
+// - `validation.rs` / `min_amount.rs`: Amount validation and the configurable minimum payment floor.
+// - `min_interval.rs`: Minimum billing interval configuration.
 // - `batch.rs`: Batch size limits (`MAX_BATCH_SIZE`, `MAX_BATCH_PAUSE_SUBSCRIPTIONS`, `MAX_WHITELIST_BATCH_SIZE`).
 // - `spending_limit.rs`: Daily pay-per-use spending limits.
-// - `min_interval.rs`: Minimum billing interval configuration.
 
 mod admin;
 mod batch;
@@ -25,6 +25,7 @@ mod grace;
 mod limits;
 mod merchant_stats;
 mod migration;
+mod min_amount;
 mod min_interval;
 mod multi_subscription;
 mod referral;
@@ -182,6 +183,25 @@ impl FlowPay {
 
     pub fn get_contract_config(env: Env) -> ContractConfig {
         views::get_contract_config(&env)
+    }
+
+    /// Sets the minimum recurring and pay-per-use amount, in token base units.
+    /// The floor must be positive and no greater than the pay-per-use maximum.
+    pub fn set_min_amount(env: Env, amount: i128) {
+        admin::require_admin(&env);
+        if amount <= 0 {
+            env.panic_with_error(ContractError::AmountMustBePositive);
+        }
+        if amount > MAX_AMOUNT {
+            env.panic_with_error(ContractError::AmountExceedsMaximum);
+        }
+        min_amount::set_min_amount(&env, amount);
+    }
+
+    /// Returns the configured minimum payment amount, in token base units.
+    /// Defaults to 1 when unset.
+    pub fn get_min_amount(env: Env) -> i128 {
+        min_amount::get_min_amount(&env)
     }
 
     pub fn get_batch_charge_estimate(env: Env, users: Vec<Address>) -> Vec<ChargeResult> {
@@ -542,8 +562,8 @@ impl FlowPay {
 
     /// Dry-run simulation of a `pay_per_use` call. Returns a PayPerUseSimResult
     /// variant indicating whether the pay-per-use would succeed or the reason it
-    /// would fail (contract paused, invalid/inactive/paused subscription, daily
-    /// limit exceeded, or insufficient allowance). Performs no state writes.
+    /// would fail (contract paused, amount limits, invalid/inactive/paused
+    /// subscription, daily limit exceeded, or insufficient allowance). Performs no state writes.
     pub fn simulate_pay_per_use(env: Env, user: Address, amount: i128) -> PayPerUseSimResult {
         charge_exec::simulate_pay_per_use(&env, user, amount, None)
     }
@@ -1860,7 +1880,9 @@ impl FlowPay {
     }
 
     pub fn unfreeze_merchant_as(env: Env, actor: Address, merchant: Address) {
-        admin::require_operator_or_admin(&env, &actor);
+        if !admin::require_operator_or_admin(&env, &actor) {
+            env.panic_with_error(crate::errors::ContractErrorExt::Unauthorized);
+        }
         whitelist::unfreeze(&env, &merchant);
     }
 
@@ -2610,6 +2632,10 @@ impl FlowPay {
     ///
     /// Use [`Self::set_paused_as_with_reason`] to record a reason when pausing.
     pub fn set_contract_paused_as(env: Env, actor: Address, paused: bool) {
+        if !admin::require_operator_or_admin(&env, &actor) && !paused {
+            env.panic_with_error(crate::errors::ContractErrorExt::Unauthorized);
+        }
+        storage::set_contract_paused(&env, paused);
         admin::require_operator_or_admin(&env, &actor);
         if paused {
             pause_contract_inner(&env, actor, None);
@@ -3016,6 +3042,7 @@ fn pay_per_use_inner(env: &Env, user: Address, amount: i128, recipient: Option<A
     if amount > MAX_AMOUNT {
         env.panic_with_error(ContractError::AmountExceedsMaximum);
     }
+    validation::require_minimum_amount(env, amount);
 
     let key = multi_subscription::key(env, &user, id);
 
