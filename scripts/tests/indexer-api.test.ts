@@ -566,3 +566,226 @@ describe("OpenAPI specification", () => {
     expect(committed).toEqual(JSON.parse(JSON.stringify(buildOpenApiSpec(loadApiConfig({})))));
   });
 });
+
+// ---------------------------------------------------------------------------
+// Contract tests: validate real API responses against the committed OpenAPI doc
+// ---------------------------------------------------------------------------
+
+type Schema = Record<string, any>;
+
+function resolveRef(spec: Schema, ref: string): Schema {
+  if (!ref.startsWith("#/")) throw new Error(`Unsupported $ref: ${ref}`);
+  let node: any = spec;
+  for (const part of ref.slice(2).split("/")) {
+    node = node?.[part.replace(/~1/g, "/").replace(/~0/g, "~")];
+    if (node === undefined) throw new Error(`Unresolvable $ref: ${ref}`);
+  }
+  return node;
+}
+
+function schemaTypeOf(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  if (typeof value === "number") return Number.isInteger(value) ? "integer" : "number";
+  return typeof value;
+}
+
+/**
+ * Minimal JSON Schema (OpenAPI 3.0 subset) validator. Returns a list of
+ * human-readable violations, each including the JSON pointer path and field.
+ */
+function validateSchema(spec: Schema, schema: Schema, value: unknown, path = "#"): string[] {
+  const errors: string[] = [];
+  const at = (p: string) => `${p} (field "${p.split("/").pop() || "<root>"}")`;
+
+  if (schema.$ref) {
+    return validateSchema(spec, resolveRef(spec, schema.$ref), value, path);
+  }
+
+  if (schema.nullable === true && value === null) return errors;
+
+  if (schema.type) {
+    const actual = schemaTypeOf(value);
+    const expected = schema.type;
+    const ok =
+      expected === actual ||
+      (expected === "number" && actual === "integer") ||
+      (expected === "integer" && actual === "integer");
+    if (!ok) {
+      errors.push(`${at(path)}: expected type ${expected}, got ${actual}`);
+      return errors;
+    }
+  }
+
+  if (schema.enum && !schema.enum.includes(value)) {
+    errors.push(`${at(path)}: value ${JSON.stringify(value)} not in enum ${JSON.stringify(schema.enum)}`);
+  }
+
+  if (typeof value === "string") {
+    if (schema.pattern && !new RegExp(schema.pattern).test(value)) {
+      errors.push(`${at(path)}: string ${JSON.stringify(value)} does not match pattern ${schema.pattern}`);
+    }
+    if (schema.minLength !== undefined && value.length < schema.minLength) {
+      errors.push(`${at(path)}: string shorter than minLength ${schema.minLength}`);
+    }
+    if (schema.maxLength !== undefined && value.length > schema.maxLength) {
+      errors.push(`${at(path)}: string longer than maxLength ${schema.maxLength}`);
+    }
+  }
+
+  if (typeof value === "number") {
+    if (schema.minimum !== undefined && value < schema.minimum) {
+      errors.push(`${at(path)}: ${value} is less than minimum ${schema.minimum}`);
+    }
+    if (schema.maximum !== undefined && value > schema.maximum) {
+      errors.push(`${at(path)}: ${value} is greater than maximum ${schema.maximum}`);
+    }
+  }
+
+  if (Array.isArray(value)) {
+    if (schema.minItems !== undefined && value.length < schema.minItems) {
+      errors.push(`${at(path)}: array has fewer than ${schema.minItems} items`);
+    }
+    if (schema.maxItems !== undefined && value.length > schema.maxItems) {
+      errors.push(`${at(path)}: array has more than ${schema.maxItems} items`);
+    }
+    if (schema.items) {
+      value.forEach((item, i) => {
+        errors.push(...validateSchema(spec, schema.items, item, `${path}/${i}`));
+      });
+    }
+  }
+
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    const obj = value as Record<string, unknown>;
+    for (const req of schema.required ?? []) {
+      if (!(req in obj)) {
+        errors.push(`${at(`${path}/${req}`)}: missing required property "${req}"`);
+      }
+    }
+    const props: Record<string, Schema> = schema.properties ?? {};
+    for (const [key, propSchema] of Object.entries(props)) {
+      if (key in obj) {
+        errors.push(...validateSchema(spec, propSchema, obj[key], `${path}/${key}`));
+      }
+    }
+    if (schema.additionalProperties === false) {
+      for (const key of Object.keys(obj)) {
+        if (!(key in props)) {
+          errors.push(`${at(`${path}/${key}`)}: unexpected additional property "${key}"`);
+        }
+      }
+    }
+  }
+
+  return errors;
+}
+
+describe("OpenAPI contract", () => {
+  const spec = JSON.parse(
+    readFileSync(new URL("../../docs/openapi/indexer-api.json", import.meta.url), "utf8"),
+  ) as Schema;
+
+  const pathParamValues: Record<string, string> = {
+    address: ALICE,
+    merchant: MERCHANT,
+  };
+
+  function concretePath(template: string): string {
+    return template.replace(/\{(\w+)\}/g, (_m, name: string) => {
+      const value = pathParamValues[name];
+      if (!value) throw new Error(`No fixture value for path parameter "${name}" in ${template}`);
+      return value;
+    });
+  }
+
+  function validateResponse(
+    operation: Schema,
+    res: Response,
+    body: unknown,
+    label: string,
+  ): void {
+    const statusKey = String(res.status);
+    const responseSpec = operation.responses[statusKey] ?? operation.responses.default;
+    expect(responseSpec, `${label}: status ${statusKey} is not documented`).toBeDefined();
+
+    const errors: string[] = [];
+
+    // Documented headers
+    for (const headerName of Object.keys(responseSpec.headers ?? {})) {
+      if (res.headers.get(headerName) === null) {
+        errors.push(`header "${headerName}" is missing`);
+      }
+    }
+
+    // Content type + body schema
+    const content = responseSpec.content ?? {};
+    if (Object.keys(content).length > 0) {
+      const contentType = res.headers.get("content-type") ?? "";
+      const mediaType = Object.keys(content).find((mt) => contentType.includes(mt.split(";")[0]));
+      if (!mediaType) {
+        errors.push(`content-type "${contentType}" does not match documented ${Object.keys(content).join(", ")}`);
+      } else if (content[mediaType].schema) {
+        errors.push(...validateSchema(spec, content[mediaType].schema, body));
+      }
+    }
+
+    if (errors.length > 0) {
+      throw new Error(`${label} failed OpenAPI validation:\n  - ${errors.join("\n  - ")}`);
+    }
+  }
+
+  it("every documented GET endpoint returns a response matching its schema", async () => {
+    seed();
+    await start();
+
+    const operations: Array<{ path: string; operation: Schema }> = [];
+    for (const [path, item] of Object.entries<Schema>(spec.paths)) {
+      for (const [method, operation] of Object.entries<Schema>(item)) {
+        if (method === "get") operations.push({ path, operation });
+      }
+    }
+    expect(operations.length).toBeGreaterThan(0);
+
+    for (const { path, operation } of operations) {
+      const url = concretePath(path);
+      const { res, body } = await get(url);
+      validateResponse(operation, res, body, `GET ${url}`);
+    }
+  });
+
+  it("documented error responses match their schemas (400, 404, 405, 503)", async () => {
+    seed();
+    await start();
+
+    const eventsOp = spec.paths["/v1/users/{address}/events"].get;
+    const healthOp = spec.paths["/health"].get;
+
+    // 400 invalid address
+    const bad = await get("/v1/users/not-an-address/events");
+    expect(bad.status).toBe(400);
+    validateResponse(eventsOp, bad.res, bad.body, "GET /v1/users/not-an-address/events");
+
+    // 405 method not allowed
+    const method = await get(`/v1/users/${ALICE}/events`, { method: "POST" });
+    expect(method.status).toBe(405);
+    validateResponse(eventsOp, method.res, method.body, "POST /v1/users/{address}/events");
+
+    // 503 database unavailable
+    await api?.close();
+    api = null;
+    rmSync(dbFile, { force: true });
+    await start();
+    const unavailable = await get("/health");
+    expect(unavailable.status).toBe(503);
+    validateResponse(healthOp, unavailable.res, unavailable.body, "GET /health (db unavailable)");
+
+    // 404 unknown path (documented via default/404 response if present)
+    const notFound = await get("/v1/nope");
+    expect(notFound.status).toBe(404);
+    const notFoundSpec = eventsOp.responses["404"] ?? eventsOp.responses.default;
+    if (notFoundSpec) {
+      validateResponse(eventsOp, notFound.res, notFound.body, "GET /v1/nope");
+    }
+  });
+});

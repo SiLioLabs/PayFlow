@@ -506,6 +506,9 @@
       },
       "Health": {
         "type": "object",
+        "required": [
+          "status"
+        ],
         "properties": {
           "status": {
             "type": "string",
@@ -517,6 +520,14 @@
       },
       "Event": {
         "type": "object",
+        "required": [
+          "id",
+          "event_name",
+          "address",
+          "ledger",
+          "timestamp",
+          "tx_hash"
+        ],
         "properties": {
           "id": {
             "type": "string"
@@ -564,6 +575,10 @@
       },
       "EventPage": {
         "type": "object",
+        "required": [
+          "data",
+          "pagination"
+        ],
         "properties": {
           "data": {
             "type": "array",
@@ -573,6 +588,12 @@
           },
           "pagination": {
             "type": "object",
+            "required": [
+              "limit",
+              "offset",
+              "total",
+              "has_more"
+            ],
             "properties": {
               "limit": {
                 "type": "integer"
@@ -590,8 +611,36 @@
           }
         }
       },
+      "Freshness": {
+        "type": "object",
+        "required": [
+          "last_ledger",
+          "is_fresh",
+          "staleness_seconds"
+        ],
+        "properties": {
+          "last_ledger": {
+            "type": "integer",
+            "nullable": true
+          },
+          "is_fresh": {
+            "type": "boolean"
+          },
+          "staleness_seconds": {
+            "type": "number",
+            "nullable": true
+          }
+        }
+      },
       "Revenue": {
         "type": "object",
+        "required": [
+          "merchant",
+          "total_net_revenue",
+          "subscriber_count",
+          "daily_revenue_last_30_days",
+          "freshness"
+        ],
         "properties": {
           "merchant": {
             "type": "string"
@@ -606,6 +655,10 @@
             "type": "array",
             "items": {
               "type": "object",
+              "required": [
+                "date",
+                "net_revenue"
+              ],
               "properties": {
                 "date": {
                   "type": "string"
@@ -617,25 +670,23 @@
             }
           },
           "freshness": {
-            "type": "object",
-            "properties": {
-              "last_ledger": {
-                "type": "integer",
-                "nullable": true
-              },
-              "is_fresh": {
-                "type": "boolean"
-              },
-              "staleness_seconds": {
-                "type": "number",
-                "nullable": true
-              }
-            }
+            "$ref": "#/components/schemas/Freshness"
           }
         }
       },
       "Churn": {
         "type": "object",
+        "required": [
+          "merchant",
+          "window_days",
+          "found",
+          "subscriber_count",
+          "churn_rate_percent",
+          "growth_rate_percent",
+          "revenue_in_window",
+          "is_new",
+          "freshness"
+        ],
         "properties": {
           "merchant": {
             "type": "string"
@@ -665,20 +716,7 @@
             "nullable": true
           },
           "freshness": {
-            "type": "object",
-            "properties": {
-              "last_ledger": {
-                "type": "integer",
-                "nullable": true
-              },
-              "is_fresh": {
-                "type": "boolean"
-              },
-              "staleness_seconds": {
-                "type": "number",
-                "nullable": true
-              }
-            }
+            "$ref": "#/components/schemas/Freshness"
           }
         }
       }

@@ -683,6 +683,28 @@ const errorResponses = (codes: Array<[string, string]>): Record<string, unknown>
     ]),
   );
 
+/** Headers every JSON response from this API carries. */
+const responseHeaders = {
+  "Content-Type": {
+    description: "Always application/json; charset=utf-8.",
+    schema: { type: "string", enum: ["application/json; charset=utf-8"] },
+  },
+  "Cache-Control": {
+    description: "Responses are never cached.",
+    schema: { type: "string", enum: ["no-store"] },
+  },
+  "X-Content-Type-Options": {
+    description: "Prevents MIME sniffing.",
+    schema: { type: "string", enum: ["nosniff"] },
+  },
+};
+
+const jsonResponse = (description: string, schema: Record<string, unknown>): Record<string, unknown> => ({
+  description,
+  headers: responseHeaders,
+  content: { "application/json": { schema } },
+});
+
 const rateLimitResponse = {
   description: "Rate limit exceeded.",
   headers: {
@@ -703,7 +725,7 @@ export function buildOpenApiSpec(
       get: {
         summary: "Liveness and database availability.",
         responses: {
-          "200": { description: "Database reachable.", content: { "application/json": { schema: { $ref: "#/components/schemas/Health" } } } },
+          "200": jsonResponse("Database reachable.", { $ref: "#/components/schemas/Health" }),
           ...errorResponses([["503", "Database unavailable."]]),
         },
       },
@@ -716,7 +738,7 @@ export function buildOpenApiSpec(
         security: [{ ApiKeyAuth: [] }],
         parameters: r.parameters,
         responses: {
-          "200": { description: "OK", content: { "application/json": { schema: { $ref: `#/components/schemas/${r.schema}` } } } },
+          "200": jsonResponse("OK", { $ref: `#/components/schemas/${r.schema}` }),
           ...errorResponses([
             ["400", "Invalid path or query parameter."],
             ["401", "Missing or invalid API key."],
@@ -733,6 +755,7 @@ export function buildOpenApiSpec(
   const int = { type: "integer" };
   const freshness = {
     type: "object",
+    required: ["last_ledger", "is_fresh", "staleness_seconds"],
     properties: {
       last_ledger: { type: "integer", nullable: true },
       is_fresh: { type: "boolean" },
@@ -774,6 +797,8 @@ export function buildOpenApiSpec(
         },
         Health: {
           type: "object",
+          required: ["status"],
+          properties: { status: { type: "string", enum: ["ok"] } },
           properties: {
             status: { type: "string", enum: ["ok", "degraded"] },
             last_ledger: { type: "integer", nullable: true },
@@ -787,6 +812,20 @@ export function buildOpenApiSpec(
         },
         Event: {
           type: "object",
+          required: [
+            "id",
+            "event_name",
+            "address",
+            "merchant",
+            "amount",
+            "fee_amount",
+            "token",
+            "result_code",
+            "ledger",
+            "timestamp",
+            "tx_hash",
+            "data",
+          ],
           properties: {
             id: str, event_name: str, address: str, merchant: nstr, amount: nstr, fee_amount: nstr,
             token: nstr, result_code: nstr, ledger: int, timestamp: int, tx_hash: str,
@@ -795,10 +834,13 @@ export function buildOpenApiSpec(
         },
         EventPage: {
           type: "object",
+          required: ["data", "pagination"],
           properties: {
             data: { type: "array", items: { $ref: "#/components/schemas/Event" } },
             pagination: {
               type: "object",
+              required: ["limit", "offset", "total", "has_more"],
+              properties: { limit: int, offset: int, total: int, has_more: { type: "boolean" } },
               description:
                 "Keyset pagination metadata. Pass next_cursor as the `cursor` query parameter to fetch the next page.",
               properties: {
@@ -821,19 +863,41 @@ export function buildOpenApiSpec(
         },
         Revenue: {
           type: "object",
+          required: [
+            "merchant",
+            "total_net_revenue",
+            "subscriber_count",
+            "daily_revenue_last_30_days",
+            "freshness",
+          ],
           properties: {
             merchant: str,
             total_net_revenue: str,
             subscriber_count: int,
             daily_revenue_last_30_days: {
               type: "array",
-              items: { type: "object", properties: { date: str, net_revenue: str } },
+              items: {
+                type: "object",
+                required: ["date", "net_revenue"],
+                properties: { date: str, net_revenue: str },
+              },
             },
             freshness,
           },
         },
         Churn: {
           type: "object",
+          required: [
+            "merchant",
+            "window_days",
+            "found",
+            "subscriber_count",
+            "churn_rate_percent",
+            "growth_rate_percent",
+            "revenue_in_window",
+            "is_new",
+            "freshness",
+          ],
           properties: {
             merchant: str,
             window_days: int,
