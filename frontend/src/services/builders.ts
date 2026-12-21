@@ -174,6 +174,23 @@ export async function buildPayPerUseSubscriptionTx(
 }
 
 /**
+ * Builds an idempotent `pay_per_use_with_nonce` transaction. The contract
+ * records the nonce and rejects replays, so retries of the same intended
+ * payment must reuse the same nonce value.
+ */
+export async function buildPayPerUseWithNonceTx(
+  user: string,
+  amount: bigint,
+  nonce: bigint | string
+): Promise<string> {
+  return buildTx(user, "pay_per_use_with_nonce", [
+    addressVal(user),
+    nativeToScVal(amount, { type: "i128" }),
+    nativeToScVal(nonce, { type: "u64" }),
+  ]);
+}
+
+/**
  * Builds a `pay_per_use_to` transaction that routes a one-shot payment to an
  * alternate `recipient` instead of the subscription's merchant. The contract
  * re-validates the merchant whitelist for the explicit recipient (panics with
@@ -189,6 +206,25 @@ export async function buildPayPerUseToTx(
     addressVal(user),
     nativeToScVal(amount, { type: "i128" }),
     addressVal(recipient),
+  ]);
+}
+
+/**
+ * Builds an idempotent `pay_per_use_to_with_nonce` transaction that routes a
+ * one-shot payment to an alternate `recipient` while carrying a replay-safe
+ * nonce. Retries of the same intended payment must reuse the same nonce.
+ */
+export async function buildPayPerUseToWithNonceTx(
+  user: string,
+  amount: bigint,
+  recipient: string,
+  nonce: bigint | string
+): Promise<string> {
+  return buildTx(user, "pay_per_use_to_with_nonce", [
+    addressVal(user),
+    nativeToScVal(amount, { type: "i128" }),
+    addressVal(recipient),
+    nativeToScVal(nonce, { type: "u64" }),
   ]);
 }
 
@@ -223,8 +259,11 @@ export async function buildSetDailyLimitTx(user: string, amount: bigint): Promis
 
 export async function buildBatchChargeTx(merchantWallet: string, users: string[]): Promise<string> {
   return buildTx(merchantWallet, "batch_charge", [
-    users.map((u) => addressVal(u)),
-  ] as unknown as xdr.ScVal[]);
+    nativeToScVal(
+      users.map((u) => Address.fromString(u)),
+      { type: "vec" }
+    ),
+  ]);
 }
 
 export async function buildApproveTx(
@@ -324,4 +363,101 @@ export async function buildExtendSubscriptionTtlTx(
   subscriberAddress: string
 ): Promise<string> {
   return buildTx(callerPublicKey, "extend_subscription_ttl", [addressVal(subscriberAddress)]);
+}
+
+/**
+ * Builds an XDR transaction for `set_operator`.
+ * Admin-only. Sets the emergency operator role to `operatorAddress`.
+ */
+export async function buildSetOperatorTx(
+  adminPublicKey: string,
+  operatorAddress: string
+): Promise<string> {
+  return buildTx(adminPublicKey, "set_operator", [addressVal(operatorAddress)]);
+}
+
+/**
+ * Builds an XDR transaction for `set_operator` with `None`, clearing the
+ * emergency operator role.
+ * Admin-only.
+ */
+export async function buildClearOperatorTx(adminPublicKey: string): Promise<string> {
+  return buildTx(adminPublicKey, "set_operator", [
+    nativeToScVal({ tag: "None" }, { type: "option" }),
+  ]);
+}
+
+/**
+ * Builds an XDR transaction for `set_keeper_tip_bps`.
+ * Admin-only. `bps` is the keeper tip in basis points (u32).
+ */
+export async function buildSetKeeperTipBpsTx(
+  adminPublicKey: string,
+  bps: number
+): Promise<string> {
+  return buildTx(adminPublicKey, "set_keeper_tip_bps", [nativeToScVal(bps, { type: "u32" })]);
+ * Builds an XDR transaction for `set_max_batch_size`.
+ * Admin-only. `size` is a u32.
+ */
+export async function buildSetMaxBatchSizeTx(
+  adminPublicKey: string,
+  size: number
+): Promise<string> {
+  return buildTx(adminPublicKey, "set_max_batch_size", [
+    nativeToScVal(size, { type: "u32" }),
+  ]);
+}
+
+/**
+ * Builds an XDR transaction for `set_min_interval`.
+ * Admin-only. `seconds` is a u64.
+ */
+export async function buildSetMinIntervalTx(
+  adminPublicKey: string,
+  seconds: bigint
+): Promise<string> {
+  return buildTx(adminPublicKey, "set_min_interval", [
+    nativeToScVal(seconds, { type: "u64" }),
+  ]);
+}
+
+/**
+ * Builds an XDR transaction for `set_max_pause_seconds`.
+ * Admin-only. `seconds` is a u64.
+ */
+export async function buildSetMaxPauseSecondsTx(
+  adminPublicKey: string,
+  seconds: bigint
+): Promise<string> {
+  return buildTx(adminPublicKey, "set_max_pause_seconds", [
+    nativeToScVal(seconds, { type: "u64" }),
+  ]);
+}
+
+/**
+ * Builds an XDR transaction for `set_global_volume_cap`.
+ * Admin-only. `cap` is an i128.
+ */
+export async function buildSetGlobalVolumeCapTx(
+  adminPublicKey: string,
+  cap: bigint
+): Promise<string> {
+  return buildTx(adminPublicKey, "set_global_volume_cap", [
+    nativeToScVal(cap, { type: "i128" }),
+  ]);
+}
+
+/**
+ * Builds an XDR transaction for `set_fee_bounds`.
+ * Admin-only. `minBps` and `maxBps` are u32 basis points.
+ */
+export async function buildSetFeeBoundsTx(
+  adminPublicKey: string,
+  minBps: number,
+  maxBps: number
+): Promise<string> {
+  return buildTx(adminPublicKey, "set_fee_bounds", [
+    nativeToScVal(minBps, { type: "u32" }),
+    nativeToScVal(maxBps, { type: "u32" }),
+  ]);
 }

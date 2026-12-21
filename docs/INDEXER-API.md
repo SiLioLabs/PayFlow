@@ -25,11 +25,32 @@ start working as soon as the indexer creates it.
 | Variable | Default | Description |
 |---|---|---|
 | `API_PORT` | `3100` | Listen port |
-| `API_HOST` | `127.0.0.1` | Bind address. Set to `0.0.0.0` only behind a reverse proxy / firewall; there is no authentication. |
+| `API_HOST` | `127.0.0.1` | Bind address. Set to `0.0.0.0` only behind a reverse proxy / firewall; authentication and rate limiting are off by default. |
 | `API_CORS_ORIGINS` | *(empty)* | Comma-separated allowed origins, or `*`. Empty = no CORS headers (same-origin/server-side use only). |
+| `API_KEYS` | *(empty)* | Comma-separated API keys. When set, every request must present a valid key (compared as a hash) in the `Authorization: Bearer <key>` header or the `X-API-Key` header; otherwise the request is rejected with `401`. Empty = authentication disabled. |
+| `API_RATE_LIMIT_CAPACITY` | *(empty)* | Token-bucket capacity (maximum burst) per client. Empty/`0` = rate limiting disabled. |
+| `API_RATE_LIMIT_REFILL_PER_SECOND` | *(empty)* | Token-bucket refill rate (requests per second) per client. Empty/`0` = rate limiting disabled. |
 | `API_DEFAULT_LIMIT` | `50` | Page size when `limit` is omitted |
 | `API_MAX_LIMIT` | `500` | Largest accepted `limit` (larger values are rejected with 400, not truncated) |
 | `DATA_DIR` / `DB_FILE` | `data` / `data/events.db` | Same as `indexer.ts` |
+
+## Authentication and rate limiting
+
+Both features are **off by default** so local development and server-side use need no
+configuration.
+
+- **API keys** (`API_KEYS`): when one or more keys are configured, every request must
+  include a valid key, either as `Authorization: Bearer <key>` or `X-API-Key: <key>`.
+  Keys are compared as hashes (constant-time), so the plaintext key is never stored or
+  logged. Missing or invalid keys get `401 unauthorized`. `/health` and `/openapi.json`
+  remain reachable without a key so liveness probes and spec discovery keep working.
+- **Rate limiting** (`API_RATE_LIMIT_CAPACITY`, `API_RATE_LIMIT_REFILL_PER_SECOND`): a
+  token bucket per client, keyed by the API key when authentication is enabled and by
+  client IP otherwise. Each request consumes one token; when the bucket is empty the
+  request is rejected with `429 rate_limited` and a `Retry-After` header (seconds until
+  the next token is available). Set both variables to enable it; leaving either empty
+  or `0` disables limiting.
+=======
 
 ## Endpoints
 
@@ -72,8 +93,10 @@ Every error uses the same body:
 | Status | `code` | When |
 |---|---|---|
 | 400 | `invalid_request` | Bad address, non-integer/out-of-range `limit`/`offset`/`days`, bad `event_name`, repeated or unknown query parameter, malformed URL encoding |
+| 401 | `unauthorized` | `API_KEYS` is configured and the request has no valid key |
 | 404 | `not_found` | Unknown path |
 | 405 | `method_not_allowed` | Non-read method |
+| 429 | `rate_limited` | Per-client token bucket exhausted; response includes a `Retry-After` header (seconds) |
 | 500 | `internal_error` | Unexpected/database error (details are logged server-side only) |
 | 503 | `database_unavailable` | Database file missing or cannot be opened |
 
@@ -223,6 +246,30 @@ curl -s "http://127.0.0.1:3100/v1/merchants/GMER...123/churn?days=30"
   ```
   ```json
   { "error": { "code": "method_not_allowed", "message": "Method not allowed" } }
+  ```
+- **401 `unauthorized`** (only when `API_KEYS` is set; missing or invalid key):
+  ```bash
+  curl -i -s "http://127.0.0.1:3100/v1/users/GABC...XYZ/events"
+  ```
+  ```json
+  { "error": { "code": "unauthorized", "message": "Missing or invalid API key" } }
+  ```
+  With a valid key:
+  ```bash
+  curl -s -H "Authorization: Bearer $API_KEY" "http://127.0.0.1:3100/v1/users/GABC...XYZ/events"
+  # or
+  curl -s -H "X-API-Key: $API_KEY" "http://127.0.0.1:3100/v1/users/GABC...XYZ/events"
+  ```
+- **429 `rate_limited`** (only when the limiter is enabled; bucket exhausted):
+  ```bash
+  curl -i -s "http://127.0.0.1:3100/v1/users/GABC...XYZ/events"
+  ```
+  ```http
+  HTTP/1.1 429 Too Many Requests
+  Retry-After: 2
+  ```
+  ```json
+  { "error": { "code": "rate_limited", "message": "Rate limit exceeded" } }
   ```
 - **503 `database_unavailable`** (SQLite file missing or unreadable):
   ```json

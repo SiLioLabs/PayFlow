@@ -24,18 +24,20 @@ import {
   SECONDS_PER_DAY,
   STROOPS_PER_XLM,
 } from "../constants";
+import React, { useState } from "react";
+import { DEFAULT_TOKEN } from "../stellar";
+import { formatAddress } from "../utils/format";
+import { BILLING_INTERVALS, STROOPS_PER_XLM } from "../constants";
 import IntervalSelector from "./IntervalSelector";
 import BalanceDisplay from "./BalanceDisplay";
 import AllowanceDisplay from "./AllowanceDisplay";
 import AddressBook from "./AddressBook";
 import ReferralPanel from "./ReferralPanel";
 import ToastContainer from "./Toast";
-import { useToast } from "../hooks/useToast";
-import { friendlyError } from "../utils/errors";
-import { useDirtyPreroute } from "../hooks/useDirtyPreroute";
 import StroopInput from "./StroopInput";
 import { useTranslation } from "../i18n";
-import ConfirmModal from "./ConfirmModal";
+import { useSubscribeForm } from "../hooks/useSubscribeForm";
+import SubscribeConfirmSummary from "./SubscribeConfirmSummary";
 
 interface Props {
   userKey: string;
@@ -195,13 +197,50 @@ export default function SubscribeForm({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally keyed on field values + touched
   }, [
+  const [showAddressBook, setShowAddressBook] = useState(false);
+  const form = useSubscribeForm({ userKey, onSign, onSuccess, announce, isPaused, isOffline });
+  const {
+    linkParams,
+    linkNotice,
     merchant,
+    setMerchant,
     amountStroops,
+    setAmountStroops,
     interval,
-    touched.merchant,
-    touched.amount,
-    touched.interval,
+    setInterval,
+    referrer,
+    setReferrer,
     tokenAddress,
+    setTokenAddress,
+    trialDays,
+    setTrialDays,
+    trialValid,
+    trialDaysValue,
+    showConfirm,
+    setShowConfirm,
+    feeBps,
+    allowanceStroops,
+    firstChargeAt,
+    feeStroops,
+    pending,
+    status,
+    canSubmit,
+    isValidating,
+    toasts,
+    removeToast,
+    pauseToast,
+    resumeToast,
+    amountString,
+    merchantError,
+    amountError,
+    intervalError,
+    referrerError,
+    tokenAddressError,
+    handleBlur,
+    handleReferrerBlur,
+    handleSubmit,
+    handleConfirm,
+  } = form;
     touched.tokenAddress,
     validate,
   ]);
@@ -319,7 +358,9 @@ export default function SubscribeForm({
       announce?.(t("subscribe.announced.confirmed"));
       onSuccess();
     } catch (err: unknown) {
-      const msg = `Error: ${friendlyError(err instanceof Error ? err.message : String(err))}`;
+      const msg = t("subscribe.error.prefix", {
+        message: friendlyError(err instanceof Error ? err.message : String(err)),
+      });
       setStatus(msg);
       addToast(msg, "error");
       announce?.(msg);
@@ -432,7 +473,7 @@ export default function SubscribeForm({
       )}
       {linkParams.referrer && !linkParams.selfReferral && (
         <p className="form-status" data-testid="referrer-from-link">
-          Referred by <strong>{formatAddress(linkParams.referrer)}</strong>
+          {t("subscribe.referredBy")} <strong>{formatAddress(linkParams.referrer)}</strong>
         </p>
       )}
 
@@ -451,7 +492,7 @@ export default function SubscribeForm({
           className="input"
           placeholder={t("subscribe.merchant.placeholder")}
           value={merchant}
-          onChange={handleMerchantChange}
+          onChange={(e) => setMerchant(e.target.value)}
           onBlur={() => handleBlur("merchant")}
           aria-invalid={merchantError ? true : undefined}
           aria-describedby={merchantError ? "merchant-error" : undefined}
@@ -535,7 +576,7 @@ export default function SubscribeForm({
 
       <div className="form-group">
         <label className="form-label" htmlFor="trial-days-input">
-          Trial period (days, optional)
+          {t("subscribe.trial.label")}
         </label>
         <input
           id="trial-days-input"
@@ -558,7 +599,7 @@ export default function SubscribeForm({
             className="error-message text-error"
             role="alert"
           >
-            Enter a whole number of days between 0 and 3650.
+            {t("subscribe.trial.error")}
           </span>
         )}
       </div>
@@ -605,7 +646,7 @@ export default function SubscribeForm({
           className="input"
           placeholder={t("subscribe.referrer.placeholder")}
           value={referrer}
-          onChange={handleReferrerChange}
+          onChange={(e) => setReferrer(e.target.value)}
           onBlur={handleReferrerBlur}
           aria-invalid={referrerError ? true : undefined}
           aria-describedby={referrerError ? "referrer-error" : undefined}
@@ -654,7 +695,13 @@ export default function SubscribeForm({
       </button>
 
       {status && (
-        <p className={`form-status${status.startsWith("Error") ? " text-error" : ""}`}>{status}</p>
+        <p
+          className={`form-status${
+            status.startsWith(t("subscribe.error.prefix", { message: "" }).trim()) ? " text-error" : ""
+          }`}
+        >
+          {status}
+        </p>
       )}
 
       {showAddressBook && (
@@ -668,56 +715,73 @@ export default function SubscribeForm({
       )}
 
       {showConfirm && amountStroops !== null && (
+        <SubscribeConfirmSummary
+          amountStroops={amountStroops}
+          feeBps={feeBps}
+          feeStroops={feeStroops}
+          interval={interval}
+          trialDays={trialDays}
+          trialValid={trialValid}
+          trialDaysValue={trialDaysValue}
+          firstChargeAt={firstChargeAt}
+          allowanceStroops={allowanceStroops}
+          pending={pending}
+          onConfirm={handleConfirm}
+          onCancel={() => setShowConfirm(false)}
+        />
         <ConfirmModal
-          message="Review your subscription before signing"
+          message={t("subscribe.confirm.message")}
           onConfirm={handleConfirm}
           onCancel={() => setShowConfirm(false)}
           confirmDisabled={pending}
           confirmTestId="subscribe-confirm"
           cancelTestId="subscribe-cancel"
-          confirmLabel={pending ? "Subscribing…" : "Subscribe"}
+          confirmLabel={pending ? t("subscribe.confirm.pending") : t("subscribe.confirm.confirm")}
         >
           <div className="subscribe-summary" data-testid="subscribe-summary">
             <div className="flex-between">
-              <span className="text-sm text-muted">Gross charge</span>
+              <span className="text-sm text-muted">{t("subscribe.summary.gross")}</span>
               <span className="text-mono" data-testid="summary-gross">
                 {formatXlm(amountStroops)}
               </span>
             </div>
             <div className="flex-between">
-              <span className="text-sm text-muted">Protocol fee ({feeBps} bps)</span>
+              <span className="text-sm text-muted">
+                {t("subscribe.summary.protocolFee", { bps: feeBps })}
+              </span>
               <span className="text-mono" data-testid="summary-fee">
                 {formatXlm(feeStroops)}
               </span>
             </div>
             <div className="flex-between">
-              <span className="text-sm text-muted">Merchant receives</span>
+              <span className="text-sm text-muted">{t("subscribe.summary.merchantReceives")}</span>
               <span className="text-mono" data-testid="summary-net">
                 {formatXlm(amountStroops - feeStroops)}
               </span>
             </div>
             <div className="flex-between">
-              <span className="text-sm text-muted">Billing interval</span>
+              <span className="text-sm text-muted">{t("subscribe.summary.billingInterval")}</span>
               <span data-testid="summary-interval">
                 {BILLING_INTERVALS.find((i) => i.value === interval)?.label ?? `${interval}s`}
               </span>
             </div>
             <div className="flex-between">
-              <span className="text-sm text-muted">Trial</span>
+              <span className="text-sm text-muted">{t("subscribe.summary.trial")}</span>
               <span data-testid="summary-trial">
-                {trialValid && trialDaysValue > 0 ? `${trialDays} day(s)` : "None"}
+                {trialValid && trialDaysValue > 0
+                  ? t("subscribe.summary.trialDays", { days: trialDays })
+                  : t("subscribe.summary.trialNone")}
               </span>
             </div>
             <div className="flex-between">
-              <span className="text-sm text-muted">First charge</span>
+              <span className="text-sm text-muted">{t("subscribe.summary.firstCharge")}</span>
               <span data-testid="summary-first-charge">
                 {new Date(firstChargeAt * 1000).toLocaleString()}
               </span>
             </div>
             {allowanceStroops !== null && allowanceStroops < amountStroops && (
               <p className="text-error" data-testid="summary-allowance-warning" role="alert">
-                Your allowance ({formatXlm(allowanceStroops)}) is below the gross charge. Increase
-                it before the first charge.
+                {t("subscribe.summary.allowanceWarning", { allowance: formatXlm(allowanceStroops) })}
               </p>
             )}
           </div>

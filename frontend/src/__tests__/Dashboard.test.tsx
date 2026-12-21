@@ -67,8 +67,17 @@ vi.mock("../hooks/usePolling", () => ({ usePolling: () => {} }));
 vi.mock("../hooks/useRpcHealth", () => ({
   useRpcHealth: vi.fn(() => ({ status: "healthy", latencyMs: 50, error: null })),
 }));
+const errorReporter = vi.fn();
+vi.mock("../utils/errorReporter", () => ({
+  errorReporter: (...args: unknown[]) => errorReporter(...args),
+}));
+
+let shouldThrowHistory = false;
 vi.mock("../components/SubscriptionHistory", () => ({
-  default: () => <div data-testid="history" />,
+  default: () => {
+    if (shouldThrowHistory) throw new Error("RAW_HISTORY_BOOM");
+    return <div data-testid="history" />;
+  },
 }));
 
 import * as stellar from "../stellar";
@@ -119,6 +128,8 @@ function setup(
 describe("Dashboard", () => {
   afterEach(() => {
     vi.clearAllMocks();
+    shouldThrowHistory = false;
+    errorReporter.mockClear();
     vi.mocked(useRpcHealth).mockReturnValue({
       status: "healthy",
       latencyMs: 50,
@@ -290,5 +301,29 @@ describe("Dashboard", () => {
         name: /increase allowance/i,
       })
     ).toBeInTheDocument();
+  });
+
+  it("isolates a thrown error in the history section and offers retry", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    shouldThrowHistory = true;
+    setup();
+
+    await waitFor(() => expect(screen.getByTestId("history-error")).toBeTruthy());
+    const fallback = screen.getByTestId("history-error");
+    expect(within(fallback).getByRole("button", { name: /try again/i })).toBeTruthy();
+    expect(screen.queryByText(/RAW_HISTORY_BOOM/)).not.toBeInTheDocument();
+    expect(errorReporter).toHaveBeenCalledTimes(1);
+
+    // Sibling sections remain usable
+    await waitFor(() => expect(screen.getByTestId("subscription-health-status")).toBeTruthy());
+    expect(screen.getByRole("button", { name: /cancel subscription/i })).toBeEnabled();
+
+    // Retry resets the section and re-renders it
+    shouldThrowHistory = false;
+    await userEvent.click(within(fallback).getByRole("button", { name: /try again/i }));
+    await waitFor(() => expect(screen.getByTestId("history")).toBeTruthy());
+    expect(screen.queryByTestId("history-error")).not.toBeInTheDocument();
+
+    consoleError.mockRestore();
   });
 });

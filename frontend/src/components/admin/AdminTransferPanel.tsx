@@ -4,6 +4,7 @@ import AddressInput from "../AddressInput";
 import ConfirmModal from "../ConfirmModal";
 import Spinner from "../Spinner";
 import { buildTransferAdminTx, buildAcceptAdminTx } from "../../stellar";
+import { useI18n } from "../../i18n";
 
 interface Props {
   publicKey: string;
@@ -24,6 +25,7 @@ export default function AdminTransferPanel({
   pendingAdminAddress,
   onSuccess,
 }: Props) {
+  const { t } = useI18n();
   const [newAdminInput, setNewAdminInput] = useState("");
   const [confirmAction, setConfirmAction] = useState<"propose" | "accept" | null>(null);
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
@@ -50,7 +52,7 @@ export default function AdminTransferPanel({
       // Map error code 45 (NoPendingAdmin) to a friendly message.
       const msg =
         raw.includes("45") || /NoPendingAdmin/i.test(raw)
-          ? "No pending admin transfer exists. The current admin must propose one first."
+          ? t("admin.transfer.noPendingAdmin")
           : raw;
       setErrorMsg(msg);
       setStatus("error");
@@ -60,33 +62,34 @@ export default function AdminTransferPanel({
   return (
     <section aria-labelledby="admin-transfer-heading">
       <h3 id="admin-transfer-heading" className="text-lg font-semibold mb-2">
-        Admin Transfer
+        {t("admin.transfer.heading")}
       </h3>
       <p className="text-sm text-muted mb-4">
-        Two-step ownership rotation. <strong>Step 1</strong>: current admin proposes a new admin.{" "}
-        <strong>Step 2</strong>: the proposed address accepts.
+        {t("admin.transfer.descriptionPrefix")} <strong>{t("admin.transfer.step1Label")}</strong>
+        {t("admin.transfer.step1Text")} <strong>{t("admin.transfer.step2Label")}</strong>
+        {t("admin.transfer.step2Text")}
       </p>
 
       <div className="mb-4">
-        <span className="form-label">Current admin</span>
+        <span className="form-label">{t("admin.transfer.currentAdmin")}</span>
         <p className="text-sm font-mono" data-testid="current-admin-address">
           {adminAddress ?? "—"}
         </p>
       </div>
 
       <div className="mb-4">
-        <span className="form-label">Pending admin</span>
+        <span className="form-label">{t("admin.transfer.pendingAdmin")}</span>
         <p
           className={`text-sm font-mono ${pendingAdminAddress ? "" : "text-muted"}`}
           data-testid="pending-admin-address"
         >
-          {pendingAdminAddress ?? "None"}
+          {pendingAdminAddress ?? t("admin.transfer.none")}
         </p>
       </div>
 
       {status === "success" && (
         <div className="network-ok mb-4" role="status">
-          Transaction submitted successfully.
+          {t("admin.transfer.success")}
         </div>
       )}
       {status === "error" && errorMsg && (
@@ -97,7 +100,7 @@ export default function AdminTransferPanel({
       {status === "loading" && (
         <div className="flex gap-2 items-center text-muted mb-4" role="status">
           <Spinner size="sm" />
-          <span>Submitting transaction…</span>
+          <span>{t("admin.transfer.submitting")}</span>
         </div>
       )}
 
@@ -105,7 +108,7 @@ export default function AdminTransferPanel({
       {isAdmin && (
         <div className="mb-6">
           <AddressInput
-            label="Propose new admin"
+            label={t("admin.transfer.proposeLabel")}
             value={newAdminInput}
             onChange={setNewAdminInput}
           />
@@ -115,7 +118,7 @@ export default function AdminTransferPanel({
             onClick={() => setConfirmAction("propose")}
             data-testid="propose-admin-btn"
           >
-            Propose transfer
+            {t("admin.transfer.proposeButton")}
           </button>
         </div>
       )}
@@ -124,7 +127,7 @@ export default function AdminTransferPanel({
       {isPendingAdmin && pendingAdminAddress && (
         <div className="mb-4">
           <p className="text-sm mb-2">
-            You are the pending admin. Accept to complete the transfer.
+            {t("admin.transfer.pendingAdminNotice")}
           </p>
           <button
             className="btn-primary"
@@ -132,20 +135,22 @@ export default function AdminTransferPanel({
             onClick={() => setConfirmAction("accept")}
             data-testid="accept-admin-btn"
           >
-            Accept admin transfer
+            {t("admin.transfer.acceptButton")}
           </button>
         </div>
       )}
 
       {!isAdmin && !isPendingAdmin && (
         <p className="text-sm text-muted">
-          Connect as the current admin to propose a transfer, or as the pending admin to accept.
+          {t("admin.transfer.connectNotice")}
         </p>
       )}
 
       {confirmAction === "propose" && (
         <ConfirmModal
-          message={`Transfer admin to ${newAdminInput.slice(0, 8)}…${newAdminInput.slice(-4)}? The new address must accept before the change takes effect.`}
+          message={t("admin.transfer.confirmPropose", {
+            address: `${newAdminInput.slice(0, 8)}…${newAdminInput.slice(-4)}`,
+          })}
           onConfirm={handleConfirm}
           onCancel={() => setConfirmAction(null)}
           confirmTestId="confirm-propose-btn"
@@ -154,7 +159,7 @@ export default function AdminTransferPanel({
       )}
       {confirmAction === "accept" && (
         <ConfirmModal
-          message="Accept admin transfer? You will become the contract admin immediately."
+          message={t("admin.transfer.confirmAccept")}
           onConfirm={handleConfirm}
           onCancel={() => setConfirmAction(null)}
           confirmTestId="confirm-accept-btn"

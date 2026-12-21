@@ -28,6 +28,12 @@
  *   KEEPER_MAX_RETRIES   Retry attempts per entry (default: 3).
  *   KEEPER_RETRY_BASE_MS Base delay in ms (default: 1000).
  *   DLQ_FILE             Path to the input JSONL file (default: dlq/failed-batches.jsonl).
+ *   DLQ_BACKEND          Storage backend: "file" (default) or "sqlite".
+ *                        "sqlite" stores entries in the indexer database
+ *                        (see DLQ_SQLITE_PATH / INDEXER_DB_PATH) so several
+ *                        instances can share one queue.
+ *   DLQ_SQLITE_PATH      Path to the SQLite database used when DLQ_BACKEND=sqlite
+ *                        (default: INDEXER_DB_PATH or indexer.db).
  *   LOG_LEVEL            debug | info | warn | error (default: info).
  *
  * Exit codes
@@ -62,17 +68,15 @@ import {
 } from "@stellar/stellar-sdk";
 import { assembleTransaction } from "@stellar/stellar-sdk/rpc";
 import { MultiEndpointServer } from "./rpc-client.js";
-import {
-  existsSync,
-  readFileSync,
-  writeFileSync,
-  appendFileSync,
-  mkdirSync,
-} from "node:fs";
 import { dirname, resolve } from "node:path";
 import { isChargeDue } from "./batch-optimizer";
 import { decodeChargeResults } from "./lib/charge-results.js";
 import { redactSecrets, logger as rootLogger } from "./logger.js";
+import {
+  createDlq,
+  type DlqEntry,
+  type DlqStore,
+} from "./lib/dlq-store.js";
 
 const logger = rootLogger.child({ script: "replay-dlq" });
 
@@ -88,6 +92,12 @@ const KEEPER_RETRY_BASE_MS = parseInt(
   10,
 );
 const DLQ_FILE = resolve(process.env.DLQ_FILE ?? "dlq/failed-batches.jsonl");
+const DLQ_BACKEND = (process.env.DLQ_BACKEND ?? "file").toLowerCase();
+const DLQ_SQLITE_PATH = resolve(
+  process.env.DLQ_SQLITE_PATH ??
+    process.env.INDEXER_DB_PATH ??
+    "indexer.db",
+);
 
 const DLQ_DIR = dirname(DLQ_FILE);
 const REPLAYED_FILE = resolve(DLQ_DIR, "replayed-batches.jsonl");
@@ -103,18 +113,9 @@ const DEAD_FILE = resolve(DLQ_DIR, "dead-batches.jsonl");
  * it is written, so the keeper secret can never end up in the DLQ replay log
  * or in an error string that came from the RPC layer.
  */
-// ── Types (mirror DlqEntry from keeper.ts) ────────────────────────────────────
-
-interface DlqEntry {
-  timestamp: string;
-  offset: number;
-  limit: number;
-  users?: string[]; // Make it optional for backward compatibility
-  error: string;
-  tx_xdr: string | null;
-  attempts: number;
-  ledger?: number;
-}
+// ── Types ─────────────────────────────────────────────────────────────────────
+// `DlqEntry` and `DlqStore` are defined in lib/dlq-store.ts so the keeper and
+// this replay script share one interface across the file and SQLite backends.
 
 // ── Permanent-failure detection ───────────────────────────────────────────────
 
@@ -256,27 +257,32 @@ async function replayEntry(
   throw new Error(`Transaction ${sendResult.hash} not confirmed within 30 s`);
 }
 
-// ── DLQ file helpers ──────────────────────────────────────────────────────────
+// ── DLQ store selection ───────────────────────────────────────────────────────
 
-function parseDlqFile(filePath: string): DlqEntry[] {
-  if (!existsSync(filePath)) return [];
-  return readFileSync(filePath, "utf-8")
-    .split("\n")
-    .filter((l) => l.trim().length > 0)
-    .map((line, i) => {
-      try {
-        return JSON.parse(line) as DlqEntry;
-      } catch {
-        logger.warn(`Skipping malformed DLQ line ${i + 1}`, { line });
-        return null;
-      }
-    })
-    .filter((e): e is DlqEntry => e !== null);
-}
-
-function appendToFile(filePath: string, entry: DlqEntry): void {
-  mkdirSync(dirname(filePath), { recursive: true });
-  appendFileSync(filePath, JSON.stringify(entry) + "\n", "utf-8");
+/**
+ * Build the DLQ store selected by DLQ_BACKEND.
+ *
+ * "file" (default) keeps the historical NDJSON behaviour; "sqlite" stores
+ * entries in the indexer database so multiple instances share one queue.
+ */
+function openDlqStore(): DlqStore {
+  if (DLQ_BACKEND === "sqlite") {
+    return createDlq({
+      backend: "sqlite",
+      sqlitePath: DLQ_SQLITE_PATH,
+    });
+  }
+  if (DLQ_BACKEND !== "file") {
+    logger.warn(`Unknown DLQ_BACKEND "${DLQ_BACKEND}" — falling back to file`, {
+      dlq_backend: DLQ_BACKEND,
+    });
+  }
+  return createDlq({
+    backend: "file",
+    filePath: DLQ_FILE,
+    replayedFile: REPLAYED_FILE,
+    deadFile: DEAD_FILE,
+  });
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
@@ -297,6 +303,7 @@ async function main(): Promise<void> {
         "Environment variables:",
         "  CONTRACT_ID, KEEPER_SECRET, RPC_URL, NETWORK_PASSPHRASE,",
         "  KEEPER_MAX_RETRIES, KEEPER_RETRY_BASE_MS, DLQ_FILE, LOG_LEVEL",
+        "  DLQ_BACKEND (file | sqlite), DLQ_SQLITE_PATH",
         "",
       ].join("\n"),
     );
@@ -322,15 +329,20 @@ async function main(): Promise<void> {
     }
   }
 
-  const entries = parseDlqFile(DLQ_FILE);
+  const dlq = openDlqStore();
+  const entries = await dlq.list();
 
   if (entries.length === 0) {
-    logger.info("DLQ is empty — nothing to replay.", { dlq_file: DLQ_FILE });
+    logger.info("DLQ is empty — nothing to replay.", {
+      dlq_backend: DLQ_BACKEND,
+      dlq_file: DLQ_BACKEND === "sqlite" ? DLQ_SQLITE_PATH : DLQ_FILE,
+    });
     process.exit(0);
   }
 
   logger.info(`Found ${entries.length} DLQ entries.`, {
-    dlq_file: DLQ_FILE,
+    dlq_backend: DLQ_BACKEND,
+    dlq_file: DLQ_BACKEND === "sqlite" ? DLQ_SQLITE_PATH : DLQ_FILE,
     dry_run: dryRun,
   });
 
@@ -353,9 +365,6 @@ async function main(): Promise<void> {
   let permanent = 0;
   let stillFailed = 0;
 
-  // Remaining entries that were not successfully replayed.
-  const remaining: DlqEntry[] = [];
-
   for (const entry of entries) {
     const context = `DLQ entry offset=${entry.offset}`;
 
@@ -365,11 +374,7 @@ async function main(): Promise<void> {
         offset: entry.offset,
         error: entry.error,
       });
-      appendToFile(DEAD_FILE, {
-        ...entry,
-        error: `[permanent] ${entry.error}`,
-        timestamp: new Date().toISOString(),
-      });
+      await dlq.markHandled(entry, "dead", `[permanent] ${entry.error}`);
       permanent++;
       continue;
     }
@@ -388,10 +393,7 @@ async function main(): Promise<void> {
         charged: result.charged,
         skipped: result.skipped,
       });
-      appendToFile(REPLAYED_FILE, {
-        ...entry,
-        timestamp: new Date().toISOString(),
-      });
+      await dlq.markHandled(entry, "replayed");
       replayed++;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -399,24 +401,10 @@ async function main(): Promise<void> {
         offset: entry.offset,
         error: msg,
       });
-      appendToFile(DEAD_FILE, {
-        ...entry,
-        error: msg,
-        timestamp: new Date().toISOString(),
-      });
+      await dlq.markHandled(entry, "dead", msg);
       stillFailed++;
-      remaining.push(entry);
     }
   }
-
-  // Rewrite the DLQ to contain only entries that still need attention.
-  mkdirSync(DLQ_DIR, { recursive: true });
-  writeFileSync(
-    DLQ_FILE,
-    remaining.map((e) => JSON.stringify(e)).join("\n") +
-      (remaining.length ? "\n" : ""),
-    "utf-8",
-  );
 
   logger.info("Replay complete", {
     replayed,

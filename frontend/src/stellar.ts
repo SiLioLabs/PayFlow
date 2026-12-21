@@ -8,6 +8,12 @@
  * - `services/reads` for contract read, query, and simulation functions
  */
 
+export * from "./services/rpc";
+export * from "./services/builders";
+export * from "./services/reads";
+</｜｜DSML｜｜ parameter>
+</｜｜DSML｜｜ invoke>
+</｜｜DSML｜｜ calls>
 import {
   Contract,
   Networks,
@@ -483,7 +489,7 @@ export async function simulateBatchCharge(
   })
     .addOperation(
       // call batch_charge(users: Vec<Address>)
-      contract.call("batch_charge", [users.map((u) => addressVal(u))] as any)
+      contract.call("batch_charge", [users.map((u) => addressVal(u))] as unknown as xdr.ScVal[])
     )
     .setTimeout(30)
     .build();
@@ -493,19 +499,22 @@ export async function simulateBatchCharge(
 
   // Best-effort decode of return Vec<ChargeResult>
   try {
-    const retval = (simResult as any)?.result?.[0]?.retval ?? (simResult as any)?.result?.retval;
+    const simResponse = simResult as {
+      result?: { retval?: xdr.ScVal } | Array<{ retval?: xdr.ScVal }>;
+    };
+    const resultField = simResponse.result;
+    const retval = Array.isArray(resultField)
+      ? resultField[0]?.retval
+      : resultField?.retval;
     if (!retval) return [];
 
     // ScVal Vec access patterns differ across SDK versions; do best-effort.
-    const vecItems =
-      typeof retval.vec === "function"
-        ? (retval.vec() as any[])
-        : (retval._value?.vec ?? retval._value?.vec);
+    const vecItems = retval.vec();
 
     if (!Array.isArray(vecItems)) return [];
 
-    return vecItems.map((item: any) => {
-      const variantName = item?.switch?.()?.name ?? item?.switch?.().name ?? item?.name;
+    return vecItems.map((item: xdr.ScVal) => {
+      const variantName = item.switch().name;
       if (
         variantName === "Charged" ||
         variantName === "Skipped" ||
@@ -1079,17 +1088,25 @@ export function simulateCharge(user: string): Promise<ChargeSimResult | null> {
   });
 }
 
-function parseEventValueField(value: any, field: string): string {
+interface EventValueRecord {
+  _value?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+function parseEventValueField(value: unknown, field: string): string {
   if (!value) return "";
-  const base = value._value?.[field] ?? value[field];
+  const record = value as EventValueRecord;
+  const base = record._value?.[field] ?? record[field];
   if (base == null) return "";
   if (typeof base === "string") return base;
   if (typeof base === "number" || typeof base === "bigint") return base.toString();
-  if (typeof base.toString === "function") return base.toString();
+  if (typeof base === "object" && "toString" in base && typeof base.toString === "function") {
+    return base.toString();
+  }
   return "";
 }
 
-function parseEventTime(event: any): number {
+function parseEventTime(event: { ledgerCloseTime?: unknown; timestamp?: unknown }): number {
   if (typeof event.ledgerCloseTime === "number") return event.ledgerCloseTime;
   if (typeof event.ledgerCloseTime === "string") return Number(event.ledgerCloseTime) || 0;
   if (typeof event.timestamp === "string") return Math.floor(Date.parse(event.timestamp) / 1000);
@@ -1454,13 +1471,13 @@ export async function fetchEvents(
     });
 
     const events = response.events
-      .filter((event: any) => {
+      .filter((event) => {
         if (!event.topic || event.topic.length < 1) return false;
         if (event.topic[0]?.toString() !== eventName) return false;
         if (address && event.topic[1]?.toString() !== address) return false;
         return true;
       })
-      .map((event: any) => ({
+      .map((event) => ({
         eventName,
         address: event.topic[1]?.toString() ?? "",
         data: event.value,
@@ -1494,21 +1511,21 @@ export async function getChargeHistory(user: string): Promise<ChargeEvent[]> {
     });
 
     return response.events
-      .filter((event: any) => {
+      .filter((event) => {
         if (!event.topic || event.topic.length < 2) return false;
         const eventType = event.topic[0]?.toString();
         if (eventType !== "charged") return false;
         return event.topic[1]?.toString() === user;
       })
-      .map((event: any) => {
+      .map((event) => {
         let merchant = "";
         let amount = "0";
         let timestamp = 0;
 
         try {
-          const val = event.value;
-          if (val?._value?.merchant) merchant = val._value.merchant.toString();
-          if (val?._value?.amount) amount = val._value.amount.toString();
+          const val = event.value as EventValueRecord | undefined;
+          if (val?._value?.merchant) merchant = String(val._value.merchant);
+          if (val?._value?.amount) amount = String(val._value.amount);
           if (val?._value?.charged_at) timestamp = Number(val._value.charged_at);
           if (timestamp === 0 && event.ledgerCloseTime) timestamp = event.ledgerCloseTime;
         } catch (e) {
@@ -1806,10 +1823,7 @@ function parseScString(val: xdr.ScVal): string {
 function parseStringVec(val: xdr.ScVal | undefined): string[] {
   if (!val || val.switch().name === "scvVoid") return [];
 
-  const items =
-    typeof (val as any).vec === "function"
-      ? ((val as any).vec() as xdr.ScVal[])
-      : ((val as any)._value?.vec as xdr.ScVal[] | undefined);
+  const items = val.vec();
 
   if (!Array.isArray(items)) return [];
   return items.map(parseScString).filter(Boolean);
@@ -1896,7 +1910,7 @@ export async function getContractAdmin(sourcePublicKey: string): Promise<string 
     }
 
     // Option<Address>
-    const inner = (retval as any).value?.() ?? (retval as any)._value;
+    const inner = extractOptionAddress(retval);
     if (inner) {
       return Address.fromScVal(inner).toString();
     }
@@ -1905,6 +1919,15 @@ export async function getContractAdmin(sourcePublicKey: string): Promise<string 
   } catch {
     return null;
   }
+}
+
+/** Extracts the inner ScVal from an Option<Address> ScVal, if present. */
+function extractOptionAddress(retval: xdr.ScVal): xdr.ScVal | null {
+  if (retval.switch().name === "scvVoid") return null;
+  if (retval.switch().name === "scvAddress") return retval;
+  const vec = retval.vec();
+  if (Array.isArray(vec) && vec.length > 0) return vec[0];
+  return null;
 }
 
 /** Runs on-chain subscription integrity diagnostics for a user address. */
@@ -1935,20 +1958,27 @@ export async function buildRepairSubscriptionTx(
 function parseFixedInconsistenciesFromEventValue(value: unknown): number | null {
   if (value == null) return null;
 
-  const raw = value as any;
+  if (typeof value === "number") return value;
+  if (typeof value === "bigint") return Number(value);
 
-  if (typeof raw === "number") return raw;
-  if (typeof raw === "bigint") return Number(raw);
-
+  const raw = value as EventValueRecord;
   const direct =
-    raw?._value?.fixed_inconsistencies ?? raw?.fixed_inconsistencies ?? raw?._value ?? raw;
+    raw._value?.fixed_inconsistencies ?? raw.fixed_inconsistencies ?? raw._value ?? raw;
 
   if (typeof direct === "number") return direct;
   if (typeof direct === "bigint") return Number(direct);
 
-  if (typeof direct?.u32 === "function") return Number(direct.u32());
-  if (typeof direct?.toString === "function" && /^\d+$/.test(direct.toString())) {
-    return Number(direct.toString());
+  if (
+    typeof direct === "object" &&
+    direct !== null &&
+    "u32" in direct &&
+    typeof direct.u32 === "function"
+  ) {
+    return Number(direct.u32());
+  }
+  if (typeof direct === "object" && direct !== null && typeof direct.toString === "function") {
+    const str = direct.toString();
+    if (/^\d+$/.test(str)) return Number(str);
   }
 
   return null;
@@ -1981,7 +2011,7 @@ export async function parseSubscriptionRepairedEvent(txHash: string): Promise<nu
     });
 
     for (const event of response.events) {
-      if ((event as any).txHash !== txHash && (event as any).id !== txHash) continue;
+      if (event.txHash !== txHash && event.id !== txHash) continue;
       const topicName = event.topic?.[0]?.toString?.() ?? "";
       if (topicName !== "subscription_repaired") continue;
 
@@ -2256,7 +2286,7 @@ export async function getContractPendingAdmin(sourcePublicKey: string): Promise<
       return Address.fromScVal(retval).toString();
     }
     // Option<Address>
-    const inner = (retval as any).value?.() ?? (retval as any)._value;
+    const inner = extractOptionAddress(retval);
     if (inner) {
       return Address.fromScVal(inner).toString();
     }
