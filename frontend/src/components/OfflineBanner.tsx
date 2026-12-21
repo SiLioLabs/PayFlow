@@ -8,6 +8,7 @@
  *  - Keyboard-accessible dismiss button
  */
 import React from "react";
+import { useI18n } from "../i18n";
 
 interface OfflineBannerProps {
   /** When true the banner is visible; when false it is not rendered. */
@@ -20,6 +21,8 @@ interface OfflineBannerProps {
  * via the `visible` prop (driven by `useNetworkStatus`).
  */
 export default function OfflineBanner({ visible }: OfflineBannerProps) {
+  const { t } = useI18n();
+
   if (!visible) return null;
 
   return (
@@ -34,7 +37,7 @@ export default function OfflineBanner({ visible }: OfflineBannerProps) {
         📡
       </span>
       <span className="offline-banner__message">
-        You are offline. Wallet actions are unavailable.
+        {t("common.offline.message")}
       </span>
     </div>
   );

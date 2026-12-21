@@ -6,10 +6,21 @@
  *
  * Usage:
  *   npx ts-node scripts/replay-events.ts --from-ledger 50000 --to-ledger 51000
+ *   npx ts-node scripts/replay-events.ts --rebuild-state
+ *
+ * Rebuild mode (`--rebuild-state`):
+ *   Opens the indexer database, truncates the materialised `subscriptions` and
+ *   `merchants` tables, and replays every row in the append-only `events` table
+ *   through the same state-application logic used at ingestion time. Use this
+ *   after upgrading to schema v5 (which introduces the materialised tables) or
+ *   whenever the materialised tables are suspected to be stale or inconsistent
+ *   with the event log. The rebuild is idempotent and runs inside a single
+ *   transaction, so a failure leaves the previous state untouched.
  *
  * Environment variables:
- *   CONTRACT_ID  — Deployed FlowPay contract ID (required)
+ *   CONTRACT_ID  — Deployed FlowPay contract ID (required for ledger replay)
  *   RPC_URL      — Soroban RPC endpoint (default: https://soroban-testnet.stellar.org)
+ *   INDEXER_DB   — Path to the indexer SQLite database (default: ./data/indexer.db)
  *
  * Exit codes:
  *   0 — replay completed successfully
@@ -18,6 +29,7 @@
 
 import { MultiEndpointServer } from "./rpc-client.js";
 import { logger } from "./logger";
+import { openIndexerDb, rebuildMaterialisedState } from "./indexer";
 
 // ── Configuration ────────────────────────────────────────────────────────────
 
@@ -44,11 +56,13 @@ const EVENTS_PER_REQUEST = 1000;
 interface ReplayArgs {
   fromLedger: number;
   toLedger: number;
+  rebuildState: boolean;
 }
 
 function parseArgs(argv: string[]): ReplayArgs {
   let fromLedger: number | undefined;
   let toLedger: number | undefined;
+  let rebuildState = false;
 
   for (let i = 2; i < argv.length; i++) {
     switch (argv[i]) {
@@ -58,20 +72,32 @@ function parseArgs(argv: string[]): ReplayArgs {
       case "--to-ledger":
         toLedger = parseInt(argv[++i], 10);
         break;
+      case "--rebuild-state":
+        rebuildState = true;
+        break;
       default:
         logger.error(`Unknown argument: ${argv[i]}`);
         logger.error(
-          "Usage: replay-events.ts --from-ledger <n> --to-ledger <n>",
+          "Usage: replay-events.ts --from-ledger <n> --to-ledger <n>\n" +
+            "       replay-events.ts --rebuild-state",
         );
         process.exit(1);
     }
   }
 
+  if (rebuildState) {
+    return { fromLedger: 0, toLedger: 0, rebuildState: true };
+  }
+
   if (fromLedger === undefined || toLedger === undefined) {
     logger.error("ERROR: Both --from-ledger and --to-ledger are required.");
-    logger.error("Usage: replay-events.ts --from-ledger <n> --to-ledger <n>");
+    logger.error(
+      "Usage: replay-events.ts --from-ledger <n> --to-ledger <n>\n" +
+        "       replay-events.ts --rebuild-state",
+    );
     process.exit(1);
   }
+=======
 
   if (!Number.isInteger(fromLedger) || !Number.isInteger(toLedger)) {
     logger.error("ERROR: --from-ledger and --to-ledger must be integers.");
@@ -88,7 +114,7 @@ function parseArgs(argv: string[]): ReplayArgs {
     process.exit(1);
   }
 
-  return { fromLedger, toLedger };
+  return { fromLedger, toLedger, rebuildState: false };
 }
 
 // ── Event Processing ─────────────────────────────────────────────────────────
@@ -201,8 +227,43 @@ async function fetchBatch(
 
 // ── Main ─────────────────────────────────────────────────────────────────────
 
+/**
+ * Rebuild the materialised `subscriptions` and `merchants` tables by replaying
+ * the append-only `events` table through the ingestion state-application logic.
+ */
+async function runRebuildState(): Promise<void> {
+  const dbPath = process.env.INDEXER_DB || "./data/indexer.db";
+
+  logger.info("Materialised state rebuild started");
+  logger.info(`Database: ${dbPath}`);
+
+  const db = openIndexerDb(dbPath);
+  try {
+    const result = await rebuildMaterialisedState(db);
+    logger.info("");
+    logger.info(`Events replayed: ${result.eventsReplayed}`);
+    logger.info(`Subscriptions rebuilt: ${result.subscriptionsRebuilt}`);
+    logger.info(`Merchants rebuilt: ${result.merchantsRebuilt}`);
+    logger.info("");
+    logger.info("Materialised state rebuild completed");
+  } finally {
+    db.close();
+  }
+}
+
 async function main(): Promise<void> {
-  const { fromLedger, toLedger } = parseArgs(process.argv);
+  const { fromLedger, toLedger, rebuildState } = parseArgs(process.argv);
+
+  if (rebuildState) {
+    try {
+      await runRebuildState();
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      logger.error(`ERROR rebuilding materialised state: ${message}`);
+      process.exit(1);
+    }
+    process.exit(0);
+  }
 
   if (!CONTRACT_ID) {
     logger.error("ERROR: CONTRACT_ID environment variable is not set.");

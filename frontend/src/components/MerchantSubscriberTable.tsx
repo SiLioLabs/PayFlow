@@ -28,12 +28,21 @@ import {
   SECONDS_PER_MONTH,
 } from "../constants";
 import CopyButton from "./CopyButton";
+import React from "react";
+import { type MerchantSubscriber } from "../stellar";
+import { formatAddress, formatXlm } from "../utils/format";
 import ConfirmModal from "./ConfirmModal";
+import { useMerchantSubscriberTable } from "../hooks/useMerchantSubscriberTable";
+import { deriveStatus, calculateRefundPreview, parseStroops } from "../utils/subscriberTable";
+import SubscriberTableFilters from "./SubscriberTableFilters";
+import SubscriberTableHeader from "./SubscriberTableHeader";
+import SubscriberTableRow from "./SubscriberTableRow";
 import { useVirtualList } from "../hooks/useVirtualList";
 import { useTransactionPreview } from "../hooks/useTransactionPreview";
+import { useI18n } from "../i18n";
 
-const ROW_HEIGHT = 56;
-const CONTAINER_HEIGHT = 480;
+export { formatInterval, deriveStatus, calculateRefundPreview } from "../utils/subscriberTable";
+=======
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -172,6 +181,34 @@ export default function MerchantSubscriberTable({
   onExtended,
   isPaused = false,
 }: MerchantSubscriberTableProps) {
+  const {
+    sort,
+    filter,
+    refundTarget,
+    refunded,
+    refundError,
+    refunding,
+    scrollContainerRef,
+    sorted,
+    visibleItems,
+    offsetY,
+    bottomSpacerHeight,
+    onScroll,
+    activeCount,
+    overdueCount,
+    toggleSort,
+    handleFilterClick,
+    walletMatches,
+    openRefund,
+    handleConfirmRefund,
+    closeRefundModal,
+  } = useMerchantSubscriberTable({
+    subscribers,
+    debounceMs,
+    merchantKey,
+    onSign,
+    onRefunded,
+  });
   const [sort, setSort] = useState<SortState>({ field: "nextCharge", dir: "asc" });
   const [filter, setFilter] = useState<StatusFilter>("all");
   const [appliedFilter, setAppliedFilter] = useState<StatusFilter>("all");
@@ -189,6 +226,7 @@ export default function MerchantSubscriberTable({
   const [extendError, setExtendError] = useState<string | null>(null);
   const [extended, setExtended] = useState<Set<string>>(() => new Set());
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const { t } = useI18n();
 
   // Debounced filter setter so a burst of filter changes produces a single settled render
   const debouncedSetAppliedFilter = useMemo(
@@ -330,7 +368,7 @@ export default function MerchantSubscriberTable({
   function openRefund(sub: MerchantSubscriber) {
     if (!merchantKey || !onSign || refunded.has(sub.subscriber)) return;
     if (!walletMatches(sub)) {
-      setRefundError("Connected wallet is not this subscription's merchant (error 38).");
+      setRefundError(t("merchant.table.errorWalletMismatch"));
       return;
     }
     setRefundError(null);
@@ -342,12 +380,12 @@ export default function MerchantSubscriberTable({
     if (!target || !merchantKey || !onSign || refunding) return;
 
     if (!walletMatches(target)) {
-      setRefundError("Connected wallet is not this subscription's merchant (error 38).");
+      setRefundError(t("merchant.table.errorWalletMismatch"));
       return;
     }
     const preview = calculateRefundPreview(target);
     if (preview <= 0n) {
-      setRefundError("Nothing left to refund in the current period (error 39).");
+      setRefundError(t("merchant.table.errorNothingToRefund"));
       return;
     }
 
@@ -360,7 +398,11 @@ export default function MerchantSubscriberTable({
       setRefundTarget(null);
       onRefunded?.(target, hash);
     } catch (err) {
-      setRefundError(`Refund failed: ${friendlyError(err instanceof Error ? err.message : String(err))}`);
+      setRefundError(
+        t("merchant.table.errorRefundFailed", {
+          error: friendlyError(err instanceof Error ? err.message : String(err)),
+        })
+      );
     } finally {
       setRefunding(false);
     }
@@ -447,9 +489,7 @@ export default function MerchantSubscriberTable({
   if (subscribers.length === 0) {
     return (
       <div className="mst-empty" data-testid="mst-empty-state">
-        <p className="text-muted">
-          No subscribers yet. Share your merchant address to get started.
-        </p>
+        <p className="text-muted">{t("merchant.table.emptyState")}</p>
       </div>
     );
   }
@@ -458,21 +498,32 @@ export default function MerchantSubscriberTable({
     <>
       <div className="mst-wrapper">
         {/* Filter tabs */}
-      <div className="mst-filters" role="group" aria-label="Filter subscribers by status">
+      <SubscriberTableFilters
+        total={subscribers.length}
+        activeCount={activeCount}
+        overdueCount={overdueCount}
+        filter={filter}
+        onFilterClick={handleFilterClick}
+      />
+      <div
+        className="mst-filters"
+        role="group"
+        aria-label={t("merchant.table.filterGroupLabel")}
+      >
         {(["all", "active", "overdue"] as StatusFilter[]).map((f) => {
           const label =
             f === "all"
-              ? `All (${subscribers.length})`
+              ? t("merchant.table.filterAll", { count: subscribers.length })
               : f === "active"
-                ? `Active (${activeCount})`
-                : `Overdue (${overdueCount})`;
+                ? t("merchant.table.filterActive", { count: activeCount })
+                : t("merchant.table.filterOverdue", { count: overdueCount });
           return (
             <button
               key={f}
               className={`mst-filter-btn${filter === f ? " mst-filter-btn--active" : ""}`}
               onClick={() => handleFilterClick(f)}
               aria-pressed={filter === f}
-              aria-label={`Show ${label} subscribers`}
+              aria-label={t("merchant.table.filterAriaLabel", { label })}
             >
               {label}
             </button>
@@ -489,7 +540,7 @@ export default function MerchantSubscriberTable({
       {/* No results after filtering */}
       {sorted.length === 0 && (
         <p className="text-muted mst-no-results" data-testid="mst-no-results">
-          No subscribers match the selected filter.
+          {t("merchant.table.noResults")}
         </p>
       )}
 
@@ -503,13 +554,14 @@ export default function MerchantSubscriberTable({
         >
           <table
             className="mst-table"
-            aria-label="Merchant subscriber list"
+            aria-label={t("merchant.table.tableAriaLabel")}
             aria-rowcount={sorted.length}
           >
+            <SubscriberTableHeader sort={sort} onToggleSort={toggleSort} />
             <thead>
               <tr className="mst-head-row">
                 <th scope="col" className="mst-th">
-                  Subscriber Address
+                  {t("merchant.table.colSubscriberAddress")}
                 </th>
                 <th
                   scope="col"
@@ -526,14 +578,14 @@ export default function MerchantSubscriberTable({
                   onKeyDown={(e) => e.key === "Enter" && toggleSort("amount")}
                   role="columnheader"
                 >
-                  Amount (XLM)
+                  {t("merchant.table.colAmount")}
                   <SortIcon field="amount" sort={sort} />
                 </th>
                 <th scope="col" className="mst-th">
-                  Interval
+                  {t("merchant.table.colInterval")}
                 </th>
                 <th scope="col" className="mst-th">
-                  Last Charged
+                  {t("merchant.table.colLastCharged")}
                 </th>
                 <th
                   scope="col"
@@ -550,14 +602,14 @@ export default function MerchantSubscriberTable({
                   onKeyDown={(e) => e.key === "Enter" && toggleSort("nextCharge")}
                   role="columnheader"
                 >
-                  Next Charge
+                  {t("merchant.table.colNextCharge")}
                   <SortIcon field="nextCharge" sort={sort} />
                 </th>
                 <th scope="col" className="mst-th">
-                  Status
+                  {t("merchant.table.colStatus")}
                 </th>
                 <th scope="col" className="mst-th">
-                  Actions
+                  {t("merchant.table.colActions")}
                 </th>
               </tr>
             </thead>
@@ -567,6 +619,19 @@ export default function MerchantSubscriberTable({
                   <td colSpan={7} style={{ padding: 0, border: "none" }} />
                 </tr>
               )}
+              {visibleItems.map(({ item: sub, index }) => (
+                <SubscriberTableRow
+                  key={sub.subscriber}
+                  sub={sub}
+                  index={index}
+                  isRefunded={refunded.has(sub.subscriber)}
+                  walletMatchesRow={walletMatches(sub)}
+                  isPaused={isPaused}
+                  refunding={refunding}
+                  canRefund={Boolean(merchantKey && onSign)}
+                  onRefund={openRefund}
+                />
+              ))}
               {visibleItems.map(({ item: sub, index }) => {
                 const status = deriveStatus(sub.nextChargeAt);
                 const preview = calculateRefundPreview(sub);
@@ -576,14 +641,16 @@ export default function MerchantSubscriberTable({
                 const trialEnd = trialEnds[sub.subscriber] ?? null;
                 const inTrial = trialEnd !== null && trialEnd > nowSec;
                 const refundHint = isRefunded
-                  ? "Refund issued"
+                  ? t("merchant.table.hintRefundIssued")
                   : !walletMatchesRow
-                    ? "Merchant wallet mismatch (error 38)"
+                    ? t("merchant.table.hintWalletMismatch")
                     : preview <= 0n
-                      ? "Nothing left to refund (error 39)"
+                      ? t("merchant.table.hintNothingToRefund")
                       : isPaused
-                        ? "Unavailable during maintenance"
-                        : `Estimated refund ${formatXlm(preview)}`;
+                        ? t("merchant.table.hintUnavailableMaintenance")
+                        : t("merchant.table.hintEstimatedRefund", {
+                            amount: formatXlm(preview),
+                          });
                 return (
                   <tr
                     key={sub.subscriber}
@@ -596,7 +663,9 @@ export default function MerchantSubscriberTable({
                       <span className="mst-address">{formatAddress(sub.subscriber, 8, 6)}</span>
                       <CopyButton
                         text={sub.subscriber}
-                        ariaLabel={`Copy subscriber address ${sub.subscriber}`}
+                        ariaLabel={t("merchant.table.copyAddressAriaLabel", {
+                          address: sub.subscriber,
+                        })}
                       />
                     </td>
 
@@ -616,9 +685,17 @@ export default function MerchantSubscriberTable({
                     <td className="mst-cell">
                       <span
                         className={`mst-status-badge mst-status-badge--${isRefunded ? "refunded" : status}`}
-                        aria-label={isRefunded ? "Status: refunded" : `Status: ${status}`}
+                        aria-label={
+                          isRefunded
+                            ? t("merchant.table.statusAriaRefunded")
+                            : t("merchant.table.statusAriaLabel", { status })
+                        }
                       >
-                        {isRefunded ? "Refunded" : status === "active" ? "Active" : "Overdue"}
+                        {isRefunded
+                          ? t("merchant.table.statusRefunded")
+                          : status === "active"
+                            ? t("merchant.table.statusActive")
+                            : t("merchant.table.statusOverdue")}
                       </span>
                     </td>
 
@@ -630,7 +707,9 @@ export default function MerchantSubscriberTable({
                             type="button"
                             className="btn-secondary mst-refund-btn"
                             data-testid={`mst-refund-${sub.subscriber}`}
-                            aria-label={`Refund and cancel subscriber ${sub.subscriber}`}
+                            aria-label={t("merchant.table.refundButtonAriaLabel", {
+                              address: sub.subscriber,
+                            })}
                             title={refundHint}
                             disabled={
                               isPaused ||
@@ -642,10 +721,12 @@ export default function MerchantSubscriberTable({
                             onClick={() => openRefund(sub)}
                           >
                             {isRefunded
-                              ? "Refunded"
+                              ? t("merchant.table.statusRefunded")
                               : preview > 0n
-                                ? `Refund ${formatXlm(preview)}`
-                                : "No refund"}
+                                ? t("merchant.table.refundButton", {
+                                    amount: formatXlm(preview),
+                                  })
+                                : t("merchant.table.noRefund")}
                           </button>
                           {(!walletMatchesRow || preview <= 0n) && !isRefunded && (
                             <span className="mst-refund-hint text-error">{refundHint}</span>
@@ -689,14 +770,9 @@ export default function MerchantSubscriberTable({
 
       {refundTarget && (
         <ConfirmModal
-          message={`Cancel this subscription and refund the unused period?`}
+          message={t("merchant.table.confirmMessage")}
           onConfirm={handleConfirmRefund}
-          onCancel={() => {
-            if (!refunding) {
-              setRefundTarget(null);
-              setRefundError(null);
-            }
-          }}
+          onCancel={closeRefundModal}
           confirmDisabled={
             refunding ||
             isPaused ||
@@ -705,27 +781,28 @@ export default function MerchantSubscriberTable({
           }
           confirmTestId="mst-refund-confirm"
           cancelTestId="mst-refund-cancel"
-          confirmLabel={refunding ? "Refunding…" : "Cancel & refund"}
+          confirmLabel={
+            refunding
+              ? t("merchant.table.confirmRefunding")
+              : t("merchant.table.confirmCancelRefund")
+          }
         >
           <div className="mst-refund-summary" data-testid="mst-refund-preview">
             <div className="flex-between">
-              <span className="text-sm text-muted">Subscriber</span>
+              <span className="text-sm text-muted">{t("merchant.table.summarySubscriber")}</span>
               <span className="text-mono">{formatAddress(refundTarget.subscriber, 8, 6)}</span>
             </div>
             <div className="flex-between">
-              <span className="text-sm text-muted">Current charge</span>
+              <span className="text-sm text-muted">{t("merchant.table.summaryCurrentCharge")}</span>
               <span className="text-mono">{formatXlm(parseStroops(refundTarget.amount))}</span>
             </div>
             <div className="flex-between">
-              <span className="text-sm text-muted">Estimated refund</span>
+              <span className="text-sm text-muted">{t("merchant.table.summaryEstimatedRefund")}</span>
               <strong className="text-mono" data-testid="mst-refund-amount">
                 {formatXlm(calculateRefundPreview(refundTarget))}
               </strong>
             </div>
-            <p className="text-sm text-muted">
-              The contract requires both merchant and subscriber authorization. Refunds are
-              merchant-funded and the subscription is cancelled in the same transaction.
-            </p>
+            <p className="text-sm text-muted">{t("merchant.table.summaryNote")}</p>
           </div>
           {refundError && (
             <p className="text-error" role="alert" data-testid="mst-refund-modal-error">

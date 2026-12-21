@@ -24,6 +24,38 @@ interface UseSubscriptionCardStateOptions {
   onHealthChange?: (health: SubscriptionHealth | null) => void;
 }
 
+/**
+ * Aggregates allowance, trial end, scheduled resume, cancel and pause/resume
+ * state for a single subscription card, exposing derived health flags and
+ * action handlers to the card component.
+ *
+ * @param options - Configuration for the card state hook.
+ * @param options.subscription - The subscription being displayed.
+ * @param options.userKey - The connected user's public key.
+ * @param options.onSign - Signs a transaction XDR and returns the signed XDR.
+ * @param options.onRefresh - Called to refresh subscription data after mutations.
+ * @param options.onCancelled - Optional callback invoked after a successful cancel.
+ * @param options.onHealthChange - Optional callback invoked when health changes.
+ * @returns The card state (allowance health, trial/resume timestamps, cancel and
+ * pause/resume status, health flags) plus handlers (`refreshAllowance`,
+ * `handleCancel`, `handlePause`, `handleResume`, `handleHealthChange`).
+ *
+ * @remarks
+ * Side effects: performs `getAllowance`, `getPauseUntil` and `getTrialEnd` RPC
+ * calls on mount/state changes, submits cancel/pause/resume transactions via
+ * `useSubscriptionSync` and `usePauseResume`, and shows error toasts on cancel
+ * failure.
+ *
+ * @example
+ * ```tsx
+ * const card = useSubscriptionCardState({
+ *   subscription,
+ *   userKey,
+ *   onSign: signTransaction,
+ *   onRefresh: refetch,
+ * });
+ * ```
+ */
 export function useSubscriptionCardState({
   subscription,
   userKey,

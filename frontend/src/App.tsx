@@ -3,10 +3,8 @@ import { useWallet, AVAILABLE_WALLETS } from "./hooks/useWallet";
 import { useAccessibility } from "./hooks/useAccessibility";
 import { useRpcHealthContext } from "./context/RpcHealthContext";
 import { ToastProvider } from "./context/ToastContext";
-import { I18nProvider } from "./i18n";
+import { I18nProvider, useI18n } from "./i18n";
 import { useToast } from "./hooks/useToast";
-import SubscribeForm from "./components/SubscribeForm";
-import Dashboard from "./components/Dashboard";
 import RpcSettings from "./components/RpcSettings";
 import { useNetworkStatus } from "./hooks/useNetworkStatus";
 import { useAdmin } from "./hooks/useAdmin";
@@ -17,6 +15,7 @@ import WalletBar from "./components/WalletBar";
 import TabBar from "./components/TabBar";
 import OfflineBanner from "./components/OfflineBanner";
 import ContractPauseBanner from "./components/ContractPauseBanner";
+import ContractVersionBanner from "./components/ContractVersionBanner";
 import NetworkBadge from "./components/NetworkBadge";
 import type { WalletAdapter } from "./services/wallets/WalletAdapter";
 import ConnectWallet from "./components/ConnectWallet";
@@ -25,16 +24,18 @@ import { ShortcutRegistryContext } from "./context/ShortcutRegistry";
 import { hasSubscribeLinkParams } from "./utils/subscribeLink";
 import { SkeletonBlock } from "./components/Skeleton";
 
-// Lazy-load the two heaviest route components so they are excluded from the
-// initial bundle (Issue #445 follow-up). MerchantDashboard and AdminDashboard
-// are only rendered when the user navigates to their respective tabs.
+// Lazy-load route components so they are excluded from the initial bundle
+// (Issue #445 follow-up) and only fetched when the user navigates to a route.
+const Dashboard = lazy(() => import("./components/Dashboard"));
+const SubscribeForm = lazy(() => import("./components/SubscribeForm"));
 const MerchantDashboard = lazy(() => import("./components/MerchantDashboard"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 
 /** Accessible loading fallback used while a lazy route chunk is resolving. */
 function RouteFallback({ label }: { label: string }) {
+  const { t } = useI18n();
   return (
-    <div role="status" aria-live="polite" aria-label={`Loading ${label}`}>
+    <div role="status" aria-live="polite" aria-label={t("common.loadingLabel", { label })}>
       <div className="card" style={{ padding: "var(--space-6)" }}>
         <SkeletonBlock width="40%" height="var(--space-5)" style={{ marginBottom: "var(--space-4)" }} />
         <SkeletonBlock width="80%" height="var(--space-4)" style={{ marginBottom: "var(--space-3)" }} />
@@ -46,7 +47,38 @@ function RouteFallback({ label }: { label: string }) {
 
 type Tab = "dashboard" | "subscribe" | "merchant" | "admin";
 
+const TAB_PATHS: Record<Tab, string> = {
+  dashboard: "/",
+  subscribe: "/subscribe",
+  merchant: "/merchant",
+  admin: "/admin",
+};
+
+/** Derive the active view from the URL pathname (Issue #1632). */
+function tabFromPathname(pathname: string): Tab {
+  const normalized = pathname.replace(/\/+$/, "") || "/";
+  switch (normalized) {
+    case "/merchant":
+      return "merchant";
+    case "/admin":
+      return "admin";
+    case "/subscribe":
+      return "subscribe";
+    default:
+      return "dashboard";
+  }
+}
+
+/** Resolve the initial view, honoring legacy `?` subscribe links. */
+function resolveInitialTab(): Tab {
+  if (hasSubscribeLinkParams(window.location.search)) {
+    return "subscribe";
+  }
+  return tabFromPathname(window.location.pathname);
+}
+
 function AppInner() {
+  const { t } = useI18n();
   const {
     publicKey,
     connect,
@@ -59,10 +91,36 @@ function AppInner() {
   } = useWallet();
   const { announcement, announce } = useAccessibility();
   const { healthy, circuitOpen } = useRpcHealthContext();
-  const [tab, setTab] = useState<Tab>(() =>
-    hasSubscribeLinkParams(window.location.search) ? "subscribe" : "dashboard"
-  );
+  const [tab, setTabState] = useState<Tab>(resolveInitialTab);
   const [refresh, setRefresh] = useState(0);
+
+  // Keep the view in sync with browser back/forward navigation.
+  useEffect(() => {
+    const handlePopState = () => {
+      setTabState(tabFromPathname(window.location.pathname));
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  // Normalize the URL on initial load so deep links and legacy `?` subscribe
+  // links both map to a canonical path that survives reload.
+  useEffect(() => {
+    const initialTab = resolveInitialTab();
+    const targetPath = TAB_PATHS[initialTab];
+    if (window.location.pathname !== targetPath) {
+      window.history.replaceState(null, "", targetPath);
+    }
+    setTabState(initialTab);
+  }, []);
+
+  const setTab = useCallback((next: Tab) => {
+    setTabState(next);
+    const targetPath = TAB_PATHS[next];
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState(null, "", targetPath);
+    }
+  }, []);
   const [showRpcSettings, setShowRpcSettings] = useState(false);
   const [showShortcutHelp, setShowShortcutHelp] = useState(false);
   const shortcutRegistry = useContext(ShortcutRegistryContext);
@@ -76,7 +134,21 @@ function AppInner() {
     requiresMainnetConfirm,
     confirmMainnet,
   } = useNetworkStatus(activeAdapter);
-  const { valid: isContractIdValid, error: contractIdError } = useContractId();
+  const {
+    valid: isContractIdValid,
+    error: contractIdError,
+    contractId,
+    contractVersion,
+    versionCompatibility,
+    supportedVersion,
+  } = useContractId();
+  const [versionBannerDismissed, setVersionBannerDismissed] = useState(false);
+  const versionBannerKey = `${contractId ?? ""}:${contractVersion?.version ?? ""}:${contractVersion?.schemaVersion ?? ""}`;
+
+  // Reset dismissal whenever the connected contract id or its reported version changes.
+  useEffect(() => {
+    setVersionBannerDismissed(false);
+  }, [versionBannerKey]);
   const { isAdmin } = useAdmin(publicKey);
   const { isPaused, status: contractStatus } = useContractPaused();
   const {
@@ -101,10 +173,10 @@ function AppInner() {
     wasOnline.current = isOnline;
     announce(
       isOnline
-        ? "Back online. Wallet actions are available again."
-        : "You are offline. Wallet actions are unavailable."
+        ? t("common.backOnline")
+        : t("common.offlineUnavailable")
     );
-  }, [isOnline, announce]);
+  }, [isOnline, announce, t]);
 
   // Combine configuration and network validation into a single actionable gate
   let gatePassed = true;
@@ -113,16 +185,24 @@ function AppInner() {
   if (!isContractIdValid) {
     gatePassed = false;
     gateError = contractIdError;
+  } else if (versionCompatibility === "incompatible-major") {
+    gatePassed = false;
+    gateError = `Connected contract version ${
+      contractVersion?.version ?? "unknown"
+    } is incompatible with this UI build (supported: ${supportedVersion}).`;
   } else if (publicKey && !networkMatch) {
     gatePassed = false;
-    gateError = `Wallet is on "${walletNetwork}" — app expects a different network. Please switch your wallet network to match "${import.meta.env.VITE_NETWORK_PASSPHRASE || "testnet"}".`;
+    gateError = t("errors.networkMismatch", {
+      walletNetwork,
+      expectedNetwork: import.meta.env.VITE_NETWORK_PASSPHRASE || "testnet",
+    });
   }
 
   useEffect(() => {
     if (gateError) {
-      announce?.(`Configuration Warning: ${gateError}`);
+      announce?.(t("common.configurationWarning", { error: gateError }));
     }
-  }, [gateError, announce]);
+  }, [gateError, announce, t]);
 
   async function handleSelectWallet(adapter: WalletAdapter) {
     setShowWalletModal(false);
@@ -140,6 +220,15 @@ function AppInner() {
           everything else, including toasts (see index.css stacking rules). */}
       <ContractPauseBanner paused={isPaused} contractStatus={contractStatus} />
 
+      {/* Contract version compatibility banner — blocking for incompatible major versions */}
+      <ContractVersionBanner
+        compatibility={versionCompatibility}
+        actualVersion={contractVersion?.version ?? null}
+        supportedVersion={supportedVersion}
+        dismissed={versionBannerDismissed}
+        onDismiss={() => setVersionBannerDismissed(true)}
+      />
+
       {/* ARIA live region for screen reader announcements */}
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement}
@@ -149,9 +238,9 @@ function AppInner() {
 
       {/* Header — NetworkBadge is persistent in shell so users always see Testnet/Mainnet */}
       <div style={{ marginBottom: 32, textAlign: "center" }}>
-        <h1 style={{ fontSize: 28, fontWeight: 800, color: "#a78bfa" }}>⚡ PayFlow</h1>
+        <h1 style={{ fontSize: 28, fontWeight: 800, color: "#a78bfa" }}>{t("common.appTitle")}</h1>
         <p style={{ color: "#64748b", marginTop: 6, fontSize: 14 }}>
-          Decentralized recurring payments on Stellar
+          {t("common.appTagline")}
         </p>
         <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
           <NetworkBadge />
@@ -166,7 +255,7 @@ function AppInner() {
           data-testid="gate-warning"
         >
           <p style={{ color: "var(--color-danger-text)", fontSize: 13 }}>
-            ⚠ <strong>Configuration/Network Gate Warning:</strong> {gateError}
+            ⚠ <strong>{t("common.gateWarningTitle")}</strong> {gateError}
           </p>
         </div>
       )}
@@ -190,16 +279,16 @@ function AppInner() {
           }}
         >
           <span style={{ fontSize: 13 }}>
-            ⚠️ RPC endpoint is unreachable. Try a different endpoint.
+            {t("errors.rpcUnreachable")}
           </span>
           <button
             className="btn-secondary"
             onClick={() => setShowRpcSettings(true)}
             data-testid="rpc-failure-banner-change-btn"
-            aria-label="Try a different RPC endpoint"
+            aria-label={t("common.tryDifferentRpcAria")}
             style={{ fontSize: 12, padding: "4px 8px", whiteSpace: "nowrap" }}
           >
-            Try a different endpoint
+            {t("common.tryDifferentEndpoint")}
           </button>
         </div>
       )}
@@ -215,8 +304,7 @@ function AppInner() {
           }}
         >
           <p style={{ color: "var(--color-warning-text)", fontSize: 13, fontWeight: 600 }}>
-            ⚠ Mainnet mode — real funds at risk. Please confirm you intend to use Mainnet before
-            continuing.
+            {t("common.mainnetWarning")}
           </p>
           <button
             onClick={confirmMainnet}
@@ -224,7 +312,7 @@ function AppInner() {
             style={{ marginTop: 12 }}
             data-testid="confirm-mainnet-btn"
           >
-            I understand, continue on Mainnet
+            {t("common.confirmMainnet")}
           </button>
         </div>
       )}
@@ -261,8 +349,8 @@ function AppInner() {
             <button
               type="button"
               className="btn-secondary"
-              aria-label="Show keyboard shortcuts"
-              title="Keyboard shortcuts"
+              aria-label={t("common.showKeyboardShortcuts")}
+              title={t("common.keyboardShortcuts")}
               onClick={() => setShowShortcutHelp(true)}
             >
               ?
@@ -278,18 +366,20 @@ function AppInner() {
               hidden={tab !== "subscribe"}
             >
               {tab === "subscribe" && (
-                <SubscribeForm
-                  key={publicKey}
-                  userKey={publicKey}
-                  onSign={signAndSubmit}
-                  onSuccess={() => {
-                    setTab("dashboard");
-                    setRefresh((r) => r + 1);
-                  }}
-                  isPaused={!gatePassed}
-                  announce={announce}
-                  isOffline={!isOnline}
-                />
+                <Suspense fallback={<RouteFallback label="subscribe form" />}>
+                  <SubscribeForm
+                    key={publicKey}
+                    userKey={publicKey}
+                    onSign={signAndSubmit}
+                    onSuccess={() => {
+                      setTab("dashboard");
+                      setRefresh((r) => r + 1);
+                    }}
+                    isPaused={!gatePassed}
+                    announce={announce}
+                    isOffline={!isOnline}
+                  />
+                </Suspense>
               )}
             </div>
             <div
@@ -299,15 +389,17 @@ function AppInner() {
               hidden={tab !== "dashboard"}
             >
               {tab === "dashboard" && (
-                <Dashboard
-                  key={publicKey}
-                  userKey={publicKey}
-                  onSign={signAndSubmit}
-                  refreshTrigger={refresh}
-                  announce={announce}
-                  isPaused={!gatePassed}
-                  isOffline={!isOnline}
-                />
+                <Suspense fallback={<RouteFallback label="dashboard" />}>
+                  <Dashboard
+                    key={publicKey}
+                    userKey={publicKey}
+                    onSign={signAndSubmit}
+                    refreshTrigger={refresh}
+                    announce={announce}
+                    isPaused={!gatePassed}
+                    isOffline={!isOnline}
+                  />
+                </Suspense>
               )}
             </div>
             <div
@@ -317,7 +409,7 @@ function AppInner() {
               hidden={tab !== "merchant"}
             >
               {tab === "merchant" && (
-                <Suspense fallback={<RouteFallback label="merchant dashboard" />}>
+                <Suspense fallback={<RouteFallback label={t("common.merchantDashboard")} />}>
                   <MerchantDashboard
                     key={publicKey}
                     merchantKey={publicKey}
@@ -336,7 +428,7 @@ function AppInner() {
                 hidden={tab !== "admin"}
               >
                 {tab === "admin" && (
-                  <Suspense fallback={<RouteFallback label="admin dashboard" />}>
+                  <Suspense fallback={<RouteFallback label={t("common.adminDashboard")} />}>
                     <AdminDashboard
                       key={publicKey}
                       publicKey={publicKey}

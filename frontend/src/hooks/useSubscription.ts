@@ -14,6 +14,14 @@
  * @returns {string|null} returns.error - Error message if the fetch failed
  * @returns {Function} returns.refresh - Manually re-fetches the subscription
  *
+ * @remarks
+ * Side effects: performs a `getSubscription` RPC call on mount and whenever
+ * `userKey`, `refreshTrigger`, or the circuit breaker state changes; reads the
+ * RPC circuit breaker from `RpcHealthContext` (skipping the call and reporting
+ * "RPC unavailable" when open); and re-fetches when the tab becomes visible or
+ * the window regains focus via `useVisibilityRefresh` (throttled by the
+ * visibility cooldown).
+ *
  * @example
  * const { subscription, loading, error, refresh } = useSubscription(publicKey);
  *
@@ -24,13 +32,26 @@
  * return <SubscriptionCard subscription={subscription} />;
  */
 import { useState, useCallback, useEffect } from "react";
-import { getSubscription } from "../stellar";
+import {
+  getSubscription,
+  getSubscriptionById,
+  getSubscriptionIds,
+} from "../stellar";
 import type { Subscription } from "../types";
 import { useRpcHealthContext } from "../context/RpcHealthContext";
 import { useVisibilityRefresh } from "./useVisibilityRefresh";
+import { useI18n } from "../i18n";
 
+export function useSubscription(
+  userKey: string,
+  refreshTrigger?: number,
+  includeAdditional = false
+) {
 export function useSubscription(userKey: string, refreshTrigger?: number) {
+  const { t } = useI18n();
   const [subscription, setSubscription] = useState<Subscription | null>(null);
+  const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
+  const [subscriptionIds, setSubscriptionIds] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const { circuitOpen } = useRpcHealthContext();
@@ -39,13 +60,15 @@ export function useSubscription(userKey: string, refreshTrigger?: number) {
   if (userKey !== prevUserKey) {
     setPrevUserKey(userKey);
     setSubscription(null);
+    setSubscriptions([]);
+    setSubscriptionIds([]);
     setLoading(true);
     setError(null);
   }
 
   const refresh = useCallback(async () => {
     if (circuitOpen) {
-      setError("RPC unavailable");
+      setError(t("errors.rpcUnavailable"));
       setLoading(false);
       return;
     }
@@ -54,13 +77,40 @@ export function useSubscription(userKey: string, refreshTrigger?: number) {
     try {
       const data = await getSubscription(userKey);
       setSubscription(data);
+      let ids: number[] = [];
+      if (includeAdditional) {
+        try {
+          ids = await getSubscriptionIds(userKey);
+          const additional = await Promise.all(
+            ids.map((id) => getSubscriptionById(userKey, id))
+          );
+          setSubscriptionIds(ids);
+          setSubscriptions([
+            ...(data ? [data] : []),
+            ...additional.filter((sub): sub is Subscription => sub !== null),
+          ]);
+        } catch (additionalError) {
+          setSubscriptionIds([]);
+          setSubscriptions(data ? [data] : []);
+          setError(
+            additionalError instanceof Error
+              ? additionalError.message
+              : String(additionalError)
+          );
+        }
+      } else {
+        setSubscriptions(data ? [data] : []);
+      }
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
       setSubscription(null);
+      setSubscriptions([]);
+      setSubscriptionIds([]);
     } finally {
       setLoading(false);
     }
-  }, [userKey, circuitOpen]);
+  }, [userKey, circuitOpen, includeAdditional]);
+  }, [userKey, circuitOpen, t]);
 
   // Re-read contract state when the user returns to the tab, throttled by
   // the default 5s cooldown to avoid RPC bursts on rapid alt-tab.
@@ -70,5 +120,5 @@ export function useSubscription(userKey: string, refreshTrigger?: number) {
     refresh();
   }, [refresh, refreshTrigger]);
 
-  return { subscription, loading, error, refresh };
+  return { subscription, subscriptions, subscriptionIds, loading, error, refresh };
 }
