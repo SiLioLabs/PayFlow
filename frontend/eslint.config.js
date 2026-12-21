@@ -26,7 +26,7 @@ const typescriptRules = {
   "no-undef": "off",
   "react-hooks/rules-of-hooks": "error",
   "react-hooks/exhaustive-deps": "warn",
-  "@typescript-eslint/no-explicit-any": "warn",
+  "@typescript-eslint/no-explicit-any": "error",
 };
 
 // User-facing JSX attributes whose string literals must come from the i18n
