@@ -31,6 +31,7 @@ import {
 import { isValidEd25519Address } from "../../utils/addressValidation";
 import { contractErrorMessage, friendlyError } from "../../utils/errors";
 import { useTransaction } from "../../hooks/useTransaction";
+import { useI18n } from "../../i18n";
 
 /** Mirrors the contract's `bps <= 10_000` guard in `fee::propose_fee`. */
 const MAX_FEE_BPS = 10_000;
@@ -69,6 +70,7 @@ function parseBps(raw: string): number | null {
 }
 
 export default function FeeAdminPanel({ adminKey, onSign, isAdmin }: Props) {
+  const { t } = useI18n();
   const tx = useTransaction();
 
   const [fee, setFee] = useState<ProtocolFee | null>(null);
@@ -141,18 +143,25 @@ export default function FeeAdminPanel({ adminKey, onSign, isAdmin }: Props) {
     }
     if (bps < bounds.minBps || bps > bounds.maxBps) {
       setActionError(
-        `${FEE_OUT_OF_BOUNDS} Allowed range: ${bounds.minBps}–${bounds.maxBps} bps.`
+        t("admin.fees.outOfBounds", {
+          message: FEE_OUT_OF_BOUNDS,
+          min: bounds.minBps,
+          max: bounds.maxBps,
+        })
       );
       return;
     }
 
     await submitAction(
-      "Propose protocol fee",
+      t("admin.fees.actions.propose"),
       () => buildProposeFeeTx(adminKey, collector, bps),
       () => {
         setPending({ collector, bps });
         setStatus(
-          `Proposed ${bps} bps to ${shortAddress(collector)}. Commit to apply it on-chain.`
+          t("admin.fees.status.proposed", {
+            bps,
+            collector: shortAddress(collector),
+          })
         );
       }
     );
@@ -164,17 +173,21 @@ export default function FeeAdminPanel({ adminKey, onSign, isAdmin }: Props) {
   const handleCommit = async () => {
     if (pendingOutOfBounds) {
       setActionError(
-        `${FEE_OUT_OF_BOUNDS} Allowed range: ${bounds.minBps}–${bounds.maxBps} bps.`
+        t("admin.fees.outOfBounds", {
+          message: FEE_OUT_OF_BOUNDS,
+          min: bounds.minBps,
+          max: bounds.maxBps,
+        })
       );
       return;
     }
 
     await submitAction(
-      "Commit protocol fee",
+      t("admin.fees.actions.commit"),
       () => buildCommitFeeTx(adminKey),
       async () => {
         setPending(null);
-        setStatus("Committed the pending protocol fee.");
+        setStatus(t("admin.fees.status.committed"));
         await load();
       }
     );
@@ -182,11 +195,11 @@ export default function FeeAdminPanel({ adminKey, onSign, isAdmin }: Props) {
 
   const handleClear = async () => {
     await submitAction(
-      "Clear protocol fee",
+      t("admin.fees.actions.clear"),
       () => buildClearFeeTx(adminKey),
       async () => {
         setPending(null);
-        setStatus("Cleared the protocol fee.");
+        setStatus(t("admin.fees.status.cleared"));
         await load();
       }
     );
@@ -202,10 +215,10 @@ export default function FeeAdminPanel({ adminKey, onSign, isAdmin }: Props) {
     }
 
     await submitAction(
-      "Set fee bounds",
+      t("admin.fees.actions.setBounds"),
       () => buildSetFeeBoundsTx(adminKey, min, max),
       async () => {
-        setStatus(`Fee bounds set to ${min}–${max} bps.`);
+        setStatus(t("admin.fees.status.boundsSet", { min, max }));
         await load();
       }
     );
@@ -215,73 +228,80 @@ export default function FeeAdminPanel({ adminKey, onSign, isAdmin }: Props) {
     <section className="fee-admin-panel" aria-labelledby="fee-admin-heading">
       <header className="mb-3">
         <h4 id="fee-admin-heading" className="text-base font-semibold">
-          Protocol Fee
+          {t("admin.fees.heading")}
         </h4>
-        <p className="text-sm text-muted">
-          Fee changes are two-step: propose a collector and bps, then commit once it is within the
-          configured bounds.
-        </p>
+        <p className="text-sm text-muted">{t("admin.fees.description")}</p>
       </header>
 
       {!isAdmin && (
         <div className="network-warning mb-3" role="alert">
           <span>🔒</span>
-          <span>Admin access required to change the protocol fee.</span>
+          <span>{t("admin.fees.adminRequired")}</span>
         </div>
       )}
 
       {loading ? (
         <p className="text-sm text-muted" role="status">
-          Loading fee configuration…
+          {t("admin.fees.loading")}
         </p>
       ) : (
         <>
           {loadError && (
             <div className="card mb-3" role="alert" style={{ borderColor: "var(--color-danger)" }}>
-              <p className="text-sm text-error mb-2">Failed to load fee configuration: {loadError}</p>
+              <p className="text-sm text-error mb-2">
+                {t("admin.fees.loadError", { error: loadError })}
+              </p>
               <button type="button" className="btn-secondary" onClick={() => void load()}>
-                Retry
+                {t("admin.fees.retry")}
               </button>
             </div>
           )}
 
           <dl className="fee-admin-panel__summary mb-4">
             <div>
-              <dt className="text-sm text-muted">Current fee</dt>
+              <dt className="text-sm text-muted">{t("admin.fees.currentFee")}</dt>
               <dd className="font-semibold">
-                {fee ? `${fee.bps} bps (${fee.bps / 100}%)` : "Not set"}
+                {fee
+                  ? t("admin.fees.feeValue", { bps: fee.bps, percent: fee.bps / 100 })
+                  : t("admin.fees.notSet")}
               </dd>
             </div>
             <div>
-              <dt className="text-sm text-muted">Collector</dt>
-              <dd title={fee?.collector}>{fee ? shortAddress(fee.collector) : "—"}</dd>
-            </div>
-            <div>
-              <dt className="text-sm text-muted">Allowed range</dt>
-              <dd>
-                {bounds.minBps}–{bounds.maxBps} bps
+              <dt className="text-sm text-muted">{t("admin.fees.collector")}</dt>
+              <dd title={fee?.collector}>
+                {fee ? shortAddress(fee.collector) : t("admin.fees.emptyValue")}
               </dd>
             </div>
             <div>
-              <dt className="text-sm text-muted">Pending proposal</dt>
+              <dt className="text-sm text-muted">{t("admin.fees.allowedRange")}</dt>
+              <dd>{t("admin.fees.rangeValue", { min: bounds.minBps, max: bounds.maxBps })}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-muted">{t("admin.fees.pendingProposal")}</dt>
               <dd>
                 {pending
-                  ? `${pending.bps} bps → ${shortAddress(pending.collector)}`
-                  : "No pending proposal in this session."}
+                  ? t("admin.fees.pendingValue", {
+                      bps: pending.bps,
+                      collector: shortAddress(pending.collector),
+                    })
+                  : t("admin.fees.noPending")}
               </dd>
             </div>
           </dl>
 
           {pendingOutOfBounds && (
             <p className="text-error text-sm mb-3" role="alert">
-              <strong>{FEE_OUT_OF_BOUNDS}</strong> Allowed range: {bounds.minBps}–{bounds.maxBps}{" "}
-              bps. Replace the proposal or widen the bounds before committing.
+              <strong>{FEE_OUT_OF_BOUNDS}</strong>{" "}
+              {t("admin.fees.pendingOutOfBounds", {
+                min: bounds.minBps,
+                max: bounds.maxBps,
+              })}
             </p>
           )}
 
           <div className="form-group">
             <label className="form-label" htmlFor="fee-collector">
-              Fee collector address
+              {t("admin.fees.collectorLabel")}
             </label>
             <input
               id="fee-collector"
@@ -289,14 +309,14 @@ export default function FeeAdminPanel({ adminKey, onSign, isAdmin }: Props) {
               className="input"
               value={collectorInput}
               onChange={(e) => setCollectorInput(e.target.value)}
-              placeholder="G…"
+              placeholder={t("admin.fees.collectorPlaceholder")}
               disabled={!isAdmin || busy}
             />
           </div>
 
           <div className="form-group">
             <label className="form-label" htmlFor="fee-bps">
-              Fee (bps)
+              {t("admin.fees.bpsLabel")}
             </label>
             <input
               id="fee-bps"
@@ -307,11 +327,11 @@ export default function FeeAdminPanel({ adminKey, onSign, isAdmin }: Props) {
               step={1}
               value={bpsInput}
               onChange={(e) => setBpsInput(e.target.value)}
-              placeholder="e.g. 100"
+              placeholder={t("admin.fees.bpsPlaceholder")}
               disabled={!isAdmin || busy}
             />
             <span className="text-xs text-muted">
-              1 bps = 0.01%. Proposals outside {bounds.minBps}–{bounds.maxBps} bps are blocked.
+              {t("admin.fees.bpsHint", { min: bounds.minBps, max: bounds.maxBps })}
             </span>
           </div>
 
@@ -322,7 +342,7 @@ export default function FeeAdminPanel({ adminKey, onSign, isAdmin }: Props) {
               onClick={handlePropose}
               disabled={!isAdmin || busy}
             >
-              {busy ? "Submitting…" : "Propose fee"}
+              {busy ? t("admin.fees.submitting") : t("admin.fees.proposeFee")}
             </button>
             <button
               type="button"
@@ -330,7 +350,7 @@ export default function FeeAdminPanel({ adminKey, onSign, isAdmin }: Props) {
               onClick={handleCommit}
               disabled={!isAdmin || busy || pendingOutOfBounds}
             >
-              Commit fee
+              {t("admin.fees.commitFee")}
             </button>
             <button
               type="button"
@@ -338,15 +358,15 @@ export default function FeeAdminPanel({ adminKey, onSign, isAdmin }: Props) {
               onClick={handleClear}
               disabled={!isAdmin || busy}
             >
-              Clear fee
+              {t("admin.fees.clearFee")}
             </button>
           </div>
 
-          <h5 className="text-sm font-semibold mb-2">Fee bounds</h5>
+          <h5 className="text-sm font-semibold mb-2">{t("admin.fees.boundsHeading")}</h5>
           <div className="flex gap-2 mb-3">
             <div className="form-group" style={{ flex: 1 }}>
               <label className="form-label" htmlFor="fee-min-bps">
-                Minimum fee (bps)
+                {t("admin.fees.minBpsLabel")}
               </label>
               <input
                 id="fee-min-bps"
@@ -362,7 +382,7 @@ export default function FeeAdminPanel({ adminKey, onSign, isAdmin }: Props) {
             </div>
             <div className="form-group" style={{ flex: 1 }}>
               <label className="form-label" htmlFor="fee-max-bps">
-                Maximum fee (bps)
+                {t("admin.fees.maxBpsLabel")}
               </label>
               <input
                 id="fee-max-bps"
@@ -384,7 +404,7 @@ export default function FeeAdminPanel({ adminKey, onSign, isAdmin }: Props) {
             onClick={handleSetBounds}
             disabled={!isAdmin || busy}
           >
-            Update fee bounds
+            {t("admin.fees.updateBounds")}
           </button>
 
           {actionError && (

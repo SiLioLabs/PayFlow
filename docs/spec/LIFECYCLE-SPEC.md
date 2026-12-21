@@ -644,7 +644,7 @@ pub struct GlobalVolumeWindow {
   `ContractPaused` (18). The check runs before any other validation, so the error is
   the same whatever the other arguments are.
 - Readable via `get_protocol_stats().contract_paused` and `is_contract_paused()`
-- Controlled by admin via `pause_contract()` and `unpause_contract()`
+- Controlled by admin via `pause_contract_with_reason(reason)` and `unpause_contract()`
 
 **Design rule:** the pause stops **money moving** and **new or edited subscriptions**.
 It never traps a user. Anything that lets a subscriber leave (cancel, resume their own

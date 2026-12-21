@@ -98,7 +98,7 @@ See also: [`PayPerUseSimResult`](#payperusesimresult), [`ChargeResult`](#charger
 
 ### Contract Paused
 
-A global state flag that blocks most user-facing write operations (subscription write paths) while enabled. Read-only methods generally continue to work. The contract provides `pause_contract()` / `unpause_contract()` and `is_contract_paused()`.
+A global state flag that blocks most user-facing write operations (subscription write paths) while enabled. Read-only methods generally continue to work. The contract provides `pause_contract_with_reason(reason)` / `unpause_contract()` and `is_contract_paused()`; the optional reason is readable via `get_pause_reason()`.
 
 Source: `contract/src/lib.rs`, `contract/src/storage.rs`, `DataKey::ContractPaused`.
 

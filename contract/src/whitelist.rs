@@ -1,3 +1,4 @@
+use crate::caps::MAX_PAUSE_REASON_BYTES;
 use crate::errors::ContractError;
 use crate::events;
 use crate::merchant_stats;
@@ -307,7 +308,7 @@ pub fn freeze(env: &Env, merchant: &Address, reason: Option<soroban_sdk::String>
     }
 
     if let Some(r) = &reason {
-        if r.len() > 128 {
+        if r.len() > MAX_PAUSE_REASON_BYTES {
             env.panic_with_error(crate::errors::ContractError::FreezeReasonTooLong);
         }
         let reason_key = DataKey::MerchantFreezeReason(merchant.clone());

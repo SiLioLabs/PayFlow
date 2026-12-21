@@ -1,6 +1,7 @@
 // CopyButton: copies a Stellar address to clipboard with a 200ms fade-in checkmark feedback (#56)
 import React from "react";
 import { useClipboard } from "../hooks/useClipboard";
+import { useI18n } from "../i18n";
 
 interface Props {
   text: string;
@@ -65,15 +66,24 @@ function ErrorIcon() {
   );
 }
 
-export default function CopyButton({ text, ariaLabel = "Copy address" }: Props) {
+export default function CopyButton({ text, ariaLabel }: Props) {
   const { copied, error, copy } = useClipboard();
+  const { t } = useI18n();
+
+  const label = ariaLabel ?? t("common.copy.address");
 
   return (
     <button
       className="btn-secondary copy-btn"
       onClick={() => copy(text)}
-      title={copied ? "Copied!" : error ? "Copy failed" : "Copy to clipboard"}
-      aria-label={ariaLabel}
+      title={
+        copied
+          ? t("common.copy.copied")
+          : error
+            ? t("common.copy.failed")
+            : t("common.copy.toClipboard")
+      }
+      aria-label={label}
     >
       {error ? <ErrorIcon /> : copied ? <CheckIcon /> : <CopyIcon />}
     </button>

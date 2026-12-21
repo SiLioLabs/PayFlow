@@ -1,4 +1,4 @@
-﻿/**
+/**
  * useVisibilityRefresh — re-run a callback when the tab becomes visible or
  * the window regains focus, with a cooldown to prevent refresh storms.
  */
@@ -11,6 +11,23 @@ interface UseVisibilityRefreshOptions {
   enabled?: boolean;
 }
 
+/**
+ * Re-runs a callback when the browser tab becomes visible again or the window
+ * regains focus, throttled by a cooldown to prevent refresh storms.
+ *
+ * @param callback - Function invoked when the tab becomes visible or the
+ *   window regains focus (subject to the cooldown).
+ * @param options - Optional configuration.
+ * @param options.cooldownMs - Minimum milliseconds between invocations.
+ *   Defaults to `DEFAULT_VISIBILITY_COOLDOWN_MS` (5000).
+ * @param options.enabled - Whether the listeners are active. Defaults to `true`.
+ * @returns void
+ * @sideEffects Registers `visibilitychange` listeners on `document` and
+ *   `focus` listeners on `window` while enabled, removing them on cleanup.
+ *   Invokes `callback` when triggered and the cooldown has elapsed.
+ * @example
+ * useVisibilityRefresh(() => refetch(), { cooldownMs: 10_000 });
+ */
 export function useVisibilityRefresh(
   callback: () => void,
   options: UseVisibilityRefreshOptions = {}

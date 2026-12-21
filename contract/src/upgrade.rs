@@ -1,8 +1,10 @@
 use soroban_sdk::{BytesN, Env};
 
-use crate::{admin, errors::ContractError, events, DataKey};
+use crate::{admin, caps::PENDING_PROPOSAL_TTL_LEDGERS, errors::ContractError, events, DataKey};
 
-pub const PENDING_UPGRADE_TTL_LEDGERS: u32 = 17280;
+/// Alias retained for source compatibility; all two-step proposals share the
+/// same TTL constant in `caps.rs`.
+pub const PENDING_UPGRADE_TTL_LEDGERS: u32 = PENDING_PROPOSAL_TTL_LEDGERS;
 
 pub fn propose_upgrade(env: &Env, new_wasm_hash: BytesN<32>) {
     admin::require_admin(env);

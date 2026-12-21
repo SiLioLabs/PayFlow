@@ -180,9 +180,9 @@ Related codes: 24.
 
 ### Merchant: Amount and interval validation errors
 
-Client-side validation messages for codes 15 (`AmountExceedsMaximum`), 2 (`AmountMustBePositive`), 3 (`IntervalMustBePositive`), 19 (`IntervalTooShort`, below `max(60, min_interval)`), and 46 (`IntervalExceedsMaximum`, above `MAX_SUBSCRIPTION_INTERVAL`). Clamp inputs in the form and fetch `get_min_interval` at load.
+Client-side validation messages for codes 15 (`AmountExceedsMaximum`), 2 (`AmountMustBePositive`), 62 (`AmountBelowMinimum`, below the admin-configured `get_min_amount` floor), 3 (`IntervalMustBePositive`), 19 (`IntervalTooShort`, below `max(60, min_interval)`), and 46 (`IntervalExceedsMaximum`, above `MAX_SUBSCRIPTION_INTERVAL`). Clamp inputs in the form and fetch `get_min_amount` and `get_min_interval` at load.
 
-Related codes: 2, 3, 15, 19, 46.
+Related codes: 2, 3, 15, 19, 46, 62.
 
 ### Merchant: Keeper ChargeResult values
 
@@ -263,5 +263,6 @@ Every numeric `ContractError` 1–47 is reachable from at least one answer above
 | 45 | `NoPendingAdmin` | [Labels, fees, and freezes](#merchant-labels-fees-and-freezes), [No pending proposal errors](#merchant-no-pending-proposal-errors) |
 | 46 | `IntervalExceedsMaximum` | [Why did my subscribe fail?](#subscriber-why-did-my-subscribe-fail), [Labels, fees, and freezes](#merchant-labels-fees-and-freezes), [Amount and interval validation errors](#merchant-amount-and-interval-validation-errors) |
 | 47 | `FreezeReasonTooLong` | [Labels, fees, and freezes](#merchant-labels-fees-and-freezes) |
+| 62 | `AmountBelowMinimum` | [Amount and interval validation errors](#merchant-amount-and-interval-validation-errors) |
 
 Source of truth for codes: [`contract/src/errors.rs`](../contract/src/errors.rs), [ERROR-CODES.md](ERROR-CODES.md).

@@ -36,6 +36,10 @@ export default defineConfig({
     environmentMatchGlobs: [
       // Conformance tests that read the filesystem run in Node, not jsdom.
       ["src/utils/*.test.ts", "node"],
+      // Wallet adapter contract tests run in Node so they don't depend on
+      // browser globals (window, localStorage) being present.
+      ["src/services/wallets/**/*.test.ts", "node"],
+      ["src/__tests__/errorCodes.test.ts", "node"],
     ],
     poolOptions: {
       threads: {
