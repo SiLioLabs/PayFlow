@@ -2,7 +2,7 @@ use soroban_sdk::{contractevent, Address, Env, Vec};
 
 use crate::{
     check_and_update_global_volume, errors::ContractError, fee, maintain_instance_ttl,
-    prepare_subscription, DataKey, Subscription, SUBSCRIPTION_TTL_LEDGERS,
+    prepare_subscription, DataKey, SubscribeParams, Subscription, SUBSCRIPTION_TTL_LEDGERS,
 };
 
 #[contractevent(topics = ["sub_id_created"])]
@@ -64,12 +64,17 @@ pub(super) fn create(
     let sub = prepare_subscription(
         env,
         &user,
-        merchant,
-        amount,
-        interval,
-        token,
-        trial_period,
-        None,
+        &SubscribeParams {
+            merchant,
+            amount,
+            interval,
+            token,
+            trial_period,
+            referrer: None,
+            max_cycles: None,
+            end_at: None,
+            label: None,
+        },
     );
     let persistent = env.storage().persistent();
     let counter = DataKey::NextSubscriptionId(user.clone());

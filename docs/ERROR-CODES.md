@@ -82,8 +82,10 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 60   | `PauseExceedsMaxDuration`   | Limit / timing | `pause_until` expiry is more than `max_pause_seconds` away |
 | 61   | `InvalidEndCondition`       | Validation   | `subscribe_with_end_conditions` with `max_cycles = 0` or `end_at` not in the future |
 | 62   | `AmountBelowMinimum`        | Validation   | Recurring or pay-per-use amount below the configured floor |
-| 62   | `PauseReasonTooLong`        | Validation   | Contract pause reason > 128 bytes |
 | 63   | `PendingProposalExpired`    | State        | `commit_fee` after the pending fee proposal's TTL elapsed |
+| 64   | `PauseReasonTooLong`        | Validation   | Contract pause reason > 128 bytes |
+| 65   | `MerchantNameTooLong`       | Validation   | Merchant profile name > 64 bytes |
+| 66   | `MerchantMetadataHashTooLong` | Validation | Merchant profile metadata hash > 128 bytes |
 
 ## ContractError / ContractErrorExt split
 
@@ -1066,7 +1068,7 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 1. Use `max_cycles >= 1` and an `end_at` later than the current ledger time.
 2. Call `subscribe_with_end_conditions` again.
 
-### 62 — `PauseReasonTooLong`
+### 64 — `PauseReasonTooLong`
 
 | Field               | Detail |
 | ------------------- | ------ |
@@ -1079,6 +1081,30 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 2. Resubmit the pause call, or pass `null` to omit the reason.
 
 **Prevention:** Keep incident notes in the incident record and pass only a short summary on-chain; `get_pause_reason` returns the stored reason.
+
+### 65 — `MerchantNameTooLong`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `set_merchant_profile` receives a display name longer than `MAX_MERCHANT_NAME_LEN` (64 bytes). |
+| **Immediate cause** | The profile name exceeds its byte cap. |
+
+**Recovery steps**
+
+1. Shorten the display name to at most 64 bytes.
+2. Call `set_merchant_profile` again.
+
+### 66 — `MerchantMetadataHashTooLong`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `set_merchant_profile` receives a metadata hash longer than `MAX_MERCHANT_METADATA_HASH_LEN` (128 bytes). |
+| **Immediate cause** | The metadata hash exceeds its byte cap. |
+
+**Recovery steps**
+
+1. Shorten the metadata hash to at most 128 bytes.
+2. Call `set_merchant_profile` again.
 
 ### 63 — `PendingProposalExpired`
 
