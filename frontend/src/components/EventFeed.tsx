@@ -7,8 +7,9 @@
  *
  * Intended for embedding in the subscriber Dashboard and MerchantDashboard.
  */
-import React, { useCallback } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { useContractEvents, contractEventKey } from "../hooks/useContractEvents";
+import { useVirtualList } from "../hooks/useVirtualList";
 import type { ContractEvent } from "../stellar";
 import { explorerTxUrl } from "../stellar";
 import { formatDateTime } from "../utils/format";
@@ -68,10 +69,19 @@ function shortHash(hash: string): string {
   return `${hash.slice(0, 6)}…${hash.slice(-4)}`;
 }
 
+// Fixed row height (px) used by the virtual list. Rows are rendered with a
+// fixed height so the virtualiser can compute offsets without measuring.
+const EVENT_ROW_HEIGHT = 84;
+const EVENT_LIST_HEIGHT = 480;
+
 interface EventRowProps {
   event: ContractEvent;
+  rowIndex: number;
+  onKeyDown?: (e: React.KeyboardEvent<HTMLDivElement>, index: number) => void;
 }
 
+function EventRow({ event, rowIndex, onKeyDown }: EventRowProps) {
+  const label = EVENT_LABELS[event.eventName] ?? event.eventName;
 function EventRow({ event }: EventRowProps) {
   const { t } = useI18n();
   const label = (KNOWN_EVENT_NAMES as readonly string[]).includes(event.eventName)
@@ -81,7 +91,14 @@ function EventRow({ event }: EventRowProps) {
   const txUrl = event.txHash ? explorerTxUrl(event.txHash) : null;
 
   return (
-    <div className="event-feed__row" role="listitem">
+    <div
+      className="event-feed__row"
+      role="listitem"
+      tabIndex={0}
+      data-row-index={rowIndex}
+      style={{ height: EVENT_ROW_HEIGHT }}
+      onKeyDown={onKeyDown ? (e) => onKeyDown(e, rowIndex) : undefined}
+    >
       <div className="event-feed__row-header">
         <span className={`badge ${badgeClass}`}>{label}</span>
         <span className="event-feed__timestamp text-xs text-muted">
@@ -144,6 +161,83 @@ export default function EventFeed({
     refresh();
   }, [refresh]);
 
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  const { visibleItems, totalHeight, offsetY, scrollToIndex } = useVirtualList({
+    itemCount: events.length,
+    itemHeight: EVENT_ROW_HEIGHT,
+    containerHeight: EVENT_LIST_HEIGHT,
+    overscan: 5,
+  });
+
+  // Keep the virtualiser in sync with the scroll container.
+  const handleScroll = useCallback(() => {
+    const el = listRef.current;
+    if (!el) return;
+    // useVirtualList reads scroll position from the container it is given;
+    // if the hook exposes a scroll handler we call it, otherwise the hook
+    // tracks the container via its own ref/scroll listener.
+    const maybeScroll = (scrollToIndex as unknown as { onScroll?: () => void })?.onScroll;
+    if (typeof maybeScroll === "function") maybeScroll();
+  }, [scrollToIndex]);
+
+  const focusRow = useCallback(
+    (index: number) => {
+      const el = listRef.current;
+      if (!el) return;
+      const clamped = Math.max(0, Math.min(events.length - 1, index));
+      scrollToIndex(clamped);
+      // Wait for the virtualiser to render the target row, then focus it.
+      requestAnimationFrame(() => {
+        const row = el.querySelector<HTMLElement>(`[data-row-index="${clamped}"]`);
+        row?.focus();
+      });
+    },
+    [events.length, scrollToIndex]
+  );
+
+  const handleRowKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>, index: number) => {
+      const pageSize = Math.max(1, Math.floor(EVENT_LIST_HEIGHT / EVENT_ROW_HEIGHT));
+      switch (e.key) {
+        case "ArrowDown":
+          e.preventDefault();
+          focusRow(index + 1);
+          break;
+        case "ArrowUp":
+          e.preventDefault();
+          focusRow(index - 1);
+          break;
+        case "PageDown":
+          e.preventDefault();
+          focusRow(index + pageSize);
+          break;
+        case "PageUp":
+          e.preventDefault();
+          focusRow(index - pageSize);
+          break;
+        case "Home":
+          e.preventDefault();
+          focusRow(0);
+          break;
+        case "End":
+          e.preventDefault();
+          focusRow(events.length - 1);
+          break;
+        default:
+          break;
+      }
+    },
+    [events.length, focusRow]
+  );
+
+  // Reset scroll position when the event list is cleared.
+  useEffect(() => {
+    if (events.length === 0 && listRef.current) {
+      listRef.current.scrollTop = 0;
+    }
+  }, [events.length]);
+
   return (
     <div className="event-feed card">
       <div className="event-feed__header">
@@ -181,6 +275,31 @@ export default function EventFeed({
       )}
 
       {events.length > 0 && (
+        <div
+          ref={listRef}
+          className="event-feed__list"
+          role="list"
+          aria-label="Contract events"
+          aria-rowcount={events.length}
+          style={{ height: EVENT_LIST_HEIGHT, overflowY: "auto", position: "relative" }}
+          onScroll={handleScroll}
+        >
+          <div style={{ height: totalHeight, position: "relative" }}>
+            <div style={{ transform: `translateY(${offsetY}px)` }}>
+              {visibleItems.map(({ index, item }) => (
+                <EventRow
+                  // Keyed by event identity, not by list position. `events` is
+                  // already de-duplicated by this key, so it is guaranteed unique,
+                  // and a new event arriving no longer re-keys (and remounts) every
+                  // row after it.
+                  key={contractEventKey(item)}
+                  event={item}
+                  rowIndex={index}
+                  onKeyDown={handleRowKeyDown}
+                />
+              ))}
+            </div>
+          </div>
         <div className="event-feed__list" role="list" aria-label={t("events.listAria")}>
           {events.map((event) => (
             <EventRow

@@ -6,6 +6,7 @@ import Spinner from "./Spinner";
 import CopyButton from "./CopyButton";
 import ChargeReceipt from "./ChargeReceipt";
 import { formatDate } from "../utils/format";
+import { useVirtualList } from "../hooks/useVirtualList";
 import { useSubscriptionHistory } from "../hooks/useSubscriptionHistory";
 import { exportToCsv, truncateHash } from "../utils/subscriptionHistory";
 import { SubscriptionHistoryFilterPanel } from "./SubscriptionHistoryFilterPanel";
@@ -18,6 +19,12 @@ interface Props {
 
 /** Number of charge events shown per page. */
 const PAGE_SIZE = 20;
+
+/** Fixed row height (px) used by the virtual list. */
+const ROW_HEIGHT = 96;
+
+/** Height (px) of the scrollable virtual list viewport. */
+const LIST_HEIGHT = 480;
 
 function truncateHash(hash: string): string {
   if (hash.length <= 12) return hash;
@@ -217,6 +224,55 @@ export default function SubscriptionHistory({ userKey }: Props) {
   const pageStart = (safePage - 1) * PAGE_SIZE;
   const pageEnd = pageStart + PAGE_SIZE;
   const pageEvents = filteredEvents.slice(pageStart, pageEnd);
+
+  // Virtualise the current page of rows so only visible items are mounted.
+  const { containerRef, totalHeight, visibleItems, scrollToIndex } = useVirtualList({
+    itemCount: pageEvents.length,
+    itemHeight: ROW_HEIGHT,
+    containerHeight: LIST_HEIGHT,
+  });
+
+  const rowRefs = useRef<Array<HTMLDivElement | null>>([]);
+
+  function handleListKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    const target = e.target as HTMLElement | null;
+    const rowEl = target?.closest?.("[data-virtual-row]") as HTMLElement | null;
+    if (!rowEl) return;
+
+    const currentIndex = Number(rowEl.dataset.virtualRow);
+    if (Number.isNaN(currentIndex)) return;
+
+    let nextIndex: number | null = null;
+    switch (e.key) {
+      case "ArrowDown":
+        nextIndex = Math.min(pageEvents.length - 1, currentIndex + 1);
+        break;
+      case "ArrowUp":
+        nextIndex = Math.max(0, currentIndex - 1);
+        break;
+      case "PageDown":
+        nextIndex = Math.min(pageEvents.length - 1, currentIndex + PAGE_SIZE);
+        break;
+      case "PageUp":
+        nextIndex = Math.max(0, currentIndex - PAGE_SIZE);
+        break;
+      case "Home":
+        nextIndex = 0;
+        break;
+      case "End":
+        nextIndex = pageEvents.length - 1;
+        break;
+      default:
+        return;
+    }
+
+    e.preventDefault();
+    scrollToIndex(nextIndex);
+    // Focus the row after the scroll has been applied so it is mounted.
+    requestAnimationFrame(() => {
+      rowRefs.current[nextIndex as number]?.focus();
+    });
+  }
 
   // Loading state: only show full skeleton when we have no data at all.
   const hasData = displayEvents.length > 0;
@@ -508,8 +564,97 @@ export default function SubscriptionHistory({ userKey }: Props) {
         </div>
       )}
 
-      {/* Event list — at most PAGE_SIZE items mounted */}
+      {/* Event list — virtualised so only visible rows are mounted */}
       {filteredEvents.length > 0 && (
+        <div
+          ref={containerRef}
+          className="charge-history-list"
+          role="list"
+          aria-rowcount={filteredEvents.length}
+          aria-label="Charge history"
+          tabIndex={-1}
+          onKeyDown={handleListKeyDown}
+          style={{
+            position: "relative",
+            height: LIST_HEIGHT,
+            overflowY: "auto",
+          }}
+        >
+          <div style={{ position: "relative", height: totalHeight }}>
+            {visibleItems.map(({ index, offsetY }) => {
+              const event = pageEvents[index];
+              if (!event) return null;
+              return (
+                <div
+                  key={`${event.txHash}-${pageStart + index}`}
+                  ref={(el) => {
+                    rowRefs.current[index] = el;
+                  }}
+                  data-virtual-row={index}
+                  className="charge-history-item"
+                  role="listitem"
+                  tabIndex={0}
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: ROW_HEIGHT,
+                    transform: `translateY(${offsetY}px)`,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "var(--space-2)",
+                    padding: "var(--space-3) 0",
+                    boxSizing: "border-box",
+                    borderBottom:
+                      index < pageEvents.length - 1 ? "1px solid var(--color-border)" : "none",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <span className="subscription-row__value">{formatDate(event.date)}</span>
+                    <span className="subscription-row__value" style={{ fontWeight: 600 }}>
+                      {`${(Number(event.amount) / STROOPS_PER_XLM).toFixed(2)} XLM`}
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <span className="merchant-row__address" style={{ fontSize: "0.875rem" }}>
+                      To: {truncateHash(event.merchant)}
+                    </span>
+                    <div style={{ display: "flex", alignItems: "center", gap: "var(--space-1)" }}>
+                      <a
+                        href={explorerTxUrl(event.txHash, NETWORK_PASSPHRASE)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="merchant-row__address"
+                        style={{ fontSize: "0.875rem" }}
+                        title={event.txHash}
+                      >
+                        {truncateHash(event.txHash)}
+                      </a>
+                      <CopyButton text={event.txHash} />
+                      <button
+                        className="btn-secondary"
+                        style={{ fontSize: "0.75rem", padding: "2px 8px" }}
+                        onClick={() => setReceiptEvent(event)}
+                        aria-label={`View receipt for charge on ${formatDate(event.date)}`}
+                        data-testid={`view-receipt-${pageStart + index}`}
+                      >
+                        Receipt
+                      </button>
+                    </div>
+                  </div>
         <div className="charge-history-list" role="list">
           {pageEvents.map((event, index) => (
             <div
@@ -572,9 +717,9 @@ export default function SubscriptionHistory({ userKey }: Props) {
                     {t("cards.history.receipt")}
                   </button>
                 </div>
-              </div>
-            </div>
-          ))}
+              );
+            })}
+          </div>
         </div>
       )}
 
