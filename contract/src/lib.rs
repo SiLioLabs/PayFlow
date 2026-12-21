@@ -560,6 +560,11 @@ impl FlowPay {
         charge_exec::simulate_charge(&env, user)
     }
 
+    /// Dry-run simulation of a charge for a specific subscription ID.
+    pub fn simulate_charge_by_id(env: Env, user: Address, id: u64) -> ChargeSimResult {
+        charge_exec::simulate_charge_for_id(&env, &user, id)
+    }
+
     /// Dry-run simulation of a `pay_per_use` call. Returns a PayPerUseSimResult
     /// variant indicating whether the pay-per-use would succeed or the reason it
     /// would fail (contract paused, amount limits, invalid/inactive/paused
@@ -929,6 +934,11 @@ impl FlowPay {
     // returns `0` because Soroban does not expose `get_ttl()` on-chain.
     pub fn get_storage_footprint(env: Env, user: Address) -> StorageFootprint {
         storage::get_storage_footprint(&env, &user)
+    }
+
+    /// Returns the per-subscriber storage footprint for a specific subscription ID.
+    pub fn get_storage_footprint_by_id(env: Env, user: Address, id: u64) -> StorageFootprint {
+        storage::get_storage_footprint_by_id(&env, &user, id)
     }
 
     /// Pauses `user`'s subscription without cancelling it.
@@ -1323,11 +1333,17 @@ impl FlowPay {
     // Matches the exact validation logic in `charge` and `validation::has_sufficient_allowance`:
     // allowance must cover the gross subscription amount per cycle.
     pub fn get_required_allowance(env: Env, user: Address, cycles: u32) -> i128 {
-        let sub = storage::get_subscription(&env, &user);
-        match sub {
-            Some(s) => s.amount.saturating_mul(cycles as i128),
-            None => 0,
-        }
+        views::get_required_allowance(&env, &user, cycles)
+    }
+
+    /// Returns the required SAC allowance for a specific subscription ID.
+    pub fn get_required_allowance_by_id(
+        env: Env,
+        user: Address,
+        id: u64,
+        cycles: u32,
+    ) -> i128 {
+        views::get_required_allowance_by_id(&env, &user, id, cycles)
     }
 
     /// Returns subscriptions for multiple users in a single call, preserving
@@ -2188,6 +2204,15 @@ impl FlowPay {
     /// Returns a composite health report for a user's subscription.
     pub fn get_subscription_health(env: Env, user: Address) -> SubscriptionHealth {
         views::get_subscription_health(&env, &user)
+    }
+
+    /// Returns a composite health report for a specific subscription ID.
+    pub fn get_subscription_health_by_id(
+        env: Env,
+        user: Address,
+        id: u64,
+    ) -> SubscriptionHealth {
+        views::get_subscription_health_by_id(&env, &user, id)
     }
 
     /// Clears the merchant's revenue history Vec from persistent storage.

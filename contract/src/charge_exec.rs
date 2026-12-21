@@ -167,6 +167,7 @@ pub(crate) fn dry_run_skip_precheck(
     env: &Env,
     user: &Address,
     sub_opt: Option<Subscription>,
+    terms: Option<&SubscriptionTerms>,
     check_contract_paused: bool,
 ) -> (DryRunSkipOutcome, Option<Subscription>) {
     if check_contract_paused && storage::is_contract_paused(env) {
@@ -213,7 +214,7 @@ pub(crate) fn dry_run_skip_precheck(
         return (DryRunSkipOutcome::GracePeriodElapsed, None);
     }
 
-    if end_condition_reached(storage::get_subscription_terms(env, user).as_ref(), now) {
+    if end_condition_reached(terms, now) {
         return (DryRunSkipOutcome::Inactive, None);
     }
 
@@ -247,14 +248,29 @@ pub enum ChargeSimResult {
 ///     a broken presence invariant yields `ChargeResult::NoSubscription`
 ///     (mapped to `Inactive`) rather than an abort.
 pub fn simulate_charge(env: &Env, user: Address) -> ChargeSimResult {
-    let key = storage::subscription_key(env, &user);
-    let sub_opt: Option<Subscription> = env.storage().persistent().get(&key);
+    simulate_charge_for_id(env, &user, 0)
+}
 
-    let (outcome, sub_after_precheck) = dry_run_skip_precheck(env, &user, sub_opt, true);
+/// Simulates a charge for a subscription addressed by ID. ID `0` is the legacy
+/// slot (and keeps its fixed-term terms); other IDs address
+/// `subscribe_additional` records. Uses the same `dry_run_skip_precheck` helper
+/// as `simulate_charge`.
+pub fn simulate_charge_for_id(env: &Env, user: &Address, id: u64) -> ChargeSimResult {
+    let key = crate::multi_subscription::key(env, user, id);
+    let sub_opt: Option<Subscription> = env.storage().persistent().get(&key);
+    // Fixed-term terms are stored per user and only apply to the legacy slot.
+    let terms = if id == 0 {
+        storage::get_subscription_terms(env, user)
+    } else {
+        None
+    };
+
+    let (outcome, sub_after_precheck) =
+        dry_run_skip_precheck(env, user, sub_opt, terms.as_ref(), true);
 
     match outcome {
         DryRunSkipOutcome::ProceedToAllowance => {
-            charge_result_from_precheck(env, &user, sub_after_precheck).into_sim_result()
+            charge_result_from_precheck(env, user, sub_after_precheck).into_sim_result()
         }
         other => other.into_sim_result(),
     }

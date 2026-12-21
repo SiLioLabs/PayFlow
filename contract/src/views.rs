@@ -27,8 +27,8 @@ use crate::validation;
 use crate::whitelist;
 use crate::{
     effective_global_volume_cap, get_max_pause_seconds, is_contract_paused, ContractConfig,
-    DailyLimitStatus, DataKey, GlobalVolumeWindow, HealthReport, ProtocolStats, SubscriptionHealth,
-    SUBSCRIBER_PAGE_SIZE,
+    DailyLimitStatus, DataKey, GlobalVolumeWindow, HealthReport, ProtocolStats, Subscription,
+    SubscriptionHealth, SubscriptionTerms, SUBSCRIBER_PAGE_SIZE,
 };
 
 /// Returns the full configuration snapshot for the contract.
@@ -53,9 +53,35 @@ pub fn get_contract_config(env: &Env) -> ContractConfig {
     }
 }
 
-/// Returns a composite health report for a user's subscription.
+/// Returns a composite health report for a user's legacy subscription.
 pub fn get_subscription_health(env: &Env, user: &Address) -> SubscriptionHealth {
-    let sub = match storage::get_subscription(env, user) {
+    get_subscription_health_for(
+        env,
+        user,
+        storage::get_subscription(env, user),
+        storage::get_subscription_terms(env, user),
+    )
+}
+
+/// Returns a composite health report for one subscription addressed by ID.
+/// ID `0` is the legacy slot; other IDs address `subscribe_additional` records.
+pub fn get_subscription_health_by_id(env: &Env, user: &Address, id: u64) -> SubscriptionHealth {
+    let key = crate::multi_subscription::key(env, user, id);
+    let terms = if id == 0 {
+        storage::get_subscription_terms(env, user)
+    } else {
+        None
+    };
+    get_subscription_health_for(env, user, storage::get_subscription_by_key(env, &key), terms)
+}
+
+fn get_subscription_health_for(
+    env: &Env,
+    user: &Address,
+    sub: Option<Subscription>,
+    terms: Option<SubscriptionTerms>,
+) -> SubscriptionHealth {
+    let sub = match sub {
         Some(s) => s,
         None => {
             return SubscriptionHealth {
@@ -73,7 +99,7 @@ pub fn get_subscription_health(env: &Env, user: &Address) -> SubscriptionHealth 
 
     let active = sub.active;
     let is_paused = sub.paused;
-    let charge_due = is_charge_due(env, user);
+    let charge_due = charge_due_for(env, Some(&sub));
 
     let next_charge = charge_exec::compute_next_charge_at(&sub);
     let now = env.ledger().timestamp();
@@ -97,7 +123,7 @@ pub fn get_subscription_health(env: &Env, user: &Address) -> SubscriptionHealth 
     let daily_limit_set = spending_limit::get_daily_limit(env, user).is_some();
 
     // Remaining cycles for fixed-term subscriptions (issue #1400).
-    let remaining_cycles = storage::get_subscription_terms(env, user).and_then(|terms| {
+    let remaining_cycles = terms.and_then(|terms| {
         terms
             .max_cycles
             .map(|max| max.saturating_sub(terms.charges_made))
@@ -112,6 +138,30 @@ pub fn get_subscription_health(env: &Env, user: &Address) -> SubscriptionHealth 
         trial_active,
         daily_limit_set,
         remaining_cycles,
+    }
+}
+
+/// Returns the gross SAC allowance required for `cycles` billing cycles of `user`'s legacy subscription.
+pub fn get_required_allowance(env: &Env, user: &Address, cycles: u32) -> i128 {
+    get_required_allowance_for_sub(storage::get_subscription(env, user).as_ref(), cycles)
+}
+
+/// Returns the gross SAC allowance required for `cycles` billing cycles of a
+/// subscription addressed by ID. ID `0` is the legacy slot.
+pub fn get_required_allowance_by_id(
+    env: &Env,
+    user: &Address,
+    id: u64,
+    cycles: u32,
+) -> i128 {
+    let key = crate::multi_subscription::key(env, user, id);
+    get_required_allowance_for_sub(storage::get_subscription_by_key(env, &key).as_ref(), cycles)
+}
+
+fn get_required_allowance_for_sub(sub: Option<&Subscription>, cycles: u32) -> i128 {
+    match sub {
+        Some(s) => s.amount.saturating_mul(cycles as i128),
+        None => 0,
     }
 }
 
@@ -186,11 +236,15 @@ pub fn get_daily_limit_status(env: &Env, user: &Address) -> DailyLimitStatus {
 
 /// Returns `true` when a charge is due now and still inside the grace window.
 pub fn is_charge_due(env: &Env, user: &Address) -> bool {
-    let sub = match storage::get_subscription(env, user) {
+    charge_due_for(env, storage::get_subscription(env, user).as_ref())
+}
+
+fn charge_due_for(env: &Env, sub: Option<&Subscription>) -> bool {
+    let sub = match sub {
         Some(s) => s,
         None => return false,
     };
-    let next = match charge_exec::compute_next_charge_at(&sub) {
+    let next = match charge_exec::compute_next_charge_at(sub) {
         Some(n) => n,
         None => return false,
     };

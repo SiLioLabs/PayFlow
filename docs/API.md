@@ -3478,6 +3478,46 @@ Requires `merchant` authorization. `name` is capped at 64 bytes and `metadata_ha
 get_merchant_profile(env: Env, merchant: Address) -> Option<MerchantProfile>
 ```
 
+### `simulate_charge_by_id`
+
+> Summary: Dry-run simulation of a charge for a specific subscription ID.
+
+```rust
+simulate_charge_by_id(env: Env, user: Address, id: u64) -> ChargeSimResult
+```
+
+Same state-free preflight as [`simulate_charge`](#simulate_charge), addressed by subscription ID. ID `0` mirrors the legacy slot; other IDs address `subscribe_additional` records. Fixed-term terms apply only to ID `0`.
+
+### `get_subscription_health_by_id`
+
+> Summary: Returns a composite health report for a specific subscription ID.
+
+```rust
+get_subscription_health_by_id(env: Env, user: Address, id: u64) -> SubscriptionHealth
+```
+
+Same fields as [`get_subscription_health`](#get_subscription_health), computed from the requested subscription record. ID `0` mirrors the legacy slot. User-scoped fields (`trial_active`, `daily_limit_set`) still reflect the user; `remaining_cycles` applies only to ID `0`.
+
+### `get_required_allowance_by_id`
+
+> Summary: Returns the required SAC allowance for a specific subscription ID.
+
+```rust
+get_required_allowance_by_id(env: Env, user: Address, id: u64, cycles: u32) -> i128
+```
+
+Same calculation as [`get_required_allowance`](#get_required_allowance), reading the subscription addressed by ID. Returns `0` when the ID has no record or `cycles` is `0`.
+
+### `get_storage_footprint_by_id`
+
+> Summary: Returns the per-subscriber storage footprint for a specific subscription ID.
+
+```rust
+get_storage_footprint_by_id(env: Env, user: Address, id: u64) -> StorageFootprint
+```
+
+Same key inventory as [`get_storage_footprint`](#get_storage_footprint), but the `subscription` entry checks the requested ID's slot (`SubscriptionById(user, id)`) instead of the legacy slot.
+
 ## Units & Conversions
 
 All amounts are in **stroops** — the smallest unit of a Stellar token.
