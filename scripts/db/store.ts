@@ -12,7 +12,15 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import type { Pool, PoolClient } from "pg";
-import { initSchema, getMeta, setMeta, upsertEvents, openDatabase, type IndexedEvent } from "../indexer.js";
+import {
+  initSchema,
+  getMeta,
+  setMeta,
+  upsertEvents,
+  openDatabase,
+  rebuildMaterialisedState as rebuildSqliteMaterialisedState,
+  type IndexedEvent,
+} from "../indexer.js";
 import { SCHEMA_VERSION } from "./migrations/index.js";
 
 export interface IndexerStore {
@@ -23,6 +31,8 @@ export interface IndexerStore {
   setMeta(key: string, value: string): Promise<void>;
   /** Upsert in one transaction; returns rows written. */
   upsertEvents(events: IndexedEvent[]): Promise<number>;
+  /** Truncate and replay the materialised `subscriptions`/`merchants` tables from `events`. */
+  rebuildMaterialisedState(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -290,6 +300,9 @@ export class SqliteStore implements IndexerStore {
   async upsertEvents(events: IndexedEvent[]): Promise<number> {
     return upsertEvents(this.db, events);
   }
+  async rebuildMaterialisedState(): Promise<void> {
+    rebuildSqliteMaterialisedState(this.db);
+  }
   async close(): Promise<void> {
     this.db.close();
   }
@@ -370,6 +383,30 @@ const PG_SCHEMA_SQL = `
   CREATE INDEX IF NOT EXISTS idx_events_event_name ON events(event_name);
   CREATE INDEX IF NOT EXISTS idx_events_ledger     ON events(ledger);
   CREATE INDEX IF NOT EXISTS idx_events_timestamp  ON events(timestamp);
+  CREATE TABLE IF NOT EXISTS subscriptions (
+    subscription_id TEXT   PRIMARY KEY,
+    merchant        TEXT   NOT NULL,
+    subscriber      TEXT   NOT NULL,
+    amount          TEXT   NOT NULL,
+    interval_seconds BIGINT NOT NULL,
+    status          TEXT   NOT NULL,
+    created_ledger  BIGINT NOT NULL,
+    updated_ledger  BIGINT NOT NULL,
+    last_payment_ledger BIGINT,
+    cancelled_ledger BIGINT
+  );
+  CREATE INDEX IF NOT EXISTS idx_subscriptions_merchant   ON subscriptions(merchant);
+  CREATE INDEX IF NOT EXISTS idx_subscriptions_subscriber ON subscriptions(subscriber);
+  CREATE INDEX IF NOT EXISTS idx_subscriptions_status     ON subscriptions(status);
+  CREATE TABLE IF NOT EXISTS merchants (
+    merchant        TEXT   PRIMARY KEY,
+    total_received  TEXT   NOT NULL DEFAULT '0',
+    total_fees      TEXT   NOT NULL DEFAULT '0',
+    subscription_count BIGINT NOT NULL DEFAULT 0,
+    active_subscription_count BIGINT NOT NULL DEFAULT 0,
+    first_ledger    BIGINT,
+    last_ledger     BIGINT
+  );
   CREATE INDEX IF NOT EXISTS idx_events_ledger_id  ON events(ledger DESC, id DESC);
   CREATE TABLE IF NOT EXISTS webhook_dlq (
     id         BIGSERIAL PRIMARY KEY,
@@ -400,6 +437,33 @@ const PG_MIGRATIONS: Record<number, string> = {
   // gaps are detected and logged but not persisted (see ledger-gaps.ts).
   // 004_event_schema_version
   4: `ALTER TABLE events ADD COLUMN IF NOT EXISTS schema_version INTEGER NOT NULL DEFAULT 1;`,
+  // 005_materialised_state: subscriptions + merchants current-state tables.
+  5: `
+    CREATE TABLE IF NOT EXISTS subscriptions (
+      subscription_id TEXT   PRIMARY KEY,
+      merchant        TEXT   NOT NULL,
+      subscriber      TEXT   NOT NULL,
+      amount          TEXT   NOT NULL,
+      interval_seconds BIGINT NOT NULL,
+      status          TEXT   NOT NULL,
+      created_ledger  BIGINT NOT NULL,
+      updated_ledger  BIGINT NOT NULL,
+      last_payment_ledger BIGINT,
+      cancelled_ledger BIGINT
+    );
+    CREATE INDEX IF NOT EXISTS idx_subscriptions_merchant   ON subscriptions(merchant);
+    CREATE INDEX IF NOT EXISTS idx_subscriptions_subscriber ON subscriptions(subscriber);
+    CREATE INDEX IF NOT EXISTS idx_subscriptions_status     ON subscriptions(status);
+    CREATE TABLE IF NOT EXISTS merchants (
+      merchant        TEXT   PRIMARY KEY,
+      total_received  TEXT   NOT NULL DEFAULT '0',
+      total_fees      TEXT   NOT NULL DEFAULT '0',
+      subscription_count BIGINT NOT NULL DEFAULT 0,
+      active_subscription_count BIGINT NOT NULL DEFAULT 0,
+      first_ledger    BIGINT,
+      last_ledger     BIGINT
+    );
+  `,
 };
 
 const PG_UPSERT_SQL = `
@@ -418,6 +482,89 @@ const PG_UPSERT_SQL = `
     token       = excluded.token,
     result_code = excluded.result_code
 `;
+
+/**
+ * Apply the materialised-state upserts for a single event on Postgres. Mirrors
+ * the SQLite `applyMaterialisedState` helper in indexer.ts so both backends
+ * converge on the same `subscriptions` / `merchants` rows.
+ */
+async function applyMaterialisedStatePg(c: PoolClient, e: IndexedEvent): Promise<void> {
+  const merchant = e.merchant ?? e.address;
+  const amount = e.amount ?? "0";
+
+  // Merchant aggregates: every event with a merchant contributes to totals.
+  await c.query(
+    `INSERT INTO merchants(merchant, total_received, total_fees, subscription_count,
+                           active_subscription_count, first_ledger, last_ledger)
+     VALUES($1, $2, $3, 0, 0, $4, $4)
+     ON CONFLICT(merchant) DO UPDATE SET
+       total_received = (CAST(merchants.total_received AS NUMERIC) + CAST(excluded.total_received AS NUMERIC))::TEXT,
+       total_fees     = (CAST(merchants.total_fees AS NUMERIC) + CAST(excluded.total_fees AS NUMERIC))::TEXT,
+       first_ledger   = LEAST(COALESCE(merchants.first_ledger, excluded.first_ledger), excluded.first_ledger),
+       last_ledger    = GREATEST(COALESCE(merchants.last_ledger, excluded.last_ledger), excluded.last_ledger)`,
+    [merchant, amount, e.fee_amount ?? "0", e.ledger],
+  );
+
+  switch (e.event_name) {
+    case "subscription_created":
+    case "subscription_updated":
+    case "subscription_cancelled":
+    case "subscription_payment": {
+      const status =
+        e.event_name === "subscription_cancelled"
+          ? "cancelled"
+          : e.event_name === "subscription_created"
+            ? "active"
+            : null;
+      const intervalSeconds = parseIntervalSeconds(e.raw_data);
+      await c.query(
+        `INSERT INTO subscriptions(subscription_id, merchant, subscriber, amount, interval_seconds,
+                                   status, created_ledger, updated_ledger, last_payment_ledger, cancelled_ledger)
+         VALUES($1, $2, $3, $4, $5, $6, $7, $7, $8, $9)
+         ON CONFLICT(subscription_id) DO UPDATE SET
+           amount              = excluded.amount,
+           interval_seconds    = COALESCE(NULLIF(excluded.interval_seconds, 0), subscriptions.interval_seconds),
+           status              = COALESCE(excluded.status, subscriptions.status),
+           updated_ledger      = GREATEST(subscriptions.updated_ledger, excluded.updated_ledger),
+           last_payment_ledger = COALESCE(excluded.last_payment_ledger, subscriptions.last_payment_ledger),
+           cancelled_ledger    = COALESCE(excluded.cancelled_ledger, subscriptions.cancelled_ledger)`,
+        [
+          e.id,
+          merchant,
+          e.address,
+          amount,
+          intervalSeconds,
+          status ?? "active",
+          e.ledger,
+          e.event_name === "subscription_payment" ? e.ledger : null,
+          e.event_name === "subscription_cancelled" ? e.ledger : null,
+        ],
+      );
+      await c.query(
+        `UPDATE merchants
+            SET subscription_count = (SELECT COUNT(*) FROM subscriptions WHERE merchant = $1),
+                active_subscription_count = (SELECT COUNT(*) FROM subscriptions WHERE merchant = $1 AND status = 'active')
+          WHERE merchant = $1`,
+        [merchant],
+      );
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+function parseIntervalSeconds(rawData: string | null | undefined): number {
+  if (!rawData) return 0;
+  try {
+    const parsed = JSON.parse(rawData) as Record<string, unknown>;
+    const v = parsed.interval_seconds ?? parsed.intervalSeconds ?? parsed.interval;
+    const n = typeof v === "string" ? Number(v) : typeof v === "number" ? v : 0;
+    return Number.isFinite(n) ? Math.trunc(n) : 0;
+  } catch {
+    return 0;
+  }
+}
 
 export interface PostgresStoreOptions {
   /** Optional schema (search_path) to keep the tables in; created if missing. */
@@ -504,11 +651,45 @@ export class PostgresStore implements IndexerStore {
           e.id, e.event_name, e.schema_version, e.address, e.amount, e.ledger, e.timestamp,
           e.tx_hash, e.raw_data, e.merchant, e.fee_amount, e.token, e.result_code,
         ]);
+        await applyMaterialisedStatePg(c, e);
       }
     });
     return events.length;
   }
 
+  async rebuildMaterialisedState(): Promise<void> {
+    await this.tx(async (c) => {
+      await c.query("TRUNCATE TABLE subscriptions, merchants");
+      const r = await c.query<{
+        id: string; event_name: string; schema_version: number; address: string;
+        amount: string | null; ledger: string; timestamp: string; tx_hash: string;
+        raw_data: string; merchant: string | null; fee_amount: string | null;
+        token: string | null; result_code: string | null;
+      }>(
+        `SELECT id, event_name, schema_version, address, amount, ledger, timestamp,
+                tx_hash, raw_data, merchant, fee_amount, token, result_code
+           FROM events
+          ORDER BY ledger ASC, timestamp ASC, id ASC`,
+      );
+      for (const row of r.rows) {
+        const e: IndexedEvent = {
+          id: row.id,
+          event_name: row.event_name,
+          schema_version: Number(row.schema_version),
+          address: row.address,
+          amount: row.amount,
+          ledger: Number(row.ledger),
+          timestamp: Number(row.timestamp),
+          tx_hash: row.tx_hash,
+          raw_data: row.raw_data,
+          merchant: row.merchant,
+          fee_amount: row.fee_amount,
+          token: row.token,
+          result_code: row.result_code,
+        };
+        await applyMaterialisedStatePg(c, e);
+      }
+    });
   /**
    * Keyset-paginated query against the events table on PostgreSQL. Mirrors
    * {@link queryEventsKeyset}: orders by `ledger DESC, id DESC`, applies a

@@ -54,6 +54,8 @@ export {
   parseEvent,
   stableEventKey,
   indexEvents,
+  applyEventsToState,
+  rebuildMaterialisedState,
   type DedupIndexResult,
 } from "../indexer.js";
 
