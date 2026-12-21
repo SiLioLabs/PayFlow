@@ -71,6 +71,36 @@ export const CONTRACT_LIMITS = {
    * Mirrors `caps::MAX_WHITELIST_BATCH_SIZE` in contract/src/caps.rs.
    */
   MAX_BATCH_WHITELIST: 50,
+  /**
+   * Bounds for `set_max_batch_size()` — mirrors the contract setter's
+   * accepted range so the Limits panel can validate before submitting.
+   */
+  MAX_BATCH_SIZE_MIN: 1,
+  MAX_BATCH_SIZE_MAX: 100,
+  /**
+   * Bounds for `set_min_interval()` (seconds) — mirrors the contract setter's
+   * accepted range. The lower bound is one day.
+   */
+  MIN_INTERVAL_SECONDS_MIN: SECONDS_PER_DAY,
+  MIN_INTERVAL_SECONDS_MAX: SECONDS_PER_WEEK,
+  /**
+   * Bounds for `set_max_pause_seconds()` (seconds) — mirrors the contract
+   * setter's accepted range.
+   */
+  MAX_PAUSE_SECONDS_MIN: SECONDS_PER_DAY,
+  MAX_PAUSE_SECONDS_MAX: SECONDS_PER_MONTH,
+  /**
+   * Bounds for `set_global_volume_cap()` (stroops) — mirrors the contract
+   * setter's accepted range.
+   */
+  GLOBAL_VOLUME_CAP_MIN: 1n,
+  GLOBAL_VOLUME_CAP_MAX: MAX_STROOPS,
+  /**
+   * Bounds for `set_fee_bounds()` (basis points, 10_000 bps = 100%) — mirrors
+   * the contract setter's accepted range.
+   */
+  FEE_BOUNDS_MIN_BPS: 0,
+  FEE_BOUNDS_MAX_BPS: 10_000,
 } as const;
 
 /** Hard cap on the number of entries persisted to the address book. */

@@ -25,6 +25,19 @@ export interface SubscriptionValidationReport {
   corruptedReferences: string[];
 }
 
+/** Fee bounds expressed in basis points (1 bps = 0.01%). */
+export interface FeeBounds {
+  minBps: number;
+  maxBps: number;
+}
+
+/** Protocol-level limits and fee bounds returned by `get_contract_config`. */
+export interface ContractConfig {
+  maxBatchSize: number;
+  minInterval: number;
+  maxPauseSeconds: number;
+  globalVolumeCap: string;
+  feeBounds: FeeBounds;
 /** Semantic version reported by the contract's `get_version`. */
 export interface ContractVersion {
   major: number;

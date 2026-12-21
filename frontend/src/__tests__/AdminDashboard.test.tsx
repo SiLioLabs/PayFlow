@@ -106,6 +106,13 @@ describe("AdminDashboard", () => {
     });
   });
 
+  it("renders the protocol limits section", async () => {
+    render(<AdminDashboard publicKey="GADMIN123" onSign={vi.fn()} />);
+    await waitFor(() => {
+      expect(screen.getByText("Protocol Limits")).toBeTruthy();
+    });
+  });
+
   it("shows authorized admin status message", async () => {
     render(<AdminDashboard publicKey="GADMIN123" onSign={vi.fn()} />);
     await waitFor(() => {
@@ -219,6 +226,28 @@ describe("AdminDashboard", () => {
     });
   });
 
+  it("limits panel actions are disabled for non-admin", async () => {
+    vi.mocked(useAdmin).mockReturnValue({
+      adminAddress: "GADMIN123",
+      pendingAdminAddress: null,
+      isAdmin: false,
+      isPendingAdmin: false,
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    });
+
+    render(<AdminDashboard publicKey="GUSER456" onSign={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Protocol Limits")).toBeTruthy();
+    });
+
+    const limitsButtons = screen.getAllByRole("button", { name: /update|apply|submit/i });
+    expect(limitsButtons.length).toBeGreaterThan(0);
+    limitsButtons.forEach((button) => {
+      expect(button).toBeDisabled();
+    });
   it("isolates a thrown error in one admin panel with a retryable fallback", async () => {
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     shouldThrowInProtocolFee = true;

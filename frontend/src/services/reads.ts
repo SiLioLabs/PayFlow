@@ -1027,6 +1027,40 @@ export function getProtocolStats(caller: string): Promise<ProtocolStats | null> 
   });
 }
 
+export interface ContractConfig {
+  maxBatchSize: number;
+  minInterval: bigint;
+  maxPauseSeconds: bigint;
+  globalVolumeCap: bigint;
+  feeBounds: {
+    minFeeBps: number;
+    maxFeeBps: number;
+  };
+}
+
+export function getContractConfig(caller: string): Promise<ContractConfig | null> {
+  return dedupedCall(`getContractConfig:${caller}`, async () => {
+    try {
+      const retval = await simulateContractRead(caller, "get_contract_config", []);
+      if (!retval || retval.switch().name === "scvVoid") return null;
+
+      return ScValDecoder.decodeStruct<ContractConfig>(retval, {
+        maxBatchSize: decodeU32,
+        minInterval: (v) => ScValDecoder.decodeU64(v),
+        maxPauseSeconds: (v) => ScValDecoder.decodeU64(v),
+        globalVolumeCap: (v) => ScValDecoder.decodeU64(v),
+        feeBounds: (v) =>
+          ScValDecoder.decodeStruct(v, {
+            minFeeBps: decodeU32,
+            maxFeeBps: decodeU32,
+          }),
+      });
+    } catch {
+      return null;
+    }
+  });
+}
+
 export function getContractHealthCheck(caller: string): Promise<ContractHealthCheckReport | null> {
   return dedupedCall(`getContractHealthCheck:${caller}`, async () => {
     try {
