@@ -2,7 +2,7 @@
  * Tests for ErrorBoundary — reporter invocation, redaction, and default-off behaviour.
  */
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import ErrorBoundary, {
   redactError,
@@ -191,5 +191,71 @@ describe("ErrorBoundary — disabled by default", () => {
     );
     expect(screen.getByText("Something went wrong")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /reload/i })).toBeInTheDocument();
+  });
+});
+
+// ── Localised fallback + retry ────────────────────────────────────────────────
+
+describe("ErrorBoundary — localised fallback and retry", () => {
+  it("renders the localised fallback with a 'Try again' button", () => {
+    render(
+      <ErrorBoundary title="Merchant table" fallback={<span>section fallback</span>}>
+        <Bomb shouldThrow />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByText("section fallback")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument();
+  });
+
+  it("does not expose raw error text in the fallback", () => {
+    function SecretBomb(): JSX.Element {
+      throw new Error(`internal detail ${PUB_KEY} exploded`);
+    }
+    render(
+      <ErrorBoundary>
+        <SecretBomb />
+      </ErrorBoundary>,
+    );
+    expect(screen.queryByText(/internal detail/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/exploded/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(PUB_KEY)).not.toBeInTheDocument();
+  });
+
+  it("clicking 'Try again' resets the boundary and remounts children", () => {
+    let shouldThrow = true;
+    function Flaky(): JSX.Element {
+      if (shouldThrow) throw new Error("boom");
+      return <span>recovered</span>;
+    }
+    render(
+      <ErrorBoundary>
+        <Flaky />
+      </ErrorBoundary>,
+    );
+    expect(screen.queryByText("recovered")).not.toBeInTheDocument();
+
+    shouldThrow = false;
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
+    expect(screen.getByText("recovered")).toBeInTheDocument();
+  });
+
+  it("calls onError exactly once per caught error across re-renders", () => {
+    const reporter = vi.fn();
+    const { rerender } = render(
+      <ErrorBoundary onError={reporter}>
+        <Bomb shouldThrow />
+      </ErrorBoundary>,
+    );
+    rerender(
+      <ErrorBoundary onError={reporter}>
+        <Bomb shouldThrow />
+      </ErrorBoundary>,
+    );
+    rerender(
+      <ErrorBoundary onError={reporter}>
+        <Bomb shouldThrow />
+      </ErrorBoundary>,
+    );
+    expect(reporter).toHaveBeenCalledOnce();
   });
 });

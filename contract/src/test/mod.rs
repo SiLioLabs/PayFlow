@@ -14,20 +14,20 @@
 // on orphaned, corrupt, gapped or stale snapshot files.
 
 // Include feature files in this module to preserve libtest names and SDK snapshot paths.
-include!("test/common.rs");
-include!("test/admin.rs");
-include!("test/batch.rs");
-include!("test/charge.rs");
-include!("test/config.rs");
-include!("test/daily_limit.rs");
-include!("test/fees.rs");
-include!("test/health.rs");
-include!("test/history.rs");
-include!("test/indexes.rs");
-include!("test/lifecycle.rs");
-include!("test/subscribe.rs");
-include!("test/upgrade.rs");
-include!("test/whitelist.rs");
-include!("test/multi_subscription.rs");
-include!("test/reentrancy.rs");
-include!("test/merchant_revenue_aggregates.rs");
+include!("common.rs");
+include!("admin.rs");
+include!("batch.rs");
+include!("charge.rs");
+include!("config.rs");
+include!("daily_limit.rs");
+include!("fees.rs");
+include!("health.rs");
+include!("history.rs");
+include!("indexes.rs");
+include!("lifecycle.rs");
+include!("subscribe.rs");
+include!("upgrade.rs");
+include!("whitelist.rs");
+include!("multi_subscription.rs");
+include!("reentrancy.rs");
+include!("merchant_revenue_aggregates.rs");

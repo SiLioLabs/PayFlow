@@ -8,19 +8,54 @@ const DEFAULT_BUDGETS = {
   "react-vendor": 200 * KIB,
   default: 300 * KIB,
 };
+const DEFAULT_CHUNK_BUDGET = 300 * KIB;
+const DEFAULT_CHUNK_BUDGETS = {
+  "stellar-sdk": 500 * KIB,
+  "react-vendor": 200 * KIB,
+  wallet: 150 * KIB,
+  default: DEFAULT_CHUNK_BUDGET,
+};
+// Lazily loaded wallet adapter chunks are excluded from the initial JS size.
+const LAZY_CHUNK_PATTERN = /(?:^|[-_.])(?:wallet|adapter|walletconnect|freighter|albedo|rabet|klever|lobstr|xbull)/i;
 
-export function evaluateBundleSizes(assets, budgets = DEFAULT_BUDGETS) {
+export function isLazyChunk(name) {
+  return LAZY_CHUNK_PATTERN.test(name);
+}
+
+export function evaluateBundleSizes(
+  assets,
+  budgets = DEFAULT_BUDGETS,
+  chunkBudgets = DEFAULT_CHUNK_BUDGETS,
+) {
   return assets.map(({ name, size }) => {
     const chunk = name.startsWith("stellar-sdk-")
       ? "stellar-sdk"
       : name.startsWith("react-vendor-")
         ? "react-vendor"
-        : "default";
-    const budget = budgets[chunk];
+        : isLazyChunk(name)
+          ? "wallet"
+          : "default";
+    const budget = budgets[chunk] ?? budgets.default;
+    const chunkBudget = chunkBudgets[chunk] ?? chunkBudgets.default ?? DEFAULT_CHUNK_BUDGET;
 
-    return { name, size, budget, overBudget: size > budget };
+    return {
+      name,
+      size,
+      chunk,
+      budget,
+      overBudget: size > budget,
+      chunkBudget,
+      overChunkBudget: size > chunkBudget,
+    };
   });
 }
+
+export function computeInitialJsSize(assets) {
+  return assets
+    .filter(({ name }) => !isLazyChunk(name))
+    .reduce((total, { size }) => total + size, 0);
+}
+=======
 
 function checkBuildOutput() {
   const assetsDirectory = fileURLToPath(new URL("../dist/assets/", import.meta.url));
@@ -36,14 +71,21 @@ function checkBuildOutput() {
   }
 
   const results = evaluateBundleSizes(assets);
-  for (const { name, size, budget, overBudget } of results) {
-    const status = overBudget ? "OVER BUDGET" : "OK";
+  for (const { name, size, chunk, budget, overBudget, chunkBudget, overChunkBudget } of results) {
+    const status = overBudget || overChunkBudget ? "OVER BUDGET" : "OK";
+    const lazyTag = isLazyChunk(name) ? " (lazy)" : "";
     console.log(
-      `${status}: ${name} — ${(size / KIB).toFixed(1)} KiB / ${(budget / KIB).toFixed(0)} KiB`,
+      `${status}: ${name}${lazyTag} — ${(size / KIB).toFixed(1)} KiB / ${(budget / KIB).toFixed(0)} KiB ` +
+        `(chunk ${chunk}: ${(size / KIB).toFixed(1)} KiB / ${(chunkBudget / KIB).toFixed(0)} KiB)`,
     );
   }
 
-  if (results.some(({ overBudget }) => overBudget)) {
+  const initialJsSize = computeInitialJsSize(assets);
+  console.log(
+    `Initial JS size (excluding lazy wallet chunks): ${(initialJsSize / KIB).toFixed(1)} KiB`,
+  );
+
+  if (results.some(({ overBudget, overChunkBudget }) => overBudget || overChunkBudget)) {
     process.exitCode = 1;
   }
 }

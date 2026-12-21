@@ -10,6 +10,12 @@ use crate::MerchantRevenueAggregate;
 use crate::MERCHANT_STATE_TTL_LEDGERS;
 use crate::SUBSCRIPTION_TTL_LEDGERS;
 
+/// Maximum number of merchant-index entries ranked by one top-merchants query.
+///
+/// The ranking API returns the top merchants within this index prefix; callers
+/// must not assume entries beyond this bound are considered.
+pub const MAX_MERCHANTS_SCANNED_PER_TOP_QUERY: u32 = 100;
+
 /// Maximum number of day-index entries retained per merchant after a prune or reset.
 /// Entries beyond this cap are dropped from the oldest end so the index stays bounded.
 pub const MAX_RETAINED_REVENUE_DAYS: u32 = 90;
@@ -372,7 +378,9 @@ pub fn unindex_merchant(env: &Env, merchant: &Address) {
 }
 
 /// Returns top N merchants ranked by active subscriber count in descending order.
-/// `limit` is capped at 20; panics with `BatchTooLarge` if exceeded.
+/// `limit` is capped at 20 and the scan at 100 index entries; panics with
+/// `BatchTooLarge` if `limit` is exceeded. For larger indexes, results rank
+/// only the first 100 indexed merchants.
 pub fn get_top_merchants_by_subs(env: &Env, limit: u32) -> Vec<(Address, u32)> {
     if limit > TOP_MERCHANTS_PAGE_SIZE {
         env.panic_with_error(crate::errors::ContractError::BatchTooLarge);
@@ -381,7 +389,7 @@ pub fn get_top_merchants_by_subs(env: &Env, limit: u32) -> Vec<(Address, u32)> {
         return Vec::new(env);
     }
 
-    let total = get_merchant_index_size(env);
+    let total = get_merchant_index_size(env).min(MAX_MERCHANTS_SCANNED_PER_TOP_QUERY);
     let mut sorted: Vec<(Address, u32)> = Vec::new(env);
 
     for i in 0..total {

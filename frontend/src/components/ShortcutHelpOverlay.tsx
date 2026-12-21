@@ -1,6 +1,7 @@
 import React, { useRef } from "react";
 import { KeyboardShortcut } from "../hooks/useKeyboardShortcuts";
 import { useFocusTrap } from "../hooks/useFocusTrap";
+import { useI18n } from "../i18n";
 
 interface Props {
   shortcuts: KeyboardShortcut[];
@@ -8,6 +9,7 @@ interface Props {
 }
 
 export default function ShortcutHelpOverlay({ shortcuts, onClose }: Props) {
+  const { t } = useI18n();
   const overlayRef = useRef<HTMLDivElement>(null);
 
   // Trap focus inside the overlay and call onClose if Escape is pressed
@@ -21,11 +23,11 @@ export default function ShortcutHelpOverlay({ shortcuts, onClose }: Props) {
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label="Keyboard shortcuts"
+        aria-label={t("shortcuts.ariaLabel")}
         aria-labelledby="shortcut-title"
       >
         <h3 id="shortcut-title" style={{ marginTop: 0 }}>
-          Keyboard Shortcuts
+          {t("shortcuts.title")}
         </h3>
         <dl
           style={{ display: "flex", flexDirection: "column", gap: "12px", margin: 0, padding: 0 }}
@@ -65,7 +67,7 @@ export default function ShortcutHelpOverlay({ shortcuts, onClose }: Props) {
               gap: "16px",
             }}
           >
-            <dt style={{ margin: 0 }}>Close modals / help overlay</dt>
+            <dt style={{ margin: 0 }}>{t("shortcuts.closeModals")}</dt>
             <dd style={{ margin: 0 }}>
               <kbd
                 style={{
@@ -84,7 +86,7 @@ export default function ShortcutHelpOverlay({ shortcuts, onClose }: Props) {
         </dl>
         <div style={{ marginTop: "16px", textAlign: "right" }}>
           <button className="btn-secondary" onClick={onClose}>
-            Close
+            {t("shortcuts.close")}
           </button>
         </div>
       </div>

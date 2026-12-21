@@ -627,6 +627,35 @@ fn test_subscribe_with_metadata_success() {
 }
 
 #[test]
+fn test_subscribe_with_params_combines_end_conditions_and_metadata() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    let label = soroban_sdk::String::from_str(&env, "Annual");
+    let now = env.ledger().timestamp();
+
+    client.subscribe_with_params(
+        &user,
+        &SubscribeParams {
+            merchant,
+            amount: 1_0000000,
+            interval: 86_400,
+            token: token_addr,
+            trial_period: None,
+            referrer: None,
+            max_cycles: Some(12),
+            end_at: None,
+            label: Some(label.clone()),
+        },
+    );
+
+    let terms = client.get_subscription_terms(&user).unwrap();
+    assert_eq!(terms.max_cycles, Some(12));
+    assert_eq!(terms.charges_made, 0);
+    assert_eq!(client.get_metadata(&user), Some(label));
+    assert_eq!(client.get_subscription(&user).unwrap().last_charged, now);
+}
+
+#[test]
 #[should_panic]
 fn test_subscribe_with_metadata_label_too_long() {
     let (env, contract_id, token_addr, user, merchant) = setup();

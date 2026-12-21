@@ -19,16 +19,31 @@ interface PollEntry {
   loading: boolean;
 }
 
+interface TaskEntry {
+  callback: () => void | Promise<void>;
+  timerId: ReturnType<typeof setTimeout> | null;
+  interval: number;
+  currentInterval: number;
+  maxInterval: number;
+  running: boolean;
+}
+
 class PollingManagerClass {
   private entries = new Map<string, PollEntry>();
+  private tasks = new Map<string, TaskEntry>();
   private baseInterval = 5000;
   private maxInterval = 60000;
   private isVisible = true;
+  private visibilityListenerAttached = false;
+  private taskCounter = 0;
 
   constructor() {
-    if (typeof window !== "undefined" && window.addEventListener) {
-      window.addEventListener("visibilitychange", this.handleVisibilityChange);
+    if (typeof document !== "undefined" && document.addEventListener) {
       this.isVisible = document.visibilityState === "visible";
+      if (!this.visibilityListenerAttached) {
+        document.addEventListener("visibilitychange", this.handleVisibilityChange);
+        this.visibilityListenerAttached = true;
+      }
     }
   }
 
@@ -40,11 +55,22 @@ class PollingManagerClass {
           this.schedulePoll(key, entry);
         }
       }
+      for (const [key, task] of this.tasks.entries()) {
+        if (!task.timerId) {
+          this.scheduleTask(key, task);
+        }
+      }
     } else {
       for (const entry of this.entries.values()) {
         if (entry.timerId) {
           clearTimeout(entry.timerId);
           entry.timerId = null;
+        }
+      }
+      for (const task of this.tasks.values()) {
+        if (task.timerId) {
+          clearTimeout(task.timerId);
+          task.timerId = null;
         }
       }
     }
@@ -93,6 +119,7 @@ class PollingManagerClass {
         if (entry.listeners.size === 0) {
           if (entry.timerId) {
             clearTimeout(entry.timerId);
+            entry.timerId = null;
           }
           this.entries.delete(key);
         }
@@ -109,12 +136,110 @@ class PollingManagerClass {
         entry.timerId = null;
       }
       entry.currentInterval = this.baseInterval;
-      this.poll(key, entry);
+      if (this.isVisible) {
+        this.poll(key, entry);
+      } else {
+        this.schedulePoll(key, entry);
+      }
+    }
+  }
+
+  /**
+   * Register an arbitrary polling callback with visibility-aware scheduling.
+   * Returns an unsubscribe function that clears the timer and removes the task.
+   */
+  public registerPoll(
+    callback: () => void | Promise<void>,
+    interval: number = this.baseInterval,
+    options?: { maxInterval?: number }
+  ): () => void {
+    const key = `task:${++this.taskCounter}`;
+    const task: TaskEntry = {
+      callback,
+      timerId: null,
+      interval,
+      currentInterval: interval,
+      maxInterval: options?.maxInterval ?? Math.max(interval, this.maxInterval),
+      running: false,
+    };
+    this.tasks.set(key, task);
+
+    if (this.isVisible) {
+      this.scheduleTask(key, task);
+    }
+
+    return () => {
+      const existing = this.tasks.get(key);
+      if (existing) {
+        if (existing.timerId) {
+          clearTimeout(existing.timerId);
+          existing.timerId = null;
+        }
+        this.tasks.delete(key);
+      }
+    };
+  }
+
+  /** Alias for registerPoll for non-event polling sites. */
+  public registerTask(
+    callback: () => void | Promise<void>,
+    interval?: number,
+    options?: { maxInterval?: number }
+  ): () => void {
+    return this.registerPoll(callback, interval, options);
+  }
+
+  /** Clear all pending timers (useful for tests and teardown). */
+  public clearAllTimers(): void {
+    for (const entry of this.entries.values()) {
+      if (entry.timerId) {
+        clearTimeout(entry.timerId);
+        entry.timerId = null;
+      }
+    }
+    for (const task of this.tasks.values()) {
+      if (task.timerId) {
+        clearTimeout(task.timerId);
+        task.timerId = null;
+      }
+    }
+  }
+
+  private scheduleTask(key: string, task: TaskEntry) {
+    if (task.timerId) {
+      clearTimeout(task.timerId);
+      task.timerId = null;
+    }
+    if (!this.isVisible) return;
+    task.timerId = setTimeout(() => this.runTask(key, task), task.currentInterval);
+  }
+
+  private async runTask(key: string, task: TaskEntry) {
+    task.timerId = null;
+    if (!this.isVisible || !this.tasks.has(key) || task.running) return;
+    task.running = true;
+    try {
+      await task.callback();
+      task.currentInterval = task.interval;
+    } catch (e) {
+      task.currentInterval = Math.min(task.currentInterval * 2, task.maxInterval);
+      console.error("Error in PollingManager task:", e);
+    } finally {
+      task.running = false;
+      if (this.tasks.has(key)) {
+        this.scheduleTask(key, task);
+      }
     }
   }
 
   private async poll(key: string, entry: PollEntry) {
-    if (!this.isVisible) return;
+    if (!this.isVisible) {
+      if (entry.timerId) {
+        clearTimeout(entry.timerId);
+        entry.timerId = null;
+      }
+      return;
+    }
 
     entry.loading = true;
     this.notify(entry);
@@ -138,6 +263,7 @@ class PollingManagerClass {
   private schedulePoll(key: string, entry: PollEntry) {
     if (entry.timerId) {
       clearTimeout(entry.timerId);
+      entry.timerId = null;
     }
     if (this.isVisible && entry.listeners.size > 0) {
       entry.timerId = setTimeout(() => this.poll(key, entry), entry.currentInterval);

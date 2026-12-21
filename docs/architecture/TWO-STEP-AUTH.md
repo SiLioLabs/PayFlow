@@ -141,7 +141,7 @@ soroban contract invoke --id <CONTRACT_ID> --source <NEW_ADMIN_KEY> --network te
 ## Protocol Fee
 
 **Functions:** [`propose_fee`](../API.md#propose_fee) (step 1) / [`commit_fee`](../API.md#commit_fee) (step 2)
-**Storage key:** `DataKey::PendingFee` — **temporary** storage, TTL extended to 17,280 ledgers (~1 day at 5s/ledger) on every `propose_fee` call
+**Storage keys:** `DataKey::PendingFee` — **temporary** storage, TTL extended to `PENDING_PROPOSAL_TTL_LEDGERS` = 17,280 ledgers (~1 day at 5 s/ledger) on every `propose_fee` call. `DataKey::PendingFeeExpiresAt` is an **instance** marker holding the expiry ledger sequence, so `commit_fee` can distinguish expiry from a proposal that was never staged.
 
 ```rust
 // fee.rs
@@ -149,14 +149,30 @@ pub fn propose_fee(env: &Env, collector: Address, bps: u32) {
     if bps > 10_000 { env.panic_with_error(ContractError::InvalidFeeBps); }
     if collector == env.current_contract_address() { env.panic_with_error(ContractError::InvalidFeeCollector); }
     env.storage().temporary().set(&DataKey::PendingFee, &(collector.clone(), bps));
-    env.storage().temporary().extend_ttl(&DataKey::PendingFee, 17280, 17280);
+    env.storage().temporary().extend_ttl(
+        &DataKey::PendingFee,
+        PENDING_PROPOSAL_TTL_LEDGERS,
+        PENDING_PROPOSAL_TTL_LEDGERS,
+    );
+    env.storage().instance().set(
+        &DataKey::PendingFeeExpiresAt,
+        &env.ledger().sequence().saturating_add(PENDING_PROPOSAL_TTL_LEDGERS),
+    );
     events::publish_fee_proposed(env, &collector, bps);
 }
 
 pub fn commit_fee(env: &Env) {
     let pending: (Address, u32) = env.storage().temporary().get(&DataKey::PendingFee)
-        .unwrap_or_else(|| env.panic_with_error(ContractError::NoPendingProposal));
+        .unwrap_or_else(|| {
+            // Temporary TTL is not readable on-chain; use the instance marker.
+            let expires_at: Option<u32> = env.storage().instance().get(&DataKey::PendingFeeExpiresAt);
+            if expires_at.is_some_and(|ledger| ledger <= env.ledger().sequence()) {
+                env.panic_with_error(ContractErrorExt::PendingProposalExpired);
+            }
+            env.panic_with_error(ContractError::NoPendingProposal);
+        });
     env.storage().temporary().remove(&DataKey::PendingFee);
+    env.storage().instance().remove(&DataKey::PendingFeeExpiresAt);
     env.storage().instance().set(&DataKey::FeeCollector, &pending.0);
     env.storage().instance().set(&DataKey::FeeBps, &pending.1);
     events::publish_fee_committed(env, &pending.0, pending.1);
@@ -169,7 +185,7 @@ pub fn commit_fee(env: &Env) {
 ┌───────────────┐  propose_fee(collector, bps)   ┌────────────────────────┐  commit_fee()   ┌──────────────────┐
 │ FeeBps = old   │ ─────────────────────────────▶ │ PendingFee = (c, bps)    │ ───────────────▶ │ FeeBps = bps       │
 │ (no pending)   │  validates bps <= 10000,        │ FeeBps still = old       │                   │ FeeCollector = c    │
-│                │  collector != self               │ TTL: 17280 ledgers (~1d) │                   │ PendingFee cleared  │
+│                │  collector != self               │ TTL: PENDING_PROPOSAL_TTL_LEDGERS │ PendingFee cleared  │
 └───────────────┘                                  └────────────────────────┘                   └──────────────────┘
 ```
 
@@ -190,7 +206,7 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 ## Grace Period
 
 **Functions:** [`propose_grace_period`](../API.md#propose_grace_period) (step 1) / [`commit_grace_period`](../API.md#commit_grace_period) (step 2)
-**Storage key:** `DataKey::PendingGracePeriod` — **temporary** storage, TTL extended to 17,280 ledgers (~1 day) on every propose
+**Storage key:** `DataKey::PendingGracePeriod` — **temporary** storage, TTL extended to `PENDING_PROPOSAL_TTL_LEDGERS` (17,280 ledgers, ~1 day) on every propose
 
 ```rust
 // grace.rs
@@ -198,7 +214,11 @@ pub fn propose_grace_period(env: &Env, seconds: u64) {
     assert!(seconds <= u64::MAX / 2, "grace period too large");
     crate::admin::require_admin(env);
     env.storage().temporary().set(&DataKey::PendingGracePeriod, &seconds);
-    env.storage().temporary().extend_ttl(&DataKey::PendingGracePeriod, 17280, 17280);
+    env.storage().temporary().extend_ttl(
+        &DataKey::PendingGracePeriod,
+        PENDING_PROPOSAL_TTL_LEDGERS,
+        PENDING_PROPOSAL_TTL_LEDGERS,
+    );
     events::publish_grace_period_proposed(env, seconds);
 }
 
@@ -218,7 +238,7 @@ pub fn commit_grace_period(env: &Env) {
 ┌────────────────────┐  propose_grace_period(s)   ┌───────────────────────────┐  commit_grace_period()   ┌────────────────────┐
 │ GracePeriod = old    │ ─────────────────────────▶│ PendingGracePeriod = s      │ ────────────────────────▶ │ GracePeriod = s      │
 │ (no pending)         │  auth: admin                │ GracePeriod still = old      │  auth: admin              │ PendingGracePeriod    │
-│                      │                             │ TTL: 17280 ledgers (~1d)     │                            │  cleared              │
+│                      │                             │ TTL: PENDING_PROPOSAL_TTL_LEDGERS │  cleared              │
 └────────────────────┘                              └───────────────────────────┘                            └────────────────────┘
 ```
 
@@ -239,14 +259,18 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 ## Contract Upgrade
 
 **Functions:** [`propose_upgrade`](../API.md#propose_upgrade) (step 1) / [`commit_upgrade`](../API.md#commit_upgrade) (step 2)
-**Storage key:** `DataKey::PendingUpgrade` — **temporary** storage, TTL extended to 17,280 ledgers (~1 day) on every propose
+**Storage key:** `DataKey::PendingUpgrade` — **temporary** storage, TTL extended to `PENDING_PROPOSAL_TTL_LEDGERS` (17,280 ledgers, ~1 day) on every propose
 
 ```rust
 // upgrade.rs
 pub fn propose_upgrade(env: &Env, new_wasm_hash: BytesN<32>) {
     admin::require_admin(env);
     env.storage().temporary().set(&DataKey::PendingUpgrade, &new_wasm_hash);
-    env.storage().temporary().extend_ttl(&DataKey::PendingUpgrade, 17280, 17280);
+    env.storage().temporary().extend_ttl(
+        &DataKey::PendingUpgrade,
+        PENDING_PROPOSAL_TTL_LEDGERS,
+        PENDING_PROPOSAL_TTL_LEDGERS,
+    );
     events::publish_upgrade_proposed(env, &new_wasm_hash);
 }
 
@@ -266,7 +290,7 @@ pub fn commit_upgrade(env: &Env) {
 ┌────────────────────┐  propose_upgrade(hash)   ┌───────────────────────┐  commit_upgrade()   ┌───────────────────────┐
 │ wasm = current        │ ───────────────────────▶│ PendingUpgrade = hash    │ ────────────────────▶ │ wasm = hash               │
 │ (no pending)          │  auth: admin              │ wasm still = current     │  auth: admin           │ deployer swaps live WASM  │
-│                        │                           │ TTL: 17280 ledgers (~1d) │                         │ PendingUpgrade cleared    │
+│                        │                           │ TTL: PENDING_PROPOSAL_TTL_LEDGERS │          │ PendingUpgrade cleared    │
 └────────────────────┘                             └───────────────────────┘                         └───────────────────────┘
 ```
 
@@ -285,7 +309,7 @@ sequenceDiagram
     N-->>Op: wasm_hash
     Op->>C: propose_upgrade(wasm_hash)
     C->>C: require_admin()
-    C->>C: PendingUpgrade = wasm_hash<br/>(temporary, 17,280-ledger TTL)
+    C->>C: PendingUpgrade = wasm_hash<br/>(temporary, PENDING_PROPOSAL_TTL_LEDGERS TTL)
     C->>E: emit upg_proposed(wasm_hash)
     Note over Op,C: Window to verify the hash, e.g. reproducible build.<br/>cancel_pending_upgrade() drops it (upg_cancelled).
     Op->>C: commit_upgrade()
@@ -322,11 +346,11 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 | Flow             | Pending key          | Storage type | Expires without commit?                                                    | Step 1 auth                      | Step 2 auth                      |
 | ---------------- | -------------------- | ------------ | -------------------------------------------------------------------------- | -------------------------------- | -------------------------------- |
 | Admin transfer   | `PendingAdmin`       | instance     | No — persists until accepted or overwritten by a new `transfer_admin` call | current admin                    | proposed (new) admin             |
-| Protocol fee     | `PendingFee`         | temporary    | Yes — ~17,280 ledgers (~1 day) after the last `propose_fee` call           | _(undocumented gap — see above)_ | _(undocumented gap — see above)_ |
+| Protocol fee     | `PendingFee` + instance `PendingFeeExpiresAt` | temporary + instance marker | Yes — ~17,280 ledgers (~1 day) after the last `propose_fee` call; marker makes `commit_fee` return `PendingProposalExpired` (63) | _(undocumented gap — see above)_ | _(undocumented gap — see above)_ |
 | Grace period     | `PendingGracePeriod` | temporary    | Yes — ~17,280 ledgers (~1 day) after the last `propose_grace_period` call  | admin                            | admin                            |
 | Contract upgrade | `PendingUpgrade`     | temporary    | Yes — ~17,280 ledgers (~1 day) after the last `propose_upgrade` call       | admin                            | admin                            |
 
-Soroban's temporary storage entries become inaccessible once their TTL lapses — the entry isn't explicitly deleted by any PayFlow code, it simply stops existing from the contract's point of view, and a subsequent `commit_*` call reads it as absent and panics with `ContractError::NoPendingProposal`, identical to never having called `propose_*` at all.
+Soroban's temporary storage entries become inaccessible once their TTL lapses — the entry isn't explicitly deleted by any PayFlow code, it simply stops existing from the contract's point of view. A subsequent `commit_*` call reads it as absent. For `commit_grace_period` and `commit_upgrade` that panics with `ContractError::NoPendingProposal`, identical to never having proposed. `commit_fee` additionally consults the instance marker `PendingFeeExpiresAt`: if the recorded ledger has been reached it panics with `PendingProposalExpired` (63); otherwise it returns `NoPendingProposal` (23). Soroban does not expose a temporary entry's TTL on-chain, so the marker is the only reliable way to tell those cases apart.
 
 ---
 
@@ -340,7 +364,7 @@ For timed step-by-step ceremonies (TTL budgets, verification reads such as `get_
 
 ### "I called commit before propose"
 
-Every `commit_*` function reads its pending key with `.unwrap_or_else(|| env.panic_with_error(ContractError::NoPendingProposal))`, so calling `commit_fee`, `commit_grace_period`, or `commit_upgrade` with no prior (or expired) proposal panics with `ContractError::NoPendingProposal`.
+Every `commit_*` function reads its pending key and panics when it is absent. `commit_fee` first checks `PendingFeeExpiresAt`: an elapsed marker yields `PendingProposalExpired` (63), while no marker (or a marker that has not elapsed) yields `NoPendingProposal` (23). `commit_grace_period` and `commit_upgrade` use `NoPendingProposal` for both cases.
 
 `accept_admin` is the one exception: it has no corresponding `ContractError` variant and instead panics with the plain Rust message `"no pending admin"` (`.expect("no pending admin")` in `admin.rs`), since admin transfer predates the numbered-error-code convention used elsewhere.
 
@@ -348,12 +372,12 @@ Every `commit_*` function reads its pending key with `.unwrap_or_else(|| env.pan
 
 There is no dedicated `cancel_*` entry point for any of the four flows. In practice:
 
-- **Fee, grace period, upgrade:** call `propose_*` again with a different value to overwrite the pending one (the temporary-storage entry is simply replaced), or just do nothing — the proposal auto-expires after ~17,280 ledgers (~1 day) and a subsequent `commit_*` will fail with `NoPendingProposal` as if it were never proposed.
+- **Fee, grace period, upgrade:** call `propose_*` again with a different value to overwrite the pending one (the temporary-storage entry is simply replaced; `propose_fee` also resets `PendingFeeExpiresAt`), or just do nothing — the proposal auto-expires after ~17,280 ledgers (~1 day). A later `commit_fee` then fails with `PendingProposalExpired` (63); `commit_grace_period` / `commit_upgrade` fail with `NoPendingProposal` (23).
 - **Admin transfer:** the current admin can call `transfer_admin` again — either pointing at a different address, or at themselves — to overwrite `PendingAdmin`. Because this key lives in instance storage with no expiry, this is the _only_ way to clear a stale or mistaken admin proposal; it will not time out on its own.
 
 ### "My proposal seems to have disappeared"
 
-If more than ~24 hours (17,280 ledgers) passed between `propose_fee`/`propose_grace_period`/`propose_upgrade` and the matching commit call, the temporary-storage entry has expired. Re-run the `propose_*` step and commit again promptly. This does not apply to admin transfer, which has no expiry.
+If more than ~24 hours (17,280 ledgers = `PENDING_PROPOSAL_TTL_LEDGERS`) passed between `propose_fee`/`propose_grace_period`/`propose_upgrade` and the matching commit call, the temporary-storage entry has expired. Re-run the `propose_*` step and commit again promptly: `commit_fee` reports `PendingProposalExpired` (63), the other two report `NoPendingProposal` (23). This does not apply to admin transfer, which has no expiry.
 
 ### "commit_fee succeeded but I'm not the admin"
 

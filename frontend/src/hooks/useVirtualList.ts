@@ -5,25 +5,37 @@
  * container dimensions and item height. Supports overscan to reduce blank space
  * during fast scrolling.
  *
- * @template T
+ * @template T - Type of the items in the list
  * @param {T[]} items - The full list of items to virtualize
  * @param {number} itemHeight - Fixed height of each row in pixels
  * @param {number} containerHeight - Height of the scrollable container in pixels
- * @returns {Object} Virtual list calculations and event handlers
- * @returns {VirtualListItem<T>[]} returns.visibleItems - Items currently in the viewport (+ overscan)
- * @returns {number} returns.totalHeight - Total height of all items combined
- * @returns {number} returns.offsetY - CSS translateY offset for the visible slice
- * @returns {Function} returns.onScroll - Scroll event handler to attach to the container
+ * @param {React.RefObject<HTMLElement | null>} [containerRef] - Optional ref to the scroll
+ *   container; when provided, its `scrollTop` is reset to 0 alongside the internal state
+ *   whenever `items` changes
+ * @returns {VirtualListResult<T>} Virtual list calculations and event handlers:
+ *   - `visibleItems`: items currently in the viewport (plus overscan rows)
+ *   - `totalHeight`: total height of all items combined
+ *   - `offsetY`: CSS translateY offset for the visible slice
+ *   - `onScroll`: scroll event handler to attach to the container
+ *   - `resetScroll`: imperative callback that resets scroll position to the top
+ *
+ * @remarks
+ * Side effects: subscribes to scroll events via the returned `onScroll` handler to
+ * update internal `scrollTop` state, and runs an effect that resets the scroll
+ * position (internal state, the last scrolled element, and `containerRef.current`
+ * if supplied) whenever the `items` array reference changes.
  *
  * @example
- * const { visibleItems, totalHeight, offsetY, onScroll } = useVirtualList(
+ * const containerRef = useRef<HTMLDivElement>(null);
+ * const { visibleItems, totalHeight, offsetY, onScroll, resetScroll } = useVirtualList(
  *   items,
- *   itemHeight = 48,
- *   containerHeight = 600
+ *   48,
+ *   600,
+ *   containerRef
  * );
  *
  * return (
- *   <div onScroll={onScroll} style={{ height: 600, overflow: "auto" }}>
+ *   <div ref={containerRef} onScroll={onScroll} style={{ height: 600, overflow: "auto" }}>
  *     <div style={{ height: totalHeight, position: "relative" }}>
  *       <div style={{ transform: `translateY(${offsetY}px)` }}>
  *         {visibleItems.map(({ item, index }) => (
@@ -49,6 +61,14 @@ interface VirtualListResult<T> {
   offsetY: number;
   onScroll: (event: UIEvent) => void;
   resetScroll: () => void;
+  /** Number of rows currently rendered (visible + overscan). */
+  visibleCount: number;
+  /** Index of the first rendered row (including overscan). */
+  startIndex: number;
+  /** Index of the last rendered row (exclusive). */
+  endIndex: number;
+  /** Total number of rows in the list. */
+  totalCount: number;
 }
 
 export function useVirtualList<T>(
@@ -59,16 +79,19 @@ export function useVirtualList<T>(
 ): VirtualListResult<T> {
   const [scrollTop, setScrollTop] = useState(0);
   const scrollElementRef = useRef<HTMLElement | null>(null);
+  const containerRefRef = useRef(containerRef);
+  containerRefRef.current = containerRef;
 
   const resetScroll = useCallback(() => {
     setScrollTop(0);
     if (scrollElementRef.current) {
       scrollElementRef.current.scrollTop = 0;
     }
-    if (containerRef?.current) {
-      containerRef.current.scrollTop = 0;
+    const external = containerRefRef.current?.current;
+    if (external) {
+      external.scrollTop = 0;
     }
-  }, [containerRef]);
+  }, []);
 
   const onScroll = useCallback((event: UIEvent) => {
     const el = event.currentTarget as HTMLElement;
@@ -82,24 +105,44 @@ export function useVirtualList<T>(
     resetScroll();
   }, [items, resetScroll]);
 
-  return useMemo(() => {
-    const totalHeight = items.length * itemHeight;
+  // Clamp stale scroll offsets when the list shrinks or the row height changes.
+  useEffect(() => {
+    const maxScrollTop = Math.max(items.length * itemHeight - containerHeight, 0);
+    if (scrollTop > maxScrollTop) {
+      setScrollTop(maxScrollTop);
+      if (scrollElementRef.current) {
+        scrollElementRef.current.scrollTop = maxScrollTop;
+      }
+      const external = containerRefRef.current?.current;
+      if (external) {
+        external.scrollTop = maxScrollTop;
+      }
+    }
+  }, [containerHeight, itemHeight, items.length, scrollTop]);
 
-    if (items.length === 0 || itemHeight <= 0 || containerHeight <= 0) {
+  return useMemo(() => {
+    const totalCount = items.length;
+    const totalHeight = totalCount * itemHeight;
+
+    if (totalCount === 0 || itemHeight <= 0 || containerHeight <= 0) {
       return {
         visibleItems: [],
         totalHeight,
         offsetY: 0,
         onScroll,
         resetScroll,
+        visibleCount: 0,
+        startIndex: 0,
+        endIndex: 0,
+        totalCount,
       };
     }
 
-    const maxFirstVisibleIndex = Math.max(items.length - 1, 0);
+    const maxFirstVisibleIndex = Math.max(totalCount - 1, 0);
     const firstVisibleIndex = Math.min(Math.floor(scrollTop / itemHeight), maxFirstVisibleIndex);
     const visibleCount = Math.ceil(containerHeight / itemHeight);
     const startIndex = Math.max(firstVisibleIndex - OVERSCAN_ROWS, 0);
-    const endIndex = Math.min(firstVisibleIndex + visibleCount + OVERSCAN_ROWS, items.length);
+    const endIndex = Math.min(firstVisibleIndex + visibleCount + OVERSCAN_ROWS, totalCount);
     const visibleItems = items
       .slice(startIndex, endIndex)
       .map((item, offset) => ({ item, index: startIndex + offset }));
@@ -110,6 +153,10 @@ export function useVirtualList<T>(
       offsetY: startIndex * itemHeight,
       onScroll,
       resetScroll,
+      visibleCount: visibleItems.length,
+      startIndex,
+      endIndex,
+      totalCount,
     };
   }, [containerHeight, itemHeight, items, onScroll, resetScroll, scrollTop]);
 }

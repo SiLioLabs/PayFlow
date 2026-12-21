@@ -3,7 +3,7 @@
  * scripts/renewal-forecast.ts against a seeded fixture SQLite DB.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -102,8 +102,19 @@ describe("forecast math — grace cases", () => {
   });
 });
 
+const migrationsDir = resolve(scriptsDir, "db", "migrations");
+
+function applyMigrations(db: DatabaseSync): void {
+  const files = readdirSync(migrationsDir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
+  for (const file of files) {
+    db.exec(readFileSync(join(migrationsDir, file), "utf8"));
+  }
+}
+
 describe("renewal-forecast.ts end-to-end against a fixture DB", () => {
-  it("reads the subscriptions table and emits a JSON report", () => {
+  it("reads the materialised subscriptions table and emits a JSON report", () => {
     const dir = mkdtempSync(join(tmpdir(), "payflow-forecast-"));
     try {
       const dbFile = join(dir, "fixture.db");
@@ -112,15 +123,86 @@ describe("renewal-forecast.ts end-to-end against a fixture DB", () => {
       ) as SubscriptionSnapshot[];
 
       const db = new DatabaseSync(dbFile);
-      db.exec(`CREATE TABLE subscriptions (
-        user TEXT, amount INTEGER, interval INTEGER, last_charged INTEGER,
-        active INTEGER, paused INTEGER, charge_history TEXT
-      )`);
-      const insert = db.prepare("INSERT INTO subscriptions VALUES (?, ?, ?, ?, ?, ?, ?)");
+      applyMigrations(db);
+      const insert = db.prepare(
+        `INSERT INTO subscriptions
+          (user, amount, interval, last_charged, active, paused, charge_history)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      );
       for (const s of fixture) {
-        insert.run(s.user, s.amount, s.interval, s.last_charged, s.active ? 1 : 0, s.paused ? 1 : 0, JSON.stringify(s.charge_history));
+        insert.run(
+          s.user,
+          s.amount,
+          s.interval,
+          s.last_charged,
+          s.active ? 1 : 0,
+          s.paused ? 1 : 0,
+          JSON.stringify(s.charge_history),
+        );
       }
       db.close();
+
+      const stdout = execFileSync(
+        process.execPath,
+        ["--import", "tsx", join(scriptsDir, "renewal-forecast.ts"), "--db", dbFile, "--json"],
+        { cwd: scriptsDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+      );
+      const report = JSON.parse(stdout) as ForecastReport;
+      const expected = forecastRenewals(fixture);
+
+      expect(report.total).toBe(fixture.length);
+      expect({ ...report, generated_at: "" }).toEqual({ ...expected, generated_at: "" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rebuilds subscriptions from ingested events and matches the expected snapshots", () => {
+    const dir = mkdtempSync(join(tmpdir(), "payflow-forecast-rebuild-"));
+    try {
+      const dbFile = join(dir, "indexer.db");
+      const fixture = JSON.parse(
+        readFileSync(join(scriptsDir, "tests", "fixtures", "renewal-forecast.json"), "utf8"),
+      ) as SubscriptionSnapshot[];
+
+      const db = new DatabaseSync(dbFile);
+      applyMigrations(db);
+      db.close();
+
+      // Ingest events through the indexer so the materialised tables are
+      // populated in the same transaction as event ingestion.
+      const eventsFile = join(dir, "events.json");
+      const events = fixture.flatMap((s) => {
+        const out: Array<Record<string, unknown>> = [
+          {
+            type: "subscription_created",
+            user: s.user,
+            amount: s.amount,
+            interval: s.interval,
+            timestamp: s.charge_history[0] ?? s.last_charged - s.interval,
+          },
+        ];
+        for (const ts of s.charge_history) {
+          out.push({ type: "subscription_charged", user: s.user, amount: s.amount, timestamp: ts });
+        }
+        if (s.paused) out.push({ type: "subscription_paused", user: s.user, timestamp: s.last_charged });
+        if (!s.active) out.push({ type: "subscription_cancelled", user: s.user, timestamp: s.last_charged });
+        return out;
+      });
+      writeFileSync(eventsFile, JSON.stringify(events));
+
+      execFileSync(
+        process.execPath,
+        ["--import", "tsx", join(scriptsDir, "indexer.ts"), "--db", dbFile, "--events", eventsFile],
+        { cwd: scriptsDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+      );
+
+      // Rebuild replays the append-only events into the materialised tables.
+      execFileSync(
+        process.execPath,
+        ["--import", "tsx", join(scriptsDir, "rebuild-state.ts"), "--db", dbFile],
+        { cwd: scriptsDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+      );
 
       const stdout = execFileSync(
         process.execPath,
