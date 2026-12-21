@@ -366,6 +366,30 @@ export async function buildExtendSubscriptionTtlTx(
 }
 
 /**
+ * Builds a transaction that calls `set_merchant_fee_recipient(merchant, recipient)`
+ * on the contract. Merchant-only.
+ */
+export async function buildSetMerchantFeeRecipientTx(
+  merchant: string,
+  recipient: string
+): Promise<string> {
+  return buildTx(merchant, "set_merchant_fee_recipient", [
+    addressVal(merchant),
+    addressVal(recipient),
+  ]);
+}
+
+/**
+ * Builds a transaction that calls `set_merchant_max_per_use(merchant, max_per_use)`
+ * on the contract. Merchant-only.
+ */
+export async function buildSetMerchantMaxPerUseTx(
+  merchant: string,
+  maxPerUse: bigint
+): Promise<string> {
+  return buildTx(merchant, "set_merchant_max_per_use", [
+    addressVal(merchant),
+    nativeToScVal(maxPerUse, { type: "i128" }),
  * Builds a `set_metadata(user, label)` transaction that stores (or overwrites)
  * the short label attached to a subscription. Sourced from — and requires the
  * authorization of — the subscriber themselves.

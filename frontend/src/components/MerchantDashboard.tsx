@@ -7,7 +7,12 @@ import {
   type BatchChargeOutcome,
   getMerchantRevenue,
   getMerchantRevenueDays,
+  getMerchantFeeRecipient,
+  getMerchantMaxPerUse,
+  buildSetMerchantFeeRecipientTx,
+  buildSetMerchantMaxPerUseTx,
 } from "../stellar";
+import { StrKey } from "@stellar/stellar-sdk";
 import { formatAddress, formatDateTime } from "../utils/format";
 import { useAmountDisplay } from "../hooks/useAmountDisplay";
 import { usePolling } from "../hooks/usePolling";
@@ -53,6 +58,17 @@ export default function MerchantDashboard({
   const [revenueHistory, setRevenueHistory] = useState<bigint[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [feeRecipient, setFeeRecipient] = useState<string | null>(null);
+  const [maxPerUse, setMaxPerUse] = useState<bigint | null>(null);
+  const [feeRecipientInput, setFeeRecipientInput] = useState("");
+  const [maxPerUseInput, setMaxPerUseInput] = useState("");
+  const [feeRecipientError, setFeeRecipientError] = useState<string | null>(null);
+  const [maxPerUseError, setMaxPerUseError] = useState<string | null>(null);
+  const [settingsFeedback, setSettingsFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+  const [settingsPending, setSettingsPending] = useState<"fee" | "max" | null>(null);
 
   const { t } = useI18n();
   const tx = useTransaction();
@@ -70,6 +86,19 @@ export default function MerchantDashboard({
     SUBSCRIBER_ROW_HEIGHT,
     SUBSCRIBER_LIST_HEIGHT
   );
+
+  const refreshSettings = useCallback(async () => {
+    try {
+      const [recipient, max] = await Promise.all([
+        getMerchantFeeRecipient(merchantKey),
+        getMerchantMaxPerUse(merchantKey),
+      ]);
+      setFeeRecipient(recipient);
+      setMaxPerUse(max);
+    } catch (e: unknown) {
+      console.error("Failed to load merchant settings:", e);
+    }
+  }, [merchantKey]);
 
   const refresh = useCallback(async () => {
     setSubscribers((prev) => {
@@ -99,7 +128,8 @@ export default function MerchantDashboard({
     } finally {
       setLoading(false);
     }
-  }, [merchantKey]);
+    await refreshSettings();
+  }, [merchantKey, refreshSettings]);
 
   const handleRefundClick = async (subscriber: MerchantSubscriber) => {
     setSelectedSubscriber(subscriber);
@@ -131,6 +161,91 @@ export default function MerchantDashboard({
   }, [refresh, refreshTrigger]);
 
   usePolling({ callback: refresh, interval: 30000, enabled: true });
+
+  const validateFeeRecipient = (value: string): string | null => {
+    const trimmed = value.trim();
+    if (!trimmed) return "Fee recipient address is required.";
+    if (!StrKey.isValidEd25519PublicKey(trimmed)) {
+      return "Enter a valid Stellar public key (starts with G).";
+    }
+    return null;
+  };
+
+  const validateMaxPerUse = (value: string): string | null => {
+    const trimmed = value.trim();
+    if (!trimmed) return "Max per-use amount is required.";
+    if (!/^-?\d+$/.test(trimmed)) return "Enter a whole number of stroops.";
+    let parsed: bigint;
+    try {
+      parsed = BigInt(trimmed);
+    } catch {
+      return "Enter a whole number of stroops.";
+    }
+    if (parsed <= 0n) return "Amount must be greater than zero.";
+    return null;
+  };
+
+  const handleFeeRecipientChange = (value: string) => {
+    setFeeRecipientInput(value);
+    setFeeRecipientError(validateFeeRecipient(value));
+    setSettingsFeedback(null);
+  };
+
+  const handleMaxPerUseChange = (value: string) => {
+    setMaxPerUseInput(value);
+    setMaxPerUseError(validateMaxPerUse(value));
+    setSettingsFeedback(null);
+  };
+
+  const handleSaveFeeRecipient = async () => {
+    const validationError = validateFeeRecipient(feeRecipientInput);
+    setFeeRecipientError(validationError);
+    if (validationError) return;
+
+    setSettingsFeedback(null);
+    setSettingsPending("fee");
+    try {
+      const recipient = feeRecipientInput.trim();
+      await tx.submit(async () => {
+        return await onSign(await buildSetMerchantFeeRecipientTx(merchantKey, recipient));
+      });
+      setSettingsFeedback({ type: "success", message: "Fee recipient updated successfully." });
+      setFeeRecipientInput("");
+      await refreshSettings();
+    } catch (e: unknown) {
+      setSettingsFeedback({
+        type: "error",
+        message: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      setSettingsPending(null);
+    }
+  };
+
+  const handleSaveMaxPerUse = async () => {
+    const validationError = validateMaxPerUse(maxPerUseInput);
+    setMaxPerUseError(validationError);
+    if (validationError) return;
+
+    setSettingsFeedback(null);
+    setSettingsPending("max");
+    try {
+      const amount = BigInt(maxPerUseInput.trim());
+      await tx.submit(async () => {
+        return await onSign(await buildSetMerchantMaxPerUseTx(merchantKey, amount));
+      });
+      setSettingsFeedback({ type: "success", message: "Max per-use amount updated successfully." });
+      setMaxPerUseInput("");
+      await refreshSettings();
+    } catch (e: unknown) {
+      setSettingsFeedback({
+        type: "error",
+        message: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      setSettingsPending(null);
+    }
+  };
 
   const handleBatchCharge = async () => {
     if (dueSubscribers.length === 0) return;
@@ -236,6 +351,108 @@ export default function MerchantDashboard({
       <ErrorBoundary section="Revenue export">
         <RevenueExport merchantKey={merchantKey} totalRevenue={revenue} />
       </ErrorBoundary>
+
+      <div className="card mb-6" data-testid="merchant-settings">
+        <h3 className="text-lg font-bold mb-4">Settings</h3>
+
+        {settingsFeedback && (
+          <p
+            className="text-sm mb-4"
+            role="status"
+            style={{
+              color:
+                settingsFeedback.type === "success"
+                  ? "var(--color-success)"
+                  : "var(--color-danger)",
+            }}
+          >
+            {settingsFeedback.message}
+          </p>
+        )}
+
+        <div className="mb-6">
+          <span className="text-sm text-muted block mb-1">Current Fee Recipient</span>
+          <div className="flex items-center gap-2 mb-2">
+            <span data-testid="merchant-fee-recipient">
+              {feeRecipient ? formatAddress(feeRecipient) : "Not set"}
+            </span>
+            {feeRecipient && (
+              <CopyButton
+                text={feeRecipient}
+                ariaLabel={`Copy fee recipient address ${feeRecipient}`}
+              />
+            )}
+          </div>
+          <label className="text-sm block mb-1" htmlFor="fee-recipient-input">
+            New Fee Recipient
+          </label>
+          <input
+            id="fee-recipient-input"
+            type="text"
+            className="input w-full mb-1"
+            placeholder="G..."
+            value={feeRecipientInput}
+            onChange={(e) => handleFeeRecipientChange(e.target.value)}
+            aria-invalid={feeRecipientError ? "true" : undefined}
+          />
+          {feeRecipientError && (
+            <p className="text-xs mb-2" role="alert" style={{ color: "var(--color-danger)" }}>
+              {feeRecipientError}
+            </p>
+          )}
+          <button
+            className="btn-primary"
+            onClick={handleSaveFeeRecipient}
+            disabled={
+              !!feeRecipientError ||
+              feeRecipientInput.trim() === "" ||
+              tx.status === "pending" ||
+              settingsPending !== null ||
+              isPaused
+            }
+          >
+            {settingsPending === "fee" ? "Updating..." : "Update Fee Recipient"}
+          </button>
+        </div>
+
+        <div>
+          <span className="text-sm text-muted block mb-1">Current Max Per Use</span>
+          <span className="block mb-2" data-testid="merchant-max-per-use">
+            {maxPerUse !== null ? displayCurrentAmount(maxPerUse) : "Not set"}
+          </span>
+          <label className="text-sm block mb-1" htmlFor="max-per-use-input">
+            New Max Per Use (stroops)
+          </label>
+          <input
+            id="max-per-use-input"
+            type="text"
+            inputMode="numeric"
+            className="input w-full mb-1"
+            placeholder="e.g. 10000000"
+            value={maxPerUseInput}
+            onChange={(e) => handleMaxPerUseChange(e.target.value)}
+            aria-invalid={maxPerUseError ? "true" : undefined}
+          />
+          {maxPerUseError && (
+            <p className="text-xs mb-2" role="alert" style={{ color: "var(--color-danger)" }}>
+              {maxPerUseError}
+            </p>
+          )}
+          <button
+            className="btn-primary"
+            onClick={handleSaveMaxPerUse}
+            disabled={
+              !!maxPerUseError ||
+              maxPerUseInput.trim() === "" ||
+              tx.status === "pending" ||
+              settingsPending !== null ||
+              isPaused
+            }
+          >
+            {settingsPending === "max" ? "Updating..." : "Update Max Per Use"}
+          </button>
+        </div>
+      </div>
 
       {error && <ErrorRecovery error={error} />}
 
