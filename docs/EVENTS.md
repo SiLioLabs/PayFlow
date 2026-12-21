@@ -1214,6 +1214,32 @@ Events related to grace period configuration.
   }
   ```
 
+### merchant_grace_period_set
+
+- **Trigger**: `set_merchant_grace_period()` — emitted when a merchant sets an override or clears it
+- **Topic keys**: `["merchant_grace_period_set", merchant_address]`
+- **Payload schema**: `seconds: Option<u64>` (`null` when the override is cleared)
+- **JSON example**:
+  ```json
+  {
+    "topic": ["merchant_grace_period_set", "GMER..."],
+    "data": 3600
+  }
+  ```
+
+### grace_period_bounds_set
+
+- **Trigger**: `set_grace_period_bounds()` — admin updates the merchant override bounds
+- **Topic keys**: `["grace_period_bounds_set"]`
+- **Payload schema**: `(min_seconds: u64, max_seconds: u64)`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["grace_period_bounds_set"],
+    "data": [0, 86400]
+  }
+  ```
+
 ---
 
 ## Referral Events

@@ -187,6 +187,12 @@ pub enum ContractErrorExt {
     /// Distinct from `NoPendingProposal` (23), which means no proposal was ever
     /// staged (or the proposal was explicitly overwritten/removed).
     PendingProposalExpired = 63,
+    /// Returned by `set_grace_period_bounds` when `min_seconds > max_seconds`
+    /// or `max_seconds` exceeds the overflow-safe grace cap.
+    InvalidGracePeriodBounds = 64,
+    /// Returned by `set_merchant_grace_period` when the requested value is
+    /// outside the admin-configured merchant grace period bounds.
+    MerchantGracePeriodOutOfBounds = 65,
     /// Returned when a contract-pause reason exceeds `MAX_PAUSE_REASON_BYTES`.
     PauseReasonTooLong = 64,
     /// Returned when a merchant profile display name exceeds its length cap.

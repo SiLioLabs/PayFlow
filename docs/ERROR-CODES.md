@@ -86,6 +86,8 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 64   | `PlanDeprecated`            | State        | `subscribe_to_plan` or `update_plan` targets a deprecated plan |
 | 62   | `AmountBelowMinimum`        | Validation   | Recurring or pay-per-use amount below the configured floor |
 | 63   | `PendingProposalExpired`    | State        | `commit_fee` after the pending fee proposal's TTL elapsed |
+| 64   | `InvalidGracePeriodBounds`  | Validation   | `set_grace_period_bounds` with `min > max` or `max > u64::MAX / 2` |
+| 65   | `MerchantGracePeriodOutOfBounds` | Validation | `set_merchant_grace_period` outside admin-configured bounds |
 | 64   | `PauseReasonTooLong`        | Validation   | Contract pause reason > 128 bytes |
 | 65   | `MerchantNameTooLong`       | Validation   | `set_merchant_profile` display name longer than 64 bytes |
 | 66   | `MerchantMetadataHashTooLong` | Validation | `set_merchant_profile` metadata hash longer than 128 bytes |
@@ -1171,6 +1173,30 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 1. Shorten the metadata pointer (for example, use a hash or short URL) to 128 bytes or fewer.
 2. Call `set_merchant_profile` again.
 
+### 64 — `InvalidGracePeriodBounds`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `set_grace_period_bounds` is called with `min_seconds > max_seconds` or a `max_seconds` above `u64::MAX / 2`. |
+| **Immediate cause** | The admin-configured merchant override range is inverted or too large for overflow-safe grace math. |
+
+**Recovery steps**
+
+1. Read the current range with `get_grace_period_bounds`.
+2. Pass an inclusive range with `min_seconds <= max_seconds <= u64::MAX / 2`.
+
+### 65 — `MerchantGracePeriodOutOfBounds`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `set_merchant_grace_period` is called with `Some(seconds)` outside the admin-configured bounds. |
+| **Immediate cause** | The merchant requested a grace period below the minimum or above the maximum allowed. |
+
+**Recovery steps**
+
+1. Read the allowed range with `get_grace_period_bounds`.
+2. Retry with a value inside the range, or pass `None` to clear the override and inherit the contract-wide grace period.
+
 ---
 
 ## Error Categories
@@ -1179,6 +1205,7 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 | -------------- | ------------------------------------------------------------ | ----------------------------- |
 | Auth / access  | 8, 10, 22, 57                                                | User + admin                  |
 | State          | 1, 4, 5, 7, 16, 17, 18, 21, 23, 24, 30, 36, 41, 42, 44, 45, 50, 51, 52, 56, 58, 63 | Deployer, user, admin, keeper |
+| Validation     | 2, 3, 11, 12, 13, 14, 19, 26, 27, 29, 32, 33, 34, 35, 38, 39, 46, 47, 48, 53, 54, 55, 59, 61, 62, 64, 65 | Client / admin tooling   |
 | Validation     | 2, 3, 11, 12, 13, 14, 19, 26, 27, 29, 32, 33, 34, 35, 38, 39, 46, 47, 48, 53, 54, 55, 59, 61, 62, 64, 65, 66 | Client / admin tooling   |
 | Limit / timing | 6, 9, 15, 20, 25, 28, 40, 49, 60                             | Keeper + user                 |
 

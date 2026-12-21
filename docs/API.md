@@ -57,6 +57,11 @@ This document tracks the current public contract surface in [contract/src/lib.rs
   - [propose\_grace\_period](#propose_grace_period)
   - [commit\_grace\_period](#commit_grace_period)
   - [get\_grace\_period](#get_grace_period)
+  - [set\_grace\_period\_bounds](#set_grace_period_bounds)
+  - [get\_grace\_period\_bounds](#get_grace_period_bounds)
+  - [set\_merchant\_grace\_period](#set_merchant_grace_period)
+  - [get\_merchant\_grace\_period](#get_merchant_grace_period)
+  - [get\_effective\_grace\_period](#get_effective_grace_period)
   - [set\_subscription\_amount](#set_subscription_amount)
   - [set\_subscription\_interval](#set_subscription_interval)
   - [set\_min\_interval](#set_min_interval)
@@ -362,6 +367,9 @@ pub enum DataKey {
   SubscriberIndexSize,
   MerchantSubCount(Address),
   PendingGracePeriod,
+  MerchantGracePeriod(Address),
+  MinMerchantGracePeriod,
+  MaxMerchantGracePeriod,
 }
 ```
 
@@ -1513,11 +1521,11 @@ get_grace_period(env: Env) -> u64
 
 **Returns:** `u64` — grace period in seconds. Returns `0` when no grace period has been configured, which means charges must arrive exactly at or after `next_charge_at` with no tolerance window.
 
-**What the grace period means:** After a billing interval elapses, keepers have a window of `grace_period` seconds in which to submit `charge()`. Concretely, `charge()` accepts a call only while `now` falls within `[next_charge_at, next_charge_at + grace_period]`. Calls that arrive after this window panic with `"grace period elapsed"`. In `batch_charge`, users whose grace window has closed are returned as `ChargeResult::GracePeriodElapsed` without aborting the batch.
+**What the grace period means:** After a billing interval elapses, keepers have a window of `grace_period` seconds in which to submit `charge()`. Concretely, `charge()` accepts a call only while `now` falls within `[next_charge_at, next_charge_at + grace_period]`. Calls that arrive after this window panic with `"grace period elapsed"`. In `batch_charge`, users whose grace window has closed are returned as `ChargeResult::GracePeriodElapsed` without aborting the batch. This getter returns the **contract-wide fallback**; a merchant can set a per-merchant override with [`set_merchant_grace_period`](#set_merchant_grace_period), and charge paths apply [`get_effective_grace_period`](#get_effective_grace_period).
 
 **Storage read:** `DataKey::GracePeriod` in instance storage. Defaults to `0` when the key is absent.
 
-**See also:** [`propose_grace_period`](#propose_grace_period) and [`commit_grace_period`](#commit_grace_period) to change this value (admin, two-step); [`is_charge_due`](#is_charge_due) which incorporates the grace window into its result.
+**See also:** [`propose_grace_period`](#propose_grace_period) and [`commit_grace_period`](#commit_grace_period) to change this value (admin, two-step); [`get_effective_grace_period`](#get_effective_grace_period) for the value applied to a specific merchant's subscriptions; [`is_charge_due`](#is_charge_due) which incorporates the grace window into its result.
 
 **CLI example**
 
@@ -1527,6 +1535,96 @@ soroban contract invoke \
   --network testnet \
   -- get_grace_period
 ```
+
+### `set_grace_period_bounds`
+
+> Summary: Admin-only: sets the allowed `[min_seconds, max_seconds]` range for per-merchant grace period overrides.
+
+Admin-only: sets the allowed inclusive range for per-merchant grace period overrides. Stored on instance as `DataKey::MinMerchantGracePeriod` / `DataKey::MaxMerchantGracePeriod`.
+
+```
+set_grace_period_bounds(env: Env, min_seconds: u64, max_seconds: u64)
+```
+
+| Name          | Type  | Description                                            |
+| ------------- | ----- | ------------------------------------------------------ |
+| `min_seconds` | `u64` | Inclusive minimum grace period a merchant may set.    |
+| `max_seconds` | `u64` | Inclusive maximum; must be `<= u64::MAX / 2`.          |
+
+**Auth:** admin only.
+
+**Returns:** `()`.
+
+**Errors:** `ContractErrorExt::InvalidGracePeriodBounds` (64) if `min_seconds > max_seconds` or `max_seconds > u64::MAX / 2`. Defaults are `(0, u64::MAX / 2)`. Existing merchant overrides are not modified when bounds change; merchants must update or clear them to fall inside the new range. Emits `grace_period_bounds_set`.
+
+```bash
+soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testnet -- set_grace_period_bounds --min_seconds 0 --max_seconds 86400
+```
+
+### `get_grace_period_bounds`
+
+> Summary: Returns the configured `(min_seconds, max_seconds)` merchant grace period bounds, defaulting to `(0, u64::MAX / 2)`.
+
+Read-only view. Returns the configured `(min_seconds, max_seconds)` bounds, defaulting to `(0, u64::MAX / 2)`.
+
+```
+get_grace_period_bounds(env: Env) -> (u64, u64)
+```
+
+**Auth:** none.
+
+**Storage read:** `DataKey::MinMerchantGracePeriod` and `DataKey::MaxMerchantGracePeriod` in instance storage.
+
+### `set_merchant_grace_period`
+
+> Summary: Merchant-authenticated: sets or clears a per-merchant grace period override. `Some(seconds)` must be within the configured bounds; `None` clears the override so charges fall back to the contract-wide value.
+
+Merchant-authenticated: sets or clears a per-merchant grace period override. `Some(seconds)` must be within the admin-configured bounds; `None` removes the override so charges fall back to the contract-wide grace period.
+
+```
+set_merchant_grace_period(env: Env, merchant: Address, seconds: Option<u64>)
+```
+
+| Name       | Type             | Description                                                        |
+| ---------- | ---------------- | ------------------------------------------------------------------ |
+| `merchant` | `Address`        | Merchant whose subscriptions use the override. Must authorize.     |
+| `seconds`  | `Option<u64>`    | Override in seconds, or `None` to clear and inherit the global value. |
+
+**Auth:** `merchant.require_auth()`.
+
+**Returns:** `()`.
+
+**Errors:** `ContractError::ContractPaused` (18) while the contract is paused; `ContractErrorExt::MerchantGracePeriodOutOfBounds` (65) when `Some(seconds)` is outside [`get_grace_period_bounds`](#get_grace_period_bounds). Emits `merchant_grace_period_set` with the merchant and the new `Option<u64>` value. Stored in persistent storage under `DataKey::MerchantGracePeriod(merchant)`.
+
+```bash
+soroban contract invoke --id <CONTRACT_ID> --source <MERCHANT_KEY> --network testnet -- set_merchant_grace_period --merchant <MERCHANT_ADDRESS> --seconds 3600
+```
+
+### `get_merchant_grace_period`
+
+> Summary: Returns the merchant's stored grace period override, or `None` when the merchant inherits the contract-wide grace period.
+
+Read-only view. Returns the merchant's stored override, or `None` when the merchant inherits the contract-wide grace period.
+
+```
+get_merchant_grace_period(env: Env, merchant: Address) -> Option<u64>
+```
+
+**Auth:** none.
+
+### `get_effective_grace_period`
+
+> Summary: Returns the grace period applied to charges for `merchant`: its override when set, otherwise the contract-wide `get_grace_period()` value.
+
+Read-only view. Returns the grace period applied to charges for `merchant`: its override when set, otherwise the contract-wide `get_grace_period()` value. Single charges, batch charges, dry-run estimates/simulations, `is_charge_due`, health checks, keeper batch selection, and resume lapse checks all use this value per subscription merchant.
+
+```
+get_effective_grace_period(env: Env, merchant: Address) -> u64
+```
+
+**Auth:** none.
+
+**See also:** [`get_grace_period`](#get_grace_period), [`get_merchant_grace_period`](#get_merchant_grace_period), [`set_merchant_grace_period`](#set_merchant_grace_period).
 
 ---
 

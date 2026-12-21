@@ -322,21 +322,25 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- \
 
 ## Grace Period, In Depth
 
-The grace period is a single contract-wide setting (`DataKey::GracePeriod`, default `0`), not a per-subscription value, changed via the [two-step propose/commit flow](./architecture/TWO-STEP-AUTH.md) (`propose_grace_period` → `commit_grace_period`).
+The grace period has a contract-wide fallback (`DataKey::GracePeriod`, default `0`), changed via the [two-step propose/commit flow](./architecture/TWO-STEP-AUTH.md) (`propose_grace_period` → `commit_grace_period`). A merchant can also set an optional per-merchant override (`DataKey::MerchantGracePeriod(merchant)`) with `set_merchant_grace_period(merchant, Option<u64>)`; passing `None` clears the override and restores the contract-wide fallback. The merchant must authorize the call, and the contract must not be paused.
 
-With `grace_period == 0` (the default), there is effectively no grace window: `charge()` succeeds any time `now >= last_charged + interval`, forever, until someone calls it — a late keeper never causes a hard failure, only a late charge.
+Merchant overrides are bounded by an admin-configured inclusive range (`DataKey::MinMerchantGracePeriod` / `DataKey::MaxMerchantGracePeriod`, default `(0, u64::MAX / 2)`). The admin changes the range with `set_grace_period_bounds(min_seconds, max_seconds)` and reads it with `get_grace_period_bounds()`; an inverted range or an upper bound above `u64::MAX / 2` panics with `InvalidGracePeriodBounds` (64). A merchant attempting to set a value outside the current range panics with `MerchantGracePeriodOutOfBounds` (65). Existing overrides are not rewritten when the admin changes the bounds; the merchant can update or clear them.
 
-With `grace_period > 0`, the valid charge window becomes:
+`get_merchant_grace_period(merchant)` returns the stored override (`Option<u64>`), and `get_effective_grace_period(merchant)` returns the value charges actually use: the merchant override when present, otherwise the contract-wide grace period. Every charge path — `charge`, `charge_with_tip`, `charge_subscription` (additional subscriptions), `batch_charge`, `get_batch_charge_estimate`, `simulate_charge`, `is_charge_due`, `get_subscription_health`, `get_next_charge_batch`, and the resume lapse check — resolves the effective value from the subscription's merchant.
+
+With an effective grace period of `0`, there is effectively no grace window: `charge()` succeeds any time `now >= last_charged + interval`, forever, until someone calls it — a late keeper never causes a hard failure, only a late charge.
+
+With an effective grace period `g > 0`, the valid charge window becomes:
 
 ```text
-[last_charged + interval, last_charged + interval + grace_period]
+[last_charged + interval, last_charged + interval + g]
 ```
 
 - Before the window opens: `charge()` panics with `ContractError::IntervalNotElapsed`.
 - Inside the window: `charge()` succeeds normally.
 - After the window closes: `charge()` panics with `ContractError::GracePeriodElapsed`, and the subscription is now [Active (Grace Expired)](#5-active-grace-expired).
 
-Grace period changes are **not retroactive** — each `charge()` call evaluates the grace period against whatever value is configured _at charge time_, not at subscribe time, so raising or lowering it affects every existing subscriber's next charge immediately.
+Grace period changes are **not retroactive** — each `charge()` call evaluates the effective grace period against whatever value is configured _at charge time_ (merchant override, or contract-wide fallback when none is set), not at subscribe time, so raising or lowering it affects existing subscribers' next charge immediately. Setting `Some(0)` is a valid override when `0` is inside the configured bounds: it disables the grace window for that merchant's subscriptions even if the contract-wide grace period is nonzero.
 
 **Worked example.** `grace_period = 86400` (1 day). Bob's subscription has `last_charged = 2,000,000`, `interval = 604800` (7 days), so the charge window is `[2,604,800, 2,691,200]`.
 

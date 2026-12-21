@@ -46,6 +46,13 @@
  *   53 InvalidKeeperTipBps            (ContractErrorExt)
  *   54 InvalidAdminAddress            (ContractError)
  *   55 InvalidMerchantFeeBps          (ContractErrorExt)
+ *   56 PauseExceedsMaxDuration        (ContractErrorExt)
+ *   57 InvalidEndCondition            (ContractErrorExt)
+ *   62 AmountBelowMinimum              (ContractErrorExt)
+ *   62 PauseReasonTooLong             (ContractErrorExt)
+ *   63 PendingProposalExpired        (ContractErrorExt)
+ *   64 InvalidGracePeriodBounds      (ContractErrorExt)
+ *   65 MerchantGracePeriodOutOfBounds (ContractErrorExt)
  *   56 SubscriptionIdAlreadyExists    (ContractErrorExt)
  *   57 Unauthorized                   (ContractErrorExt)
  *   58 NonceAlreadyUsed               (ContractErrorExt)
@@ -157,6 +164,18 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   "error(contract, #62)": "Amount is below the contract's configured minimum.",
   // 63 `PendingProposalExpired` — commit_fee after the fee proposal TTL elapsed.
   "error(contract, #63)": "The pending fee proposal expired; propose it again and commit promptly.",
+  // 64 `InvalidGracePeriodBounds` — set_grace_period_bounds with min > max or max above u64::MAX / 2.
+  "error(contract, #64)": "Grace period bounds are invalid: the minimum must not exceed the maximum.",
+  // 65 `MerchantGracePeriodOutOfBounds` — set_merchant_grace_period outside admin bounds.
+  "error(contract, #65)": "Merchant grace period must be within the configured bounds.",
+  "error(contract, #54)": "errors.contract.invalidAdminAddress",
+  "error(contract, #55)": "errors.contract.invalidMerchantFeeBps",
+  "error(contract, #56)": "errors.contract.pauseExceedsMaxDuration",
+  "error(contract, #57)": "errors.contract.invalidEndCondition",
+  "error(contract, #58)": "errors.contract.nonceAlreadyUsed",
+  "error(contract, #59)": "errors.contract.operatorCannotBeContract",
+  "error(contract, #60)": "errors.contract.pauseExceedsMaxDuration",
+  "error(contract, #61)": "errors.contract.invalidEndCondition",
   // 64 `PauseReasonTooLong` — pause reason exceeds MAX_PAUSE_REASON_BYTES (128).
   "error(contract, #64)": "Pause reason must be 128 bytes or fewer.",
   // 65 `MerchantNameTooLong` — merchant profile display name over 64 bytes.
