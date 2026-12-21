@@ -10,6 +10,9 @@ declare global {
   }
 }
 
+const TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
+const PUBLIC_PASSPHRASE = "Public Global Stellar Network ; September 2015";
+
 export class XBullAdapter implements WalletAdapter {
   id = "xbull";
   name = "xBull";
@@ -31,7 +34,11 @@ export class XBullAdapter implements WalletAdapter {
 
   async getCurrentAccount(): Promise<string | null> {
     if (!window.xBullSDK) return null;
-    return window.xBullSDK.getPublicKey();
+    try {
+      return await window.xBullSDK.getPublicKey();
+    } catch {
+      return null;
+    }
   }
 
   async disconnect(): Promise<void> {
@@ -39,9 +46,23 @@ export class XBullAdapter implements WalletAdapter {
   }
 
   async signTransaction(xdr: string, networkPassphrase?: string): Promise<string> {
-    if (!window.xBullSDK) throw new Error("xBull not available");
+    if (!window.xBullSDK) {
+      throw new Error("xBull wallet not found. Install it from xbull.app");
+    }
+    if (!xdr) {
+      throw new Error("Transaction XDR is required");
+    }
     // xBull uses 'testnet' or 'public' for network
-    const networkName = networkPassphrase?.includes("Test SDF") ? "testnet" : "public";
+    let networkName: "testnet" | "public";
+    if (!networkPassphrase) {
+      networkName = "public";
+    } else if (networkPassphrase === TESTNET_PASSPHRASE) {
+      networkName = "testnet";
+    } else if (networkPassphrase === PUBLIC_PASSPHRASE) {
+      networkName = "public";
+    } else {
+      throw new Error(`Unsupported network passphrase: ${networkPassphrase}`);
+    }
     return window.xBullSDK.signTransaction({ xdr, network: networkName });
   }
 }

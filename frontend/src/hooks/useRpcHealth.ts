@@ -1,11 +1,32 @@
+import { useState, useEffect, useRef } from "react";
+import { server } from "../stellar";
+
+const CIRCUIT_FAILURE_THRESHOLD = 3;
+
+export type RpcStatus = "healthy" | "degraded" | "unreachable";
+
+export interface UseRpcHealthResult {
+  healthy: boolean;
+  circuitOpen: boolean;
+  status: RpcStatus;
+  latencyMs: number | null;
+  error: string | null;
+}
+
 /**
- * useRpcHealth - Monitors the health and latency of the configured Stellar RPC endpoint.
+ * Monitors the health and latency of the configured Stellar RPC endpoint.
  *
  * Implements exponential backoff and a circuit-breaker pattern. After 3 consecutive
  * failures, the circuit opens and dependent hooks (e.g., useTransaction) will reject
  * immediately without making network calls.
  *
- * @returns {Object} RPC health metrics
+ * Side effects:
+ * - Polls `server.getHealth()` on mount and then every 60s while healthy.
+ * - On failure, retries with exponential backoff (2s doubling up to 30s).
+ * - Opens the circuit after 3 consecutive failures.
+ * - Schedules timers via `setTimeout` and clears them on unmount.
+ *
+ * @returns {UseRpcHealthResult} RPC health metrics
  * @returns {boolean} returns.healthy - True when the last check succeeded
  * @returns {boolean} returns.circuitOpen - True after 3+ consecutive failures
  * @returns {"healthy"|"degraded"|"unreachable"} returns.status - Overall status classification
@@ -24,6 +45,7 @@
  */
 import { useState, useEffect, useRef } from "react";
 import { server } from "../stellar";
+import { storage } from "../services/storage";
 
 const CIRCUIT_FAILURE_THRESHOLD = 3;
 
@@ -46,6 +68,24 @@ export function useRpcHealth(): UseRpcHealthResult {
   const consecutiveFailures = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Restore persisted circuit state through the typed storage helper.
+  useEffect(() => {
+    const persisted = storage.get<{ consecutiveFailures: number; circuitOpen: boolean }>(
+      "rpcHealth.circuitState"
+    );
+    if (persisted && typeof persisted.consecutiveFailures === "number") {
+      consecutiveFailures.current = persisted.consecutiveFailures;
+      setCircuitOpen(Boolean(persisted.circuitOpen));
+    }
+  }, []);
+
+  const persistCircuitState = (failures: number, open: boolean) => {
+    storage.set("rpcHealth.circuitState", {
+      consecutiveFailures: failures,
+      circuitOpen: open,
+    });
+  };
+
   useEffect(() => {
     let cancelled = false;
     let currentDelay = 2000;
@@ -58,6 +98,7 @@ export function useRpcHealth(): UseRpcHealthResult {
         const latency = Math.round(performance.now() - startTime);
         consecutiveFailures.current = 0;
         currentDelay = 2000;
+        persistCircuitState(0, false);
         setHealthy(true);
         setCircuitOpen(false);
         setLatencyMs(latency);
@@ -69,8 +110,10 @@ export function useRpcHealth(): UseRpcHealthResult {
         consecutiveFailures.current += 1;
         const failures = consecutiveFailures.current;
         const errMsg = e instanceof Error ? e.message : "RPC endpoint unreachable";
+        const isOpen = failures >= CIRCUIT_FAILURE_THRESHOLD;
+        persistCircuitState(failures, isOpen);
         setHealthy(false);
-        setCircuitOpen(failures >= CIRCUIT_FAILURE_THRESHOLD);
+        setCircuitOpen(isOpen);
         setStatus("unreachable");
         setLatencyMs(null);
         setError(errMsg);
