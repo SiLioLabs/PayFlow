@@ -16,6 +16,7 @@ use crate::fee;
 use crate::grace;
 use crate::merchant_stats;
 use crate::migration;
+use crate::min_amount;
 use crate::min_interval;
 use crate::spending_limit;
 use crate::storage;
@@ -37,6 +38,7 @@ pub fn get_contract_config(env: &Env) -> ContractConfig {
         fee_collector: fee::get_fee_collector(env),
         grace_period: grace::get_grace_period(env),
         min_interval: min_interval::get_min_interval(env),
+        min_amount: min_amount::get_min_amount(env),
         max_batch_size: batch::get_max_batch_size(env),
         global_volume_cap: effective_global_volume_cap(env),
         whitelist_enabled: whitelist::is_whitelist_enabled(env),
@@ -134,12 +136,11 @@ pub fn contract_health_check(env: &Env) -> HealthReport {
     let accumulated_volume = window.map(|w| w.accumulated_volume).unwrap_or(0);
     let cap = effective_global_volume_cap(env);
 
-    let pct = if cap > 0 {
-        ((accumulated_volume * 100) / cap) as u32
+    let global_volume_utilization_pct = if cap > 0 {
+        (accumulated_volume.saturating_mul(100) / cap).clamp(0, 100) as u32
     } else {
         0
     };
-    let global_volume_utilization_pct = if pct > 100 { 100 } else { pct };
 
     let pending_merchant_rev_count = merchant_stats::get_pending_merchant_rev_count(env);
 

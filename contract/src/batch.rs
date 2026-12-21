@@ -471,8 +471,4 @@ mod tests {
         assert_eq!(all_charge_result_variants().len(), 7);
     }
 
-    // Silence unused-import warnings in configurations where the test bodies
-    // above are trimmed.
-    #[allow(dead_code)]
-    fn _touch(_: &Address) {}
 }

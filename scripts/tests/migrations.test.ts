@@ -28,6 +28,18 @@ const LATEST_COLUMNS = [
 const INDEXES = [
   "idx_events_address", "idx_events_event_name", "idx_events_ledger", "idx_events_timestamp",
 ];
+const SUBSCRIPTION_COLUMNS = [
+  "id", "subscriber", "merchant", "amount", "token", "interval_seconds", "status",
+  "started_at", "last_charged_at", "next_charge_at", "cancelled_at", "last_ledger", "updated_at",
+];
+const MERCHANT_COLUMNS = [
+  "address", "total_received", "total_fees", "subscription_count", "active_subscriptions",
+  "last_ledger", "updated_at",
+];
+const SUBSCRIPTION_INDEXES = [
+  "idx_subscriptions_subscriber", "idx_subscriptions_merchant", "idx_subscriptions_status",
+];
+const MERCHANT_INDEXES = ["idx_merchants_address"];
 
 let dir: string;
 let n = 0;
@@ -62,11 +74,20 @@ describe("fresh database", () => {
   it("is built entirely by the migrations", () => {
     const db = open();
     expect(getSchemaVersion(db)).toBe(0);
-    expect(runMigrations(db)).toEqual([1, 2, 3, 4]);
+    expect(runMigrations(db)).toEqual([1, 2, 3, 4, 5]);
     expect(getSchemaVersion(db)).toBe(SCHEMA_VERSION);
     expect(getTableColumns(db, "events")).toEqual(LATEST_COLUMNS);
     expect(listIndexes(db, "events")).toEqual(INDEXES);
     expect(getMeta(db, "schema_version")).toBe(String(SCHEMA_VERSION));
+  });
+
+  it("creates the materialised current-state tables and their indexes", () => {
+    const db = open();
+    initSchema(db);
+    expect(getTableColumns(db, "subscriptions")).toEqual(SUBSCRIPTION_COLUMNS);
+    expect(getTableColumns(db, "merchants")).toEqual(MERCHANT_COLUMNS);
+    expect(listIndexes(db, "subscriptions")).toEqual(SUBSCRIPTION_INDEXES);
+    expect(listIndexes(db, "merchants")).toEqual(MERCHANT_INDEXES);
   });
 
   it("does not create tables from the removed duplicate definition", () => {
@@ -92,7 +113,7 @@ describe("legacy databases", () => {
   it("upgrades a v1 database without losing data", () => {
     const db = open();
     createLegacyV1(db);
-    expect(runMigrations(db)).toEqual([2, 3, 4]);
+    expect(runMigrations(db)).toEqual([2, 3, 4, 5]);
 
     expect(getSchemaVersion(db)).toBe(SCHEMA_VERSION);
     expect(getTableColumns(db, "events")).toEqual(LATEST_COLUMNS);
@@ -101,6 +122,8 @@ describe("legacy databases", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({ id: "a:0:0", address: "GUSER", amount: "100", merchant: null, schema_version: 1 });
     expect(rows[1]).toMatchObject({ id: "b:0:0", amount: null, token: null, schema_version: 1 });
+    expect(getTableColumns(db, "subscriptions")).toEqual(SUBSCRIPTION_COLUMNS);
+    expect(getTableColumns(db, "merchants")).toEqual(MERCHANT_COLUMNS);
   });
 
   it("upgrades an unversioned legacy database that already has every column", () => {
@@ -115,7 +138,7 @@ describe("legacy databases", () => {
     }
     db.exec("DELETE FROM meta WHERE key = 'schema_version'");
 
-    expect(runMigrations(db)).toEqual([1, 2, 3, 4]);
+    expect(runMigrations(db)).toEqual([1, 2, 3, 4, 5]);
     expect(getTableColumns(db, "events")).toEqual(LATEST_COLUMNS);
     expect((db.prepare("SELECT COUNT(*) AS c FROM events").get() as { c: number }).c).toBe(2);
   });
@@ -136,6 +159,10 @@ describe("legacy databases", () => {
     initSchema(upgraded);
     expect(getTableColumns(upgraded, "events")).toEqual(getTableColumns(fresh, "events"));
     expect(listIndexes(upgraded, "events")).toEqual(listIndexes(fresh, "events"));
+    expect(getTableColumns(upgraded, "subscriptions")).toEqual(getTableColumns(fresh, "subscriptions"));
+    expect(getTableColumns(upgraded, "merchants")).toEqual(getTableColumns(fresh, "merchants"));
+    expect(listIndexes(upgraded, "subscriptions")).toEqual(listIndexes(fresh, "subscriptions"));
+    expect(listIndexes(upgraded, "merchants")).toEqual(listIndexes(fresh, "merchants"));
   });
 });
 

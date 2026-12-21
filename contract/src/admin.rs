@@ -10,12 +10,14 @@ pub fn require_admin(env: &Env) {
 }
 
 /// Authorize the emergency operator or the admin, who retains full control.
-pub fn require_operator_or_admin(env: &Env, actor: &Address) {
+pub fn require_operator_or_admin(env: &Env, actor: &Address) -> bool {
     let operator: Option<Address> = env.storage().instance().get(&DataKey::Operator);
-    if operator.as_ref() != Some(actor) && &get_admin(env) != actor {
+    let is_admin = &get_admin(env) == actor;
+    if operator.as_ref() != Some(actor) && !is_admin {
         env.panic_with_error(crate::errors::ContractErrorExt::Unauthorized);
     }
     actor.require_auth();
+    is_admin
 }
 
 /// Authorize `admin` and persist it as the sole contract admin.

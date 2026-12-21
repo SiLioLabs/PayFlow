@@ -1,4 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { useI18n } from "../i18n";
+import { useTranslation } from "react-i18next";
 
 // ── Error reporter type ───────────────────────────────────────────────────────
 
@@ -57,6 +59,16 @@ interface Props {
   children: ReactNode;
   fallback?: ReactNode;
   /**
+   * Optional identifier for the wrapped section (e.g. "merchant-table").
+   * Used to scope the fallback copy and to key the remount on retry.
+   */
+  section?: string;
+  /**
+   * Optional human-readable label for the wrapped section. When provided, the
+   * localised fallback names the section that failed.
+   */
+  label?: string;
+  /**
    * Optional error reporter invoked after every boundary catch.
    *
    * **Disabled by default** — the boundary logs to the console in development
@@ -76,12 +88,69 @@ interface Props {
 
 interface State {
   error: Error | null;
+  /** Incremented on retry so the subtree is remounted from scratch. */
+  resetKey: number;
+}
+
+/** Localised fallback rendered by the boundary. Never shows raw error text. */
+function BoundaryFallback({
+  label,
+  onRetry,
+}: {
+  label?: string;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <div className="error-boundary" role="alert">
+      <div className="card error-boundary__card">
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="48"
+          height="48"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="var(--color-danger)"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="error-boundary__icon"
+          aria-hidden="true"
+        >
+          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+          <line x1="12" y1="9" x2="12" y2="13" />
+          <line x1="12" y1="17" x2="12.01" y2="17" />
+        </svg>
+        <h2 className="text-xl font-semibold mb-2">
+          {label
+            ? t("errors.sectionTitle", {
+                defaultValue: "{{section}} couldn't be displayed",
+                section: label,
+              })
+            : t("errors.title", { defaultValue: "Something went wrong" })}
+        </h2>
+        <p className="text-muted text-sm mb-6">
+          {t("errors.sectionDescription", {
+            defaultValue:
+              "This section ran into an unexpected error. The rest of the page is still usable.",
+          })}
+        </p>
+        <button className="btn-primary" onClick={onRetry}>
+          {t("errors.tryAgain", { defaultValue: "Try again" })}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export default class ErrorBoundary extends Component<Props, State> {
-  state: State = { error: null };
+  state: State = { error: null, resetKey: 0 };
 
-  static getDerivedStateFromError(error: Error): State {
+  /** Tracks the error instance already reported so it is reported only once. */
+  private reportedError: Error | null = null;
+
+  static getDerivedStateFromError(error: Error): Partial<State> {
     return { error };
   }
 
@@ -89,6 +158,12 @@ export default class ErrorBoundary extends Component<Props, State> {
     if (process.env.NODE_ENV === "development") {
       console.error("ErrorBoundary caught:", error, info.componentStack);
     }
+
+    // Report each caught error exactly once, even if the boundary re-renders.
+    if (this.reportedError === error) {
+      return;
+    }
+    this.reportedError = error;
 
     const { onError } = this.props;
     if (onError) {
@@ -107,7 +182,8 @@ export default class ErrorBoundary extends Component<Props, State> {
   }
 
   reset = () => {
-    this.setState({ error: null });
+    this.reportedError = null;
+    this.setState((prev) => ({ error: null, resetKey: prev.resetKey + 1 }));
   };
 
   render() {
@@ -136,18 +212,27 @@ export default class ErrorBoundary extends Component<Props, State> {
               <line x1="12" y1="9" x2="12" y2="13" />
               <line x1="12" y1="17" x2="12.01" y2="17" />
             </svg>
-            <h2 className="text-xl font-semibold mb-2">Something went wrong</h2>
-            <p className="text-muted text-sm mb-6">
-              An unexpected error occurred. Try reloading the page.
-            </p>
-            <button className="btn-primary" onClick={() => window.location.reload()}>
-              Reload
-            </button>
+            <ErrorBoundaryFallback />
           </div>
         </div>
       );
+      return <BoundaryFallback label={this.props.label} onRetry={this.reset} />;
     }
 
-    return this.props.children;
+    return <div key={this.state.resetKey}>{this.props.children}</div>;
   }
+}
+
+function ErrorBoundaryFallback() {
+  const { t } = useI18n();
+
+  return (
+    <>
+      <h2 className="text-xl font-semibold mb-2">{t("errors.boundary.title")}</h2>
+      <p className="text-muted text-sm mb-6">{t("errors.boundary.description")}</p>
+      <button className="btn-primary" onClick={() => window.location.reload()}>
+        {t("errors.boundary.reload")}
+      </button>
+    </>
+  );
 }

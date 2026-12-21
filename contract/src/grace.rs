@@ -1,6 +1,7 @@
 use crate::errors::ContractErrorExt;
 use crate::{
-    DataKey, Subscription, MERCHANT_STATE_TTL_LEDGERS, SUBSCRIPTION_TTL_LEDGERS,
+    caps::PENDING_PROPOSAL_TTL_LEDGERS, DataKey, Subscription, MERCHANT_STATE_TTL_LEDGERS,
+    SUBSCRIPTION_TTL_LEDGERS,
 };
 use soroban_sdk::{Address, Env};
 
@@ -50,9 +51,11 @@ pub fn propose_grace_period(env: &Env, seconds: u64) {
     env.storage()
         .temporary()
         .set(&DataKey::PendingGracePeriod, &seconds);
-    env.storage()
-        .temporary()
-        .extend_ttl(&DataKey::PendingGracePeriod, 17280, 17280);
+    env.storage().temporary().extend_ttl(
+        &DataKey::PendingGracePeriod,
+        PENDING_PROPOSAL_TTL_LEDGERS,
+        PENDING_PROPOSAL_TTL_LEDGERS,
+    );
     crate::events::publish_grace_period_proposed(env, seconds);
 }
 

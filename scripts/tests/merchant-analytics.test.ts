@@ -13,6 +13,8 @@ import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
 import { DatabaseSync } from "node:sqlite";
+import { runMigrations } from "../db/migrations.js";
+import { rebuildMaterialisedState } from "../db/rebuild.js";
 
 // ── Fixture Helpers ───────────────────────────────────────────────────────────
 
@@ -28,30 +30,7 @@ function createFixtureDb(): string {
   const db = new DatabaseSync(dbPath);
 
   db.exec("PRAGMA journal_mode = WAL");
-
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS meta (
-      key   TEXT PRIMARY KEY,
-      value TEXT NOT NULL
-    )
-  `);
-
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS events (
-      id         TEXT    PRIMARY KEY,
-      event_name TEXT    NOT NULL,
-      address    TEXT    NOT NULL,
-      amount     TEXT,
-      ledger     INTEGER NOT NULL,
-      timestamp  INTEGER NOT NULL,
-      tx_hash    TEXT    NOT NULL,
-      raw_data   TEXT    NOT NULL,
-      merchant     TEXT,
-      fee_amount   TEXT,
-      token        TEXT,
-      result_code  TEXT
-    )
-  `);
+  runMigrations(db);
 
   db.close();
   return dbPath;
@@ -141,7 +120,81 @@ function createRealisticFixture(): string {
   setMeta(dbPath, "last_ledger", "100010");
   setMeta(dbPath, "last_ledger_timestamp", String(now - 60));
 
+  // Materialise current state from the ingested events.
+  const db = new DatabaseSync(dbPath);
+  rebuildMaterialisedState(db);
+  db.close();
+
   return dbPath;
+}
+
+/**
+ * Derive per-merchant metrics directly from the append-only events table.
+ * This is the reference implementation the materialised `merchants` table
+ * must agree with.
+ */
+function deriveMerchantMetricsFromEvents(
+  dbPath: string,
+): Map<string, { revenue: bigint; charges: number; subscribers: number }> {
+  const db = new DatabaseSync(dbPath, { open: true, readOnly: true });
+  const events = db.prepare(
+    "SELECT event_name, raw_data, merchant, amount, fee_amount FROM events ORDER BY ledger ASC, timestamp ASC",
+  ).all() as {
+    event_name: string;
+    raw_data: string;
+    merchant: string | null;
+    amount: string | null;
+    fee_amount: string | null;
+  }[];
+  db.close();
+
+  const metrics = new Map<string, { revenue: bigint; charges: number; subscribers: number }>();
+  for (const event of events) {
+    const parsed = JSON.parse(event.raw_data);
+    const merchant = event.merchant ?? parsed.merchant;
+    if (!merchant) continue;
+
+    let entry = metrics.get(merchant);
+    if (!entry) {
+      entry = { revenue: 0n, charges: 0, subscribers: 0 };
+      metrics.set(merchant, entry);
+    }
+
+    if (event.event_name === "subscribed") {
+      entry.subscribers += 1;
+    } else if (event.event_name === "charged") {
+      const amount = BigInt(parsed.amount ?? event.amount ?? "0");
+      const fee = BigInt(parsed.fee ?? parsed.fee_amount ?? event.fee_amount ?? "0");
+      entry.revenue += amount - fee;
+      entry.charges += 1;
+    }
+  }
+  return metrics;
+}
+
+function readMerchantMetricsFromTable(
+  dbPath: string,
+): Map<string, { revenue: bigint; charges: number; subscribers: number }> {
+  const db = new DatabaseSync(dbPath, { open: true, readOnly: true });
+  const rows = db.prepare(
+    "SELECT merchant, total_revenue, charge_count, subscriber_count FROM merchants",
+  ).all() as {
+    merchant: string;
+    total_revenue: string | null;
+    charge_count: number | null;
+    subscriber_count: number | null;
+  }[];
+  db.close();
+
+  const metrics = new Map<string, { revenue: bigint; charges: number; subscribers: number }>();
+  for (const row of rows) {
+    metrics.set(row.merchant, {
+      revenue: BigInt(row.total_revenue ?? "0"),
+      charges: row.charge_count ?? 0,
+      subscribers: row.subscriber_count ?? 0,
+    });
+  }
+  return metrics;
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -206,6 +259,64 @@ describe("merchant-analytics", () => {
       const stalenessSeconds = now - parseInt(lastLedgerTimestampStr.value, 10);
       assert.ok(stalenessSeconds < 3600);
       db.close();
+    });
+  });
+
+  describe("materialised merchants table", () => {
+    it("matches metrics derived from raw events after ingestion", () => {
+      const fromEvents = deriveMerchantMetricsFromEvents(fixtureDbPath);
+      const fromTable = readMerchantMetricsFromTable(fixtureDbPath);
+
+      assert.deepStrictEqual(fromTable, fromEvents);
+      const merchantA = "GAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+      const entry = fromTable.get(merchantA);
+      assert.ok(entry, "expected merchant row for merchantA");
+      assert.strictEqual(entry.revenue, 9800000n);
+      assert.strictEqual(entry.charges, 1);
+      assert.strictEqual(entry.subscribers, 1);
+    });
+
+    it("matches metrics derived from raw events after a rebuild", () => {
+      const db = new DatabaseSync(fixtureDbPath);
+      db.exec("DELETE FROM merchants");
+      rebuildMaterialisedState(db);
+      db.close();
+
+      const fromEvents = deriveMerchantMetricsFromEvents(fixtureDbPath);
+      const fromTable = readMerchantMetricsFromTable(fixtureDbPath);
+      assert.deepStrictEqual(fromTable, fromEvents);
+    });
+
+    it("stays consistent when new events are ingested", () => {
+      const db = new DatabaseSync(fixtureDbPath);
+      const now = Math.floor(Date.now() / 1000);
+      const merchantA = "GAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+      const subscriberA1 = "GCCCCCCCCCCCDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD";
+      db.prepare(
+        `INSERT INTO events(id, event_name, address, amount, ledger, timestamp, tx_hash, raw_data, merchant, fee_amount, token, result_code)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
+      ).run(
+        "tx3:charged",
+        "charged",
+        subscriberA1,
+        "5000000",
+        100003,
+        now - 1 * 86400,
+        "tx3",
+        JSON.stringify({ subscriber: subscriberA1, merchant: merchantA, amount: "5000000", fee: "100000" }),
+        merchantA,
+        "100000",
+      );
+      rebuildMaterialisedState(db);
+      db.close();
+
+      const fromEvents = deriveMerchantMetricsFromEvents(fixtureDbPath);
+      const fromTable = readMerchantMetricsFromTable(fixtureDbPath);
+      assert.deepStrictEqual(fromTable, fromEvents);
+      const entry = fromTable.get(merchantA);
+      assert.ok(entry);
+      assert.strictEqual(entry.revenue, 9800000n + 4900000n);
+      assert.strictEqual(entry.charges, 2);
     });
   });
 

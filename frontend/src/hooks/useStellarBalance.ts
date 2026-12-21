@@ -1,17 +1,26 @@
 /**
- * useStellarBalance - Fetches and caches a Stellar account's XLM balance.
+ * useStellarBalance - Fetches and caches a Stellar account's XLM (or token) balance.
  *
  * Maintains an in-memory and module-level cache to avoid redundant network calls.
- * Deduplicates concurrent requests for the same address. Reports stale state when
- * the cached value exceeds `staleAfterMs`.
+ * Deduplicates concurrent requests for the same address (and token). Reports stale
+ * state when the cached value exceeds `staleAfterMs`.
  *
  * @param {string} address - Stellar account public key to query
  * @param {number} [staleAfterMs=10000] - Cache freshness threshold in milliseconds
+ * @param {string} [tokenId] - Optional token/asset identifier; when provided the
+ *   token balance is fetched via `getTokenBalance` instead of the native XLM balance
  * @returns {Object} Balance state
- * @returns {string} returns.balance - Current XLM balance as a string
+ * @returns {string} returns.balance - Current balance as a string
  * @returns {boolean} returns.loading - True while a network request is in flight
  * @returns {boolean} returns.stale - True if cached data is older than `staleAfterMs`
  * @returns {string|null} returns.error - Error message if the fetch failed
+ *
+ * @sideEffects
+ * - Reads and writes the module-level `cache` map keyed by address (or `address:tokenId`).
+ * - Registers/removes entries in the module-level `inFlightRequests` map to deduplicate
+ *   concurrent fetches for the same key.
+ * - Performs network calls via `getBalance` (native XLM) or `getTokenBalance` (token).
+ * - Triggers state updates on mount and whenever `address`, `staleAfterMs`, or `tokenId` change.
  *
  * @example
  * const { balance, loading, stale } = useStellarBalance(publicKey);
@@ -22,6 +31,10 @@
  *     {stale && <span> (updating...)</span>}
  *   </div>
  * );
+ *
+ * @example
+ * // Fetch a specific token balance
+ * const { balance } = useStellarBalance(publicKey, 10000, "USDC:GA5Z...");
  */
 import { useState, useEffect, useRef } from "react";
 import { getBalance, getTokenBalance } from "../stellar";

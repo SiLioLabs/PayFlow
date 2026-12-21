@@ -712,9 +712,20 @@ fn test_merchant_fee_override_bounds_and_operator_assignment() {
     assert!(client
         .try_set_contract_paused_as(&impostor, &false)
         .is_err());
+    assert!(client
+        .try_set_contract_paused_as(&operator, &false)
+        .is_err());
     assert!(client.is_contract_paused());
-    client.set_contract_paused_as(&operator, &false);
+    client.unpause_contract();
     assert!(!client.is_contract_paused());
+
+    client.freeze_merchant_as(&operator, &merchant, &None);
+    assert!(client
+        .try_unfreeze_merchant_as(&operator, &merchant)
+        .is_err());
+    client.unfreeze_merchant(&merchant);
+    assert_eq!(client.get_merchant_freeze_reason(&merchant), None);
+
     client.set_operator(&None);
     assert_eq!(client.get_operator(), None);
 }

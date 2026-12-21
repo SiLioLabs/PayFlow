@@ -23,6 +23,8 @@ export {
   getMerchantSubscribers,
   getMerchantRevenueHistory,
   getMerchantRevenue,
+  getMerchantFeeRecipient,
+  getMerchantMaxPerUse,
   getBalance,
   getTokenBalance,
   getAllowance,

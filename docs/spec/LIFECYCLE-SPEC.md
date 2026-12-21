@@ -444,7 +444,7 @@ Address // referrer address
 
 **Global Configuration:** `DataKey::GracePeriod` (instance storage) is the contract-wide fallback, changed with `propose_grace_period` / `commit_grace_period`.
 
-**Per-Merchant Override:** `DataKey::MerchantGracePeriod(merchant)` (persistent storage) is optional. A merchant sets or clears it with `set_merchant_grace_period(merchant, Option<u64>)` (merchant auth, blocked while paused). `Some(seconds)` must fall inside the admin-configured inclusive bounds stored in `DataKey::MinMerchantGracePeriod` / `DataKey::MaxMerchantGracePeriod` (default `(0, u64::MAX / 2)`), set with `set_grace_period_bounds(min_seconds, max_seconds)` and read with `get_grace_period_bounds()`. Out-of-bounds values fail with `MerchantGracePeriodOutOfBounds` (63); invalid bounds fail with `InvalidGracePeriodBounds` (62).
+**Per-Merchant Override:** `DataKey::MerchantGracePeriod(merchant)` (persistent storage) is optional. A merchant sets or clears it with `set_merchant_grace_period(merchant, Option<u64>)` (merchant auth, blocked while paused). `Some(seconds)` must fall inside the admin-configured inclusive bounds stored in `DataKey::MinMerchantGracePeriod` / `DataKey::MaxMerchantGracePeriod` (default `(0, u64::MAX / 2)`), set with `set_grace_period_bounds(min_seconds, max_seconds)` and read with `get_grace_period_bounds()`. Out-of-bounds values fail with `MerchantGracePeriodOutOfBounds` (65); invalid bounds fail with `InvalidGracePeriodBounds` (64).
 
 **Effective Value:** `get_effective_grace_period(merchant)` returns the merchant override when present, otherwise the contract-wide grace period. Every charge path, dry-run/estimate, health/due view, keeper batch filter, and resume lapse check uses this effective value for the subscription's merchant.
 
@@ -649,7 +649,7 @@ pub struct GlobalVolumeWindow {
   `ContractPaused` (18). The check runs before any other validation, so the error is
   the same whatever the other arguments are.
 - Readable via `get_protocol_stats().contract_paused` and `is_contract_paused()`
-- Controlled by admin via `pause_contract()` and `unpause_contract()`
+- Controlled by admin via `pause_contract_with_reason(reason)` and `unpause_contract()`
 
 **Design rule:** the pause stops **money moving** and **new or edited subscriptions**.
 It never traps a user. Anything that lets a subscriber leave (cancel, resume their own

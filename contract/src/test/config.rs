@@ -896,6 +896,55 @@ fn test_contract_config() {
     // the current schema so migration is never required on new deploys.
     assert_eq!(config.schema_version, crate::migration::CURRENT_VERSION);
     assert_eq!(config.paused, false);
+    assert_eq!(config.min_amount, crate::min_amount::DEFAULT_MIN_AMOUNT);
+}
+
+#[test]
+fn test_minimum_amount_boundaries_for_subscription_and_pay_per_use() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    client.initialize(&token_addr, &admin);
+
+    let minimum = 100_i128;
+    client.set_min_amount(&minimum);
+    assert_eq!(client.get_min_amount(), minimum);
+    assert_eq!(client.get_contract_config().min_amount, minimum);
+
+    assert!(client
+        .try_subscribe(
+            &user,
+            &merchant,
+            &(minimum - 1),
+            &86400,
+            &token_addr,
+            &None,
+            &None,
+        )
+        .is_err());
+
+    client.subscribe(
+        &user,
+        &merchant,
+        &minimum,
+        &86400,
+        &token_addr,
+        &None,
+        &None,
+    );
+    client.subscribe(
+        &user,
+        &merchant,
+        &(minimum + 1),
+        &86400,
+        &token_addr,
+        &None,
+        &None,
+    );
+
+    assert!(client.try_pay_per_use(&user, &(minimum - 1)).is_err());
+    client.pay_per_use(&user, &minimum);
+    client.pay_per_use(&user, &(minimum + 1));
 }
 
 /// A ledger advance that would archive a key on the default ~4096-ledger
@@ -1459,11 +1508,11 @@ fn test_merchant_grace_period_outside_bounds_is_rejected() {
 
     assert_eq!(
         client.try_set_merchant_grace_period(&merchant, &Some(59)),
-        Err(Ok(soroban_sdk::Error::from_contract_error(63)))
+        Err(Ok(soroban_sdk::Error::from_contract_error(65)))
     );
     assert_eq!(
         client.try_set_merchant_grace_period(&merchant, &Some(3601)),
-        Err(Ok(soroban_sdk::Error::from_contract_error(63)))
+        Err(Ok(soroban_sdk::Error::from_contract_error(65)))
     );
     assert_eq!(client.get_merchant_grace_period(&merchant), None);
 
@@ -1484,11 +1533,11 @@ fn test_grace_period_bounds_validation_rejects_inverted_and_oversized_ranges() {
 
     assert_eq!(
         client.try_set_grace_period_bounds(&3600, &60),
-        Err(Ok(soroban_sdk::Error::from_contract_error(62)))
+        Err(Ok(soroban_sdk::Error::from_contract_error(64)))
     );
     assert_eq!(
         client.try_set_grace_period_bounds(&0, &(u64::MAX / 2 + 1)),
-        Err(Ok(soroban_sdk::Error::from_contract_error(62)))
+        Err(Ok(soroban_sdk::Error::from_contract_error(64)))
     );
     assert_eq!(client.get_grace_period_bounds(), (0, u64::MAX / 2));
 }

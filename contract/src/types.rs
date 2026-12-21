@@ -146,6 +146,12 @@ pub enum DataKey {
     MerchantGracePeriod(Address),
     MinMerchantGracePeriod,
     MaxMerchantGracePeriod,
+    // Feature: contract-wide minimum recurring and pay_per_use amount
+    MinAmount,
+    // Contract-wide pause provenance (reason, actor, timestamp); instance storage
+    ContractPauseInfo,
+    // Ledger sequence at which a `PendingFee` proposal expires; instance storage
+    PendingFeeExpiresAt,
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -233,6 +239,31 @@ pub struct SubscriptionTerms {
     pub end_at: Option<u64>,
     /// Scheduled charges collected since these terms were set.
     pub charges_made: u32,
+}
+
+/// All optional settings for creating a subscription through
+/// `subscribe_with_params`.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct SubscribeParams {
+    /// Merchant receiving recurring and pay-per-use transfers.
+    pub merchant: Address,
+    /// Amount transferred per billing period, in stroops.
+    pub amount: i128,
+    /// Billing cadence in seconds.
+    pub interval: u64,
+    /// Stellar Asset Contract used for this subscription.
+    pub token: Address,
+    /// Optional seconds to delay the first scheduled charge.
+    pub trial_period: Option<u64>,
+    /// Optional referrer stored for the subscriber.
+    pub referrer: Option<Address>,
+    /// Optional maximum number of scheduled charges.
+    pub max_cycles: Option<u32>,
+    /// Optional hard end timestamp in Unix seconds.
+    pub end_at: Option<u64>,
+    /// Optional metadata label, limited to 64 bytes.
+    pub label: Option<String>,
 }
 
 /// Snapshot of the most recent scheduled charge, used by
@@ -364,6 +395,23 @@ pub struct ProtocolStats {
     pub contract_paused: bool,
 }
 
+/// Provenance recorded when the contract is paused (issue #1616).
+///
+/// Stored in instance storage alongside the `ContractPaused` boolean and used
+/// as the `contract_paused` event payload. `reason` is optional and capped at
+/// [`crate::caps::MAX_PAUSE_REASON_BYTES`] bytes. The entry is removed on
+/// unpause; `get_pause_reason` returns `None` while the contract is unpaused.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContractPauseInfo {
+    /// Operator-supplied explanation, or `None` when the caller omitted one.
+    pub reason: Option<String>,
+    /// Admin (for `pause_contract`) or named actor (for `set_contract_paused_as`).
+    pub actor: Address,
+    /// Ledger timestamp at which the pause was applied.
+    pub paused_at: u64,
+}
+
 /// Full configuration snapshot returned by `get_contract_config`.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
@@ -372,6 +420,7 @@ pub struct ContractConfig {
     pub fee_collector: Option<Address>,
     pub grace_period: u64,
     pub min_interval: u64,
+    pub min_amount: i128,
     pub max_batch_size: u32,
     pub global_volume_cap: i128,
     pub whitelist_enabled: bool,
