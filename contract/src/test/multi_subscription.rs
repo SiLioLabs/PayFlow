@@ -186,7 +186,7 @@ fn test_migration_moves_v3_subscription_to_primary_id_once() {
             .has(&DataKey::SubscriptionById(user.clone(), 0)));
     });
     client.finalize_migration(&1);
-    assert_eq!(client.get_schema_version(), 4);
+    assert_eq!(client.get_schema_version(), crate::migration::CURRENT_VERSION);
     assert_eq!(
         client.subscribe_additional(&user, &merchant, &1_000_000, &86_400, &token_addr, &None),
         1,

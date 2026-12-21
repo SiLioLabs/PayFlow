@@ -199,7 +199,7 @@
               "key": {
                 "vec": [
                   {
-                    "symbol": "MigratedToV4"
+                    "symbol": "MigratedToV5"
                   },
                   {
                     "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAK3IM"
@@ -259,7 +259,7 @@
                       "key": {
                         "vec": [
                           {
-                            "symbol": "MigratedToV4Count"
+                            "symbol": "MigratedToV5Count"
                           }
                         ]
                       },
