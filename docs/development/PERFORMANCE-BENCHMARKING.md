@@ -14,6 +14,7 @@ For day-to-day unit testing (not performance), see [`docs/TESTING.md`](../TESTIN
 - [Regression Detection](#regression-detection)
 - [Adding a New Benchmark](#adding-new-benchmarks)
 - [Regression gating](#regression-gating)
+- [Profiling release WASM size](#profiling-release-wasm-size)
 
 ---
 
@@ -281,6 +282,88 @@ cargo test --features testutils bench -- --nocapture
 ```
 
 Failing on any regression (rather than only on crossing the absolute threshold) would require persisting the previous run's numbers and diffing against them — that isn't implemented today. The [Regression Detection](#regression-detection) manual comparison above is the logic you'd automate.
+
+---
+
+## Profiling release WASM size
+
+The size guard ([`contract/scripts/check-wasm-size.mjs`](../../contract/scripts/check-wasm-size.mjs)) answers "does the artifact fit?"; it does not say what occupies it. The CPU/memory benchmarks above measure runtime cost and say nothing about artifact size. To find the remaining bytes, profile the **release WASM** itself.
+
+### Commands
+
+From the repository root, build the same artifact the deploy pipeline uploads:
+
+```bash
+stellar contract build
+# artifact: target/wasm32v1-none/release/flowpay.wasm
+node contract/scripts/check-wasm-size.mjs   # prints bytes, 128 KiB limit and headroom
+```
+
+Profile it with `twiggy` (works directly on WASM and attributes bytes to functions/sections):
+
+```bash
+cargo install twiggy
+twiggy top -n 20 --whitespace target/wasm32v1-none/release/flowpay.wasm
+twiggy paths target/wasm32v1-none/release/flowpay.wasm | head -n 40   # optional: call paths to a hot symbol
+```
+
+Or, if you prefer Rust symbol-level data, use `cargo bloat` from the contract crate:
+
+```bash
+cd contract
+cargo install cargo-bloat
+cargo bloat --release --target wasm32v1-none -n 20
+cargo bloat --release --target wasm32v1-none -n 20 --crates   # optional: crate-level rollup
+```
+
+Use the same tool, commit and SDK versions for before/after comparisons; `twiggy` bytes and `cargo bloat` symbol sizes are different units and must not be mixed in one table.
+
+### Where to publish the top 20
+
+Paste the full 20-row output into the blank template below **in this file** and include the same table in the PR description. Record the tool version, commit SHA, artifact byte count and headroom from the size guard alongside it so a later maintainer can reproduce the measurement. Do not replace the template with a claim that has no command output behind it.
+
+### Low-risk reduction options to evaluate first
+
+Apply one at a time and re-run both the profiler and the size guard:
+
+1. **Shared helper dedupe.** When the same validation, arithmetic or event-building sequence is inlined into several entrypoints, extract one helper and call it from all of them. Check the top-20 list again to confirm the duplicated symbols actually shrank.
+2. **`#[inline(never)]` on cold paths.** Mark admin/upgrade/migration/diagnostic functions that are rarely invoked so the optimizer stops duplicating their bodies into hot paths. Re-measure: it can remove code from hot entrypoints but may add call overhead and a separate copy of the cold body.
+3. **Remove format-heavy panics.** Avoid `panic!("... {}", value)` and `format!` in contract paths — they pull formatting machinery into the WASM. Use typed `env.panic_with_error(ContractError::...)` from the existing catalog in [`docs/ERROR-CODES.md`](../ERROR-CODES.md) and keep the user-facing wording in `frontend/src/utils/errors.ts`. This preserves the wire code and the customer-facing message.
+
+### No change applied in this change
+
+This section was added without a local profile: `stellar`, `twiggy` and `cargo-bloat` were not run here, so no top-20 contributors, artifact-size delta or before/after numbers are claimed. No contract code was changed to shrink the artifact — each option above changes generated code and would need a fresh size report plus the normal contract checks before merge. Adding a guard and a documented procedure is behaviour-neutral; applying an unmeasured reduction is not, so none was applied.
+
+### WASM size profile results (fill after running the commands)
+
+- Date / commit SHA:
+- Tool and version (`twiggy` / `cargo bloat`):
+- `stellar --version` / SDK version:
+- Artifact path, bytes and headroom from `check-wasm-size.mjs`:
+- Exact command:
+
+| Rank | Contributor (symbol / path) | Bytes | % of artifact | Notes / candidate reduction |
+| ---- | --------------------------- | ----- | ------------- | --------------------------- |
+| 1    |                             |       |               |                             |
+| 2    |                             |       |               |                             |
+| 3    |                             |       |               |                             |
+| 4    |                             |       |               |                             |
+| 5    |                             |       |               |                             |
+| 6    |                             |       |               |                             |
+| 7    |                             |       |               |                             |
+| 8    |                             |       |               |                             |
+| 9    |                             |       |               |                             |
+| 10   |                             |       |               |                             |
+| 11   |                             |       |               |                             |
+| 12   |                             |       |               |                             |
+| 13   |                             |       |               |                             |
+| 14   |                             |       |               |                             |
+| 15   |                             |       |               |                             |
+| 16   |                             |       |               |                             |
+| 17   |                             |       |               |                             |
+| 18   |                             |       |               |                             |
+| 19   |                             |       |               |                             |
+| 20   |                             |       |               |                             |
 
 ---
 

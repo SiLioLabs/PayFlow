@@ -23,6 +23,7 @@
     "backend:vesting:typecheck": "cd vesting && cargo check",
     "backend:vesting:test": "cd vesting && cargo test",
     "check:contract-api": "node scripts/check-contract-api.mjs",
+    "check:wasm-size": "node contract/scripts/check-wasm-size.mjs",
     "docs:check-links": "node check-doc-links.mjs",
     "docs:check-events": "node scripts/check-events-doc.mjs",
     "docs:check-freshness": "node scripts/check-doc-freshness.mjs",
