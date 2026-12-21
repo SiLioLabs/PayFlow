@@ -225,6 +225,112 @@ This document tracks the public contract surface in [contract/src/lib.rs](../con
     - [get\_protocol\_stats](#get_protocol_stats)
     - [contract\_health\_check](#contract_health_check)
 - [Documented but not present in the contract](#documented-but-not-present-in-the-contract)
+  - [initialize](#initialize)
+  - [bump_instance_ttl](#bump_instance_ttl)
+  - [subscribe](#subscribe)
+  - [subscribe\_with\_metadata](#subscribe_with_metadata)
+  - [charge](#charge)
+  - [simulate\_charge](#simulate_charge)
+  - [simulate\_pay\_per\_use](#simulate_pay_per_use)
+  - [extend\_subscription\_ttl](#extend_subscription_ttl)
+  - [pay\_per\_use](#pay_per_use)
+  - [cancel](#cancel)
+  - [refund_last_charge](#refund_last_charge)
+  - [skip_next_charge](#skip_next_charge)
+  - [get_storage_footprint](#get_storage_footprint)
+  - [pause](#pause)
+  - [pause\_until](#pause_until)
+  - [resume](#resume)
+  - [transfer\_admin](#transfer_admin)
+  - [accept\_admin](#accept_admin)
+  - [is\_contract\_paused](#is_contract_paused)
+  - [pause\_contract](#pause_contract)
+  - [unpause\_contract](#unpause_contract)
+  - [get\_pause\_reason](#get_pause_reason)
+  - [get\_admin](#get_admin)
+  - [get\_token](#get_token)
+  - [propose_upgrade](#propose_upgrade)
+  - [cancel_pending_upgrade](#cancel_pending_upgrade)
+  - [commit_upgrade](#commit_upgrade)
+  - [get_pending_upgrade](#get_pending_upgrade)
+  - [get\_subscription](#get_subscription)
+  - [next\_charge\_at](#next_charge_at)
+  - [is\_charge\_due](#is_charge_due)
+  - [get\_trial\_end](#get_trial_end)
+  - [propose\_grace\_period](#propose_grace_period)
+  - [commit\_grace\_period](#commit_grace_period)
+  - [get\_grace\_period](#get_grace_period)
+  - [set\_grace\_period\_bounds](#set_grace_period_bounds)
+  - [get\_grace\_period\_bounds](#get_grace_period_bounds)
+  - [set\_merchant\_grace\_period](#set_merchant_grace_period)
+  - [get\_merchant\_grace\_period](#get_merchant_grace_period)
+  - [get\_effective\_grace\_period](#get_effective_grace_period)
+  - [set\_subscription\_amount](#set_subscription_amount)
+  - [set\_subscription\_interval](#set_subscription_interval)
+  - [set\_min\_interval](#set_min_interval)
+  - [get\_min\_interval](#get_min_interval)
+  - [set\_min\_amount](#set_min_amount)
+  - [get\_min\_amount](#get_min_amount)
+  - [add\_merchant](#add_merchant)
+  - [remove\_merchant](#remove_merchant)
+  - [set\_whitelist\_enabled](#set_whitelist_enabled)
+  - [is\_whitelist\_enabled](#is_whitelist_enabled)
+  - [is\_merchant\_whitelisted](#is_merchant_whitelisted)
+  - [freeze\_merchant](#freeze_merchant)
+  - [unfreeze\_merchant](#unfreeze_merchant)
+  - [bump\_merchant\_revenue\_day](#bump_merchant_revenue_day)
+  - [prune\_merchant\_revenue\_days](#prune_merchant_revenue_days)
+  - [get\_merchant\_revenue\_day](#get_merchant_revenue_day)
+  - [is\_merchant\_frozen](#is_merchant_frozen)
+  - [get\_fee](#get_fee)
+  - [propose\_fee](#propose_fee)
+  - [commit\_fee](#commit_fee)
+  - [set\_fee\_bounds](#set_fee_bounds)
+  - [get\_fee\_bounds](#get_fee_bounds)
+  - [batch\_charge](#batch_charge)
+  - [get\_batch\_charge\_estimate](#get_batch_charge_estimate)
+  - [get\_active\_count](#get_active_count)
+  - [get\_subscriber\_count](#get_subscriber_count)
+  - [get\_subscriber\_at](#get_subscriber_at)
+  - [get\_subscriber\_page](#get_subscriber_page)
+  - [get\_active\_subscriber\_page](#get_active_subscriber_page)
+  - [clear\_subscriber\_index\_entry](#clear_subscriber_index_entry)
+  - [get\_merchant\_revenue](#get_merchant_revenue)
+  - [withdraw\_merchant\_revenue](#withdraw_merchant_revenue)
+  - [get\_merchant\_revenue\_history](#get_merchant_revenue_history)
+  - [clear\_merchant\_revenue\_history](#clear_merchant_revenue_history)
+  - [get\_merchant\_subscriber\_count](#get_merchant_subscriber_count)
+  - [get\_merchant\_sub\_count](#get_merchant_sub_count)
+  - [reset\_merchant\_revenue](#reset_merchant_revenue)
+  - [set\_daily\_limit](#set_daily_limit)
+  - [remove\_daily\_limit](#remove_daily_limit)
+  - [get\_daily\_limit](#get_daily_limit)
+  - [get\_daily\_spent](#get_daily_spent)
+  - [get\_day\_start](#get_day_start)
+  - [get\_daily\_limit\_status](#get_daily_limit_status)
+  - [get\_referral](#get_referrer)
+  - [get\_referrer](#get_referrer)
+  - [migrate](#migrate)
+  - [get\_schema\_version](#get_schema_version)
+  - [set\_metadata](#set_metadata)
+  - [get\_metadata](#get_metadata)
+  - [get\_subscription\_label](#get_subscription_label)
+  - [clear\_metadata](#clear_metadata)
+  - [get\_charge\_history](#get_charge_history)
+  - [get\_charge\_history\_detailed](#get_charge_history_detailed)
+  - [get\_protocol\_stats](#get_protocol_stats)
+  - [pause\_contract](#pause_contract)
+  - [unpause\_contract](#unpause_contract)
+  - [set\_initial\_admin](#set_initial_admin)
+  - [contract\_health\_check](#contract_health_check)
+  - [clear\_charge\_history](#clear_charge_history)
+  - [prune\_charge\_history](#clear_charge_history)
+  - [get\_charge\_history\_ttl](#get_charge_history_ttl)
+  - [get\_charge\_history\_page](#get_charge_history_page)
+  - [transfer\_subscription](#transfer_subscription)
+  - [validate\_subscription](#validate_subscription)
+  - [repair\_subscription](#repair_subscription)
+  - [Supplemental entrypoints](#supplemental-entrypoints)
 - [Units & Conversions](#units--conversions)
 - [Events Reference](#events-reference)
 - [Error Codes](#error-codes)
@@ -455,14 +561,20 @@ pub enum DataKey {
   SchemaVersion,
   SubscriptionMeta(Address),
   ChargeHistory(Address),
+  ChargeHistoryV2(Address),
+  MerchantProfile(Address),
   GlobalVolumeWindow,
   ContractPaused,
   MinInterval,
   MerchantRevenueHistory(Address),
+  MerchantRevenueAggregate(Address),
   SubscriberIndex(u64),
   SubscriberIndexSize,
   MerchantSubCount(Address),
   PendingGracePeriod,
+  MerchantGracePeriod(Address),
+  MinMerchantGracePeriod,
+  MaxMerchantGracePeriod,
 }
 ```
 
@@ -790,6 +902,74 @@ Nothing (`()`).
 
 Commits the pending WASM hash and clears the proposal. Auth: admin. Panics
 with `NoPendingProposal` when the proposal was cancelled or expired.
+### `create_plan`
+
+Publishes a merchant-defined subscription plan (issue #1600). See [PLAN-SUBSCRIPTIONS.md](architecture/PLAN-SUBSCRIPTIONS.md).
+
+```
+create_plan(env: Env, merchant: Address, plan_id: u64, amount: i128, interval: u64, token: Address) -> SubscriptionPlan
+```
+
+`SubscriptionPlan` has `merchant`, `plan_id`, `amount`, `interval`, `token`, `version` (1 at creation), `deprecated`, `created_at`, and `updated_at`.
+
+**Auth:** `merchant.require_auth()`.
+
+**Errors:** `PlanAlreadyExists` (63) if `(merchant, plan_id)` exists; otherwise the same term checks as `subscribe` (`AmountMustBePositive`, `AmountExceedsMaximum`, `IntervalMustBePositive`, `IntervalTooShort`, `IntervalExceedsMaximum`, `InvalidTokenAddress`, `MerchantNotWhitelisted`, `MerchantFrozen`, `ContractPaused`, `InvalidRecipient`). Emits `plan_created`.
+
+### `update_plan`
+
+```
+update_plan(env: Env, merchant: Address, plan_id: u64, amount: i128, interval: u64, token: Address) -> SubscriptionPlan
+```
+
+Replaces the plan's terms and increments `version`. Existing subscribers keep the terms and version they subscribed under. Deprecated plans cannot be updated.
+
+**Auth:** `merchant.require_auth()`. **Errors:** `PlanNotFound` (62), `PlanDeprecated` (64), and the same term checks as `create_plan`. Emits `plan_updated`.
+
+### `deprecate_plan`
+
+```
+deprecate_plan(env: Env, merchant: Address, plan_id: u64)
+```
+
+Blocks new subscribers and further updates. Existing subscriptions stay active and chargeable. Terminal and idempotent; emits `plan_deprecated` only on the first call.
+
+**Auth:** `merchant.require_auth()`. **Errors:** `PlanNotFound` (62).
+
+### `subscribe_to_plan`
+
+```
+subscribe_to_plan(env: Env, user: Address, merchant: Address, plan_id: u64)
+```
+
+Subscribes `user` using the plan's current `amount`, `interval`, and `token` from storage. The subscriber cannot pass different terms. Validations and side effects match `subscribe`, and the contract stores a `PlanBinding { merchant, plan_id, version }` readable with `get_subscription_plan`. Later plan updates do not change this subscription.
+
+**Auth:** `user.require_auth()`. **Errors:** `PlanNotFound` (62), `PlanDeprecated` (64), plus the `subscribe` validation and allowance errors. Emits `subscribed` and `plan_subscribed`.
+
+### `get_plan`
+
+```
+get_plan(env: Env, merchant: Address, plan_id: u64) -> Option<SubscriptionPlan>
+```
+
+Read-only lookup. No auth.
+
+### `get_subscription_plan`
+
+```
+get_subscription_plan(env: Env, user: Address) -> Option<PlanBinding>
+```
+
+Returns the plan version bound to `user`'s primary subscription, or `None` for a subscription created by `subscribe` or a user with no plan binding. No auth.
+### `subscribe_with_params`
+
+> Summary: This is the canonical subscription entrypoint. The legacy `subscribe`, `subscribe_with_metadata`, and `subscribe_with_end_conditions` methods remain available as wrappers.
+
+The canonical subscription entrypoint accepts a `SubscribeParams` contract
+type, combining the base subscription fields with optional trial, referral,
+fixed-term, and metadata settings. Existing `subscribe`,
+`subscribe_with_metadata`, and `subscribe_with_end_conditions` entrypoints
+remain available and delegate through this path.
 
 **Errors**
 
@@ -6613,6 +6793,7 @@ Documented notes: `ContractError::NoPendingProposal` (23) when no proposal was s
 **Events**
 
 - [`fee_committed`](./EVENTS.md#fee_committed)
+> Summary: Dry-run simulation of a `pay_per_use` call. Returns a PayPerUseSimResult variant indicating whether the pay-per-use would succeed or the reason it would fail (contract paused, amount limits, invalid/inactive/paused subscription, daily limit exceeded, or insufficient allowance). Performs no state writes.
 
 **Example**
 
@@ -7277,6 +7458,7 @@ pub fn get_daily_limit_status(env: Env, user: Address) -> DailyLimitStatus;
 | `user` | `Address` | — |
 
 **Returns**
+**What the grace period means:** After a billing interval elapses, keepers have a window of `grace_period` seconds in which to submit `charge()`. Concretely, `charge()` accepts a call only while `now` falls within `[next_charge_at, next_charge_at + grace_period]`. Calls that arrive after this window panic with `"grace period elapsed"`. In `batch_charge`, users whose grace window has closed are returned as `ChargeResult::GracePeriodElapsed` without aborting the batch. This getter returns the **contract-wide fallback**; a merchant can set a per-merchant override with [`set_merchant_grace_period`](#set_merchant_grace_period), and charge paths apply [`get_effective_grace_period`](#get_effective_grace_period).
 
 `DailyLimitStatus { limit: Option<i128>, spent: i128, day_start: Option<u64>, remaining: Option<i128> }` — the values of `get_daily_limit`, `get_daily_spent` and `get_day_start` read together, plus `remaining`, which is `None` when no limit is set and `max(limit - spent, 0)` otherwise.
 
@@ -7295,12 +7477,103 @@ None.
 **Events**
 
 None.
+**See also:** [`propose_grace_period`](#propose_grace_period) and [`commit_grace_period`](#commit_grace_period) to change this value (admin, two-step); [`get_effective_grace_period`](#get_effective_grace_period) for the value applied to a specific merchant's subscriptions; [`is_charge_due`](#is_charge_due) which incorporates the grace window into its result.
 
 **Example**
 
 ```bash
 soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_daily_limit_status --user <USER_ADDRESS>
 ```
+
+### `set_grace_period_bounds`
+
+> Summary: Admin-only: sets the allowed `[min_seconds, max_seconds]` range for per-merchant grace period overrides.
+
+Admin-only: sets the allowed inclusive range for per-merchant grace period overrides. Stored on instance as `DataKey::MinMerchantGracePeriod` / `DataKey::MaxMerchantGracePeriod`.
+
+```
+set_grace_period_bounds(env: Env, min_seconds: u64, max_seconds: u64)
+```
+
+| Name          | Type  | Description                                            |
+| ------------- | ----- | ------------------------------------------------------ |
+| `min_seconds` | `u64` | Inclusive minimum grace period a merchant may set.    |
+| `max_seconds` | `u64` | Inclusive maximum; must be `<= u64::MAX / 2`.          |
+
+**Auth:** admin only.
+
+**Returns:** `()`.
+
+**Errors:** `ContractErrorExt::InvalidGracePeriodBounds` (64) if `min_seconds > max_seconds` or `max_seconds > u64::MAX / 2`. Defaults are `(0, u64::MAX / 2)`. Existing merchant overrides are not modified when bounds change; merchants must update or clear them to fall inside the new range. Emits `grace_period_bounds_set`.
+
+```bash
+soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testnet -- set_grace_period_bounds --min_seconds 0 --max_seconds 86400
+```
+
+### `get_grace_period_bounds`
+
+> Summary: Returns the configured `(min_seconds, max_seconds)` merchant grace period bounds, defaulting to `(0, u64::MAX / 2)`.
+
+Read-only view. Returns the configured `(min_seconds, max_seconds)` bounds, defaulting to `(0, u64::MAX / 2)`.
+
+```
+get_grace_period_bounds(env: Env) -> (u64, u64)
+```
+
+**Auth:** none.
+
+**Storage read:** `DataKey::MinMerchantGracePeriod` and `DataKey::MaxMerchantGracePeriod` in instance storage.
+
+### `set_merchant_grace_period`
+
+> Summary: Merchant-authenticated: sets or clears a per-merchant grace period override. `Some(seconds)` must be within the configured bounds; `None` clears the override so charges fall back to the contract-wide value.
+
+Merchant-authenticated: sets or clears a per-merchant grace period override. `Some(seconds)` must be within the admin-configured bounds; `None` removes the override so charges fall back to the contract-wide grace period.
+
+```
+set_merchant_grace_period(env: Env, merchant: Address, seconds: Option<u64>)
+```
+
+| Name       | Type             | Description                                                        |
+| ---------- | ---------------- | ------------------------------------------------------------------ |
+| `merchant` | `Address`        | Merchant whose subscriptions use the override. Must authorize.     |
+| `seconds`  | `Option<u64>`    | Override in seconds, or `None` to clear and inherit the global value. |
+
+**Auth:** `merchant.require_auth()`.
+
+**Returns:** `()`.
+
+**Errors:** `ContractError::ContractPaused` (18) while the contract is paused; `ContractErrorExt::MerchantGracePeriodOutOfBounds` (65) when `Some(seconds)` is outside [`get_grace_period_bounds`](#get_grace_period_bounds). Emits `merchant_grace_period_set` with the merchant and the new `Option<u64>` value. Stored in persistent storage under `DataKey::MerchantGracePeriod(merchant)`.
+
+```bash
+soroban contract invoke --id <CONTRACT_ID> --source <MERCHANT_KEY> --network testnet -- set_merchant_grace_period --merchant <MERCHANT_ADDRESS> --seconds 3600
+```
+
+### `get_merchant_grace_period`
+
+> Summary: Returns the merchant's stored grace period override, or `None` when the merchant inherits the contract-wide grace period.
+
+Read-only view. Returns the merchant's stored override, or `None` when the merchant inherits the contract-wide grace period.
+
+```
+get_merchant_grace_period(env: Env, merchant: Address) -> Option<u64>
+```
+
+**Auth:** none.
+
+### `get_effective_grace_period`
+
+> Summary: Returns the grace period applied to charges for `merchant`: its override when set, otherwise the contract-wide `get_grace_period()` value.
+
+Read-only view. Returns the grace period applied to charges for `merchant`: its override when set, otherwise the contract-wide `get_grace_period()` value. Single charges, batch charges, dry-run estimates/simulations, `is_charge_due`, health checks, keeper batch selection, and resume lapse checks all use this value per subscription merchant.
+
+```
+get_effective_grace_period(env: Env, merchant: Address) -> u64
+```
+
+**Auth:** none.
+
+**See also:** [`get_grace_period`](#get_grace_period), [`get_merchant_grace_period`](#get_merchant_grace_period), [`set_merchant_grace_period`](#set_merchant_grace_period).
 
 ---
 
@@ -7396,6 +7669,12 @@ soroban contract invoke --id <CONTRACT_ID> --source <PENDING_KEY> --network test
 ### `get_pending_admin`
 
 > Summary: Returns the proposed admin address awaiting `accept_admin()`, or `None` if there is no pending transfer.
+> Summary: Sets the minimum recurring and pay-per-use amount, in token base units. The floor must be positive and no greater than the pay-per-use maximum.
+
+Admin-only. Sets the contract-wide minimum recurring and pay-per-use amount in
+token base units. The configured value must be positive and no greater than
+`MAX_AMOUNT`, the pay-per-use ceiling. This one floor applies uniformly across
+tokens; token-specific decimals and minimums are not inferred.
 
 **Signature**
 
@@ -7410,6 +7689,10 @@ None.
 **Returns**
 
 `Option<Address>`.
+> Summary: Returns the configured minimum payment amount, in token base units. Defaults to 1 when unset.
+
+Read-only view. Returns the current minimum amount in token base units.
+Defaults to `1` when unset.
 
 **Authorization**
 
@@ -8437,6 +8720,25 @@ pub fn set_paused_as_with_reason(env: Env, actor: Address, paused: bool, reason:
 ```
 
 **Parameters**
+### `get_charge_history_detailed`
+
+```
+get_charge_history_detailed(env: Env, user: Address) -> Vec<ChargeRecord>
+```
+
+Auth: none.
+
+Returns: `Vec<ChargeRecord>`, the subscriber's most recent charges (at most 12, oldest first). Each `ChargeRecord` is `{ timestamp: u64, amount: i128, fee: i128 }`: the ledger timestamp, the gross amount charged, and the protocol fee booked for that charge.
+
+For subscribers still on the legacy timestamp-only schema, or for entries converted by the v4 → v5 migration, `amount` and `fee` are `0` because those values were never stored. `get_charge_history` and `get_charge_history_page` continue to return timestamps only.
+
+CLI example:
+
+```bash
+soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_charge_history_detailed --user <USER_ADDRESS>
+```
+
+### `get_protocol_stats`
 
 | Name | Type | Description |
 | --- | --- | --- |
@@ -8477,12 +8779,18 @@ soroban contract invoke --id <CONTRACT_ID> --source <OPERATOR_OR_ADMIN_KEY> --ne
 ### `is_contract_paused`
 
 > Summary: Returns whether the contract is currently paused.
+> Summary: Pauses the contract with an optional reason, capped at `MAX_PAUSE_REASON_BYTES` bytes. The reason is recorded with the acting admin and ledger timestamp, returned by `get_pause_reason`, and included in the `contract_paused` event payload.
+
+```
+pause_contract_with_reason(env: Env, reason: Option<String>)
+```
 
 **Signature**
 
 ```rust
 pub fn is_contract_paused(env: Env) -> bool;
 ```
+`reason` is optional (`null` to omit) and must be at most 128 bytes; longer values fail with `PauseReasonTooLong` (64). On success the reason, acting admin, and ledger timestamp are stored as instance state, returned by [`get_pause_reason`](#get_pause_reason), and included in the `contract_paused` event payload.
 
 **Parameters**
 
@@ -8505,6 +8813,11 @@ See the summary above.
 None.
 
 **Events**
+> Summary: Returns the reason supplied for the current contract pause, or `None` when the contract is unpaused or the pause had no reason.
+
+```
+get_pause_reason(env: Env) -> Option<String>
+```
 
 None.
 
@@ -8683,7 +8996,7 @@ pub fn get_charge_history_page(
 
 #### Pagination Guide
 
-`ChargeHistory(user)` is a `Vec<u64>` of up to 12 charge timestamps, stored **oldest → newest**. Every successful `charge()` appends a timestamp; once the vector holds 12 entries, the next append drops entry `0` (the oldest) before pushing the new one. In other words, storage itself is the ring buffer — `get_charge_history_page` slices whatever is currently in it (in ascending or descending order). There is no separate "total charge count" stored anywhere; the longest history you can ever page through is 12 entries, because older charges are physically gone.
+Schema v5 stores charge history under `ChargeHistoryV2(user)` as a `Vec<ChargeRecord>` of up to 12 entries, stored **oldest → newest**. Every successful `charge()` appends `{ timestamp, amount, fee }`; once the vector holds 12 entries, the next append drops entry `0` (the oldest) before pushing the new one. Legacy `ChargeHistory(user)` (`Vec<u64>` timestamps) is still read for unmigrated subscribers, mapped to records with `amount = 0, fee = 0`, and is removed by the v4 → v5 migration or the next charge. `get_charge_history` / `get_charge_history_page` project these records to timestamps; `get_charge_history_detailed` returns the records. In other words, storage itself is the ring buffer — paging slices whatever is currently in it (in ascending or descending order). There is no separate "total charge count" stored anywhere; the longest history you can ever page through is 12 entries, because older charges are physically gone.
 
 **Slicing algorithm (from [`subscription_history.rs`](../contract/src/subscription_history.rs)):**
 
@@ -8840,6 +9153,78 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- \
 ```rust
 pub fn get_charge_history_ttl(env: Env, user: Address) -> u32;
 ```
+repair_subscription(env: Env, user: Address) -> u32
+```
+
+**Auth:** Contract admin only (`require_admin`).
+
+**Returns:** Count of fixed inconsistencies (also emitted in the `subscription_repaired` event).
+
+**Event emitted**
+
+| Event name              | Topic                                     | Data                         |
+| ----------------------- | ----------------------------------------- | ---------------------------- |
+| `subscription_repaired` | `("subscription_repaired", user_address)` | `fixed_inconsistencies: u32` |
+
+**Frontend authorization:** The repair button is enabled only when the connected Freighter wallet matches the on-chain admin returned by `get_admin`.
+
+---
+
+### Supplemental entrypoints
+
+The following contract methods are smaller configuration, lookup, maintenance, or compatibility entrypoints. They are listed here explicitly so every public entrypoint is represented in the reference.
+
+| Function | Authorization | Purpose |
+| --- | --- | --- |
+| `get_max_batch_size` | None | Reads the configured/default maximum batch size. |
+| `set_merchant_profile` | Merchant | Sets or replaces the merchant's optional on-chain profile. |
+| `get_merchant_profile` | None | Returns the merchant's on-chain profile, or `None` if not set. |
+| `set_max_batch_size` | Admin | Sets the batch-size override, subject to the protocol ceiling. |
+| `get_max_whitelist_batch_size` | None | Reads the whitelist batch-size limit. |
+| `set_max_whitelist_batch_size` | Admin | Sets the whitelist batch-size override, subject to its ceiling. |
+| `get_contract_config` | None | Returns the contract's configuration snapshot. |
+| `bump_subscription` | None | Extends the storage TTL for one subscription. |
+| `batch_extend_subscription_ttl` | None | Extends storage TTLs for the supplied subscriptions. |
+| `pay_per_use_to` | User | Makes a pay-per-use payment to the specified recipient. |
+| `get_subscription_age` | None | Returns the subscription's age in seconds, or `None` if absent. |
+| `extend_trial` | User | Extends the caller's trial by the requested number of seconds. |
+| `cancel_and_refund_prorated` | User and merchant | Cancels a subscription and transfers the prorated refund. |
+| `batch_pause_subscriptions` | Admin | Pauses the supplied subscriptions, subject to the batch cap. |
+| `batch_cancel` | Admin | Cancels the supplied subscriptions and returns per-user results. |
+| `get_pending_admin` | None | Returns the proposed admin awaiting acceptance. |
+| `clear_fee` | Admin | Removes the configured protocol fee collector and rate. |
+| `get_fee_collector` | None | Returns the protocol fee collector, if configured. |
+| `get_total_protocol_fees` | None | Returns cumulative protocol fees collected. |
+| `whitelist_batch_add` | Admin | Adds merchants to the whitelist in a bounded batch. |
+| `whitelist_batch_remove` | Admin | Removes merchants from the whitelist in a bounded batch. |
+| `get_whitelist_page` | None | Returns a bounded page of whitelisted merchants. |
+| `get_whitelist_size` | None | Returns the number of indexed whitelist entries. |
+| `get_merchant_page` | None | Returns a bounded page of indexed merchants. |
+| `get_merchant_statuses` | None | Returns whitelist/frozen status for the supplied merchants. |
+| `set_merchant_fee_recipient` | Merchant | Sets the merchant's custom protocol-fee recipient. |
+| `get_merchant_fee_recipient` | None | Reads a merchant's custom protocol-fee recipient, if set. |
+| `get_merchant_freeze_reason` | None | Returns a merchant's recorded freeze reason, if any. |
+| `set_merchant_profile` | Merchant | Sets or replaces the merchant's optional on-chain profile. |
+| `get_merchant_profile` | None | Returns the merchant's on-chain profile, if set. |
+| `get_merchant_revenue_day_page` | None | Returns a bounded page of daily merchant revenue. |
+| `get_next_charge_batch` | None | Returns the next page of charge-eligible subscribers for a keeper. |
+| `extend_subscriber_index_ttl` | Admin | Extends storage TTLs for the subscriber index. |
+| `extend_merchant_state_ttl` | Admin | Extends storage TTLs for indexed merchant state. |
+| `withdraw_merchant_revenue` | Merchant | Transfers the merchant's available revenue to its account. |
+| `get_merchant_revenue_summary` | None | Returns the merchant's running aggregate revenue summary in O(1) time. Legacy merchants without an aggregate are lazily backfilled on the first read. |
+| `get_subscription_health` | None | Returns health indicators for a subscriber's subscription. |
+| `get_merchant_sub_counts` | None | Returns subscriber counts for multiple merchants. |
+| `get_referral` | None | Compatibility alias for `get_referrer`. |
+| `get_charge_history_count` | None | Returns the number of retained charge entries. |
+| `get_charge_history_detailed` | None | Returns retained charge records with timestamp, gross amount and protocol fee. |
+| `prune_charge_history` | Admin | Clears a subscriber's charge history. |
+| `get_global_volume_cap` | None | Returns the effective global hourly volume cap. |
+| `get_global_volume_window` | None | Returns accumulated volume and the current window start. |
+| `set_global_volume_cap` | Admin | Sets or removes the global hourly volume-cap override. |
+| `get_subscription_token` | None | Returns the token used by a subscriber's subscription. |
+| `get_subscriber_merchant` | None | Returns only the merchant address for a subscriber. |
+
+---
 
 **Parameters**
 
@@ -9039,11 +9424,18 @@ None.
 
 ```bash
 soroban contract invoke --id <CONTRACT_ID> --network testnet -- contract_health_check
+> Summary: Pauses or unpauses as the named operator/admin.
+
 ```
 
 ---
 
 ## Documented but not present in the contract
+> Summary: Pauses or unpauses as the named operator/admin, with an optional reason used only when `paused` is `true`.
+
+```
+set_paused_as_with_reason(env: Env, actor: Address, paused: bool, reason: Option<String>)
+```
 
 The two entries below were part of the previous revision of this file but have no matching `pub fn` in `contract/src/lib.rs` (the repository has no `validate_subscription`, `repair_subscription` or `SubscriptionValidationReport` outside the frontend and these docs, and no `subscription_repaired` event is emitted). They are kept so the information is not lost, and are not callable on the current contract. The frontend (`frontend/src/services/`) still builds invocations for them.
 

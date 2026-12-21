@@ -25,3 +25,10 @@ scrape_configs:
           - "keeper:9091"
     metrics_path: /metrics
     scrape_interval: 15s
+
+  - job_name: "payflow-metrics"
+    static_configs:
+      - targets:
+          - "metrics:9090"
+    metrics_path: /metrics
+    scrape_interval: 15s

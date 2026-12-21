@@ -81,9 +81,16 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 59   | `InvalidOperatorAddress`    | Validation   | Operator cannot be the contract itself |
 | 60   | `PauseExceedsMaxDuration`   | Limit / timing | `pause_until` expiry is more than `max_pause_seconds` away |
 | 61   | `InvalidEndCondition`       | Validation   | `subscribe_with_end_conditions` with `max_cycles = 0` or `end_at` not in the future |
+| 62   | `PlanNotFound`              | State        | No plan exists for `(merchant, plan_id)` |
+| 63   | `PlanAlreadyExists`         | State        | `create_plan` reuses an existing `(merchant, plan_id)` |
+| 64   | `PlanDeprecated`            | State        | `subscribe_to_plan` or `update_plan` targets a deprecated plan |
 | 62   | `AmountBelowMinimum`        | Validation   | Recurring or pay-per-use amount below the configured floor |
-| 62   | `PauseReasonTooLong`        | Validation   | Contract pause reason > 128 bytes |
 | 63   | `PendingProposalExpired`    | State        | `commit_fee` after the pending fee proposal's TTL elapsed |
+| 64   | `InvalidGracePeriodBounds`  | Validation   | `set_grace_period_bounds` with `min > max` or `max > u64::MAX / 2` |
+| 65   | `MerchantGracePeriodOutOfBounds` | Validation | `set_merchant_grace_period` outside admin-configured bounds |
+| 64   | `PauseReasonTooLong`        | Validation   | Contract pause reason > 128 bytes |
+| 65   | `MerchantNameTooLong`       | Validation   | `set_merchant_profile` display name longer than 64 bytes |
+| 66   | `MerchantMetadataHashTooLong` | Validation | `set_merchant_profile` metadata hash longer than 128 bytes |
 
 ## ContractError / ContractErrorExt split
 
@@ -1066,19 +1073,52 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 1. Use `max_cycles >= 1` and an `end_at` later than the current ledger time.
 2. Call `subscribe_with_end_conditions` again.
 
-### 62 — `PauseReasonTooLong`
+### 62 — `PlanNotFound`
 
 | Field               | Detail |
 | ------------------- | ------ |
-| **When it occurs**  | `pause_contract_with_reason` or `set_paused_as_with_reason(..., paused = true)` receives a `Some(reason)` longer than `MAX_PAUSE_REASON_BYTES` (128 bytes). |
-| **Immediate cause** | The optional operator reason would exceed the same byte length cap as a merchant freeze reason. |
+| **When it occurs**  | `subscribe_to_plan`, `update_plan`, or `deprecate_plan` is called for a `(merchant, plan_id)` with no stored plan. |
+| **Immediate cause** | The plan ID is wrong, the merchant address is wrong, or the plan entry has archived. |
 
 **Recovery steps**
 
-1. Shorten the reason to at most 128 bytes (UTF-8 byte length, not character count).
-2. Resubmit the pause call, or pass `null` to omit the reason.
+1. Read the plan with `get_plan(merchant, plan_id)` to confirm the ID and merchant.
+2. Ask the merchant to publish the plan, or subscribe with `subscribe`.
 
-**Prevention:** Keep incident notes in the incident record and pass only a short summary on-chain; `get_pause_reason` returns the stored reason.
+### 63 — `PlanAlreadyExists`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `create_plan` is called with a `(merchant, plan_id)` that already has a record, including a deprecated one. |
+| **Immediate cause** | Plan IDs are unique per merchant and are never reused. |
+
+**Recovery steps**
+
+1. Read the existing plan with `get_plan`.
+2. Choose a new `plan_id`, or update the existing plan with `update_plan` if it is active.
+
+### 64 — `PlanDeprecated`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `subscribe_to_plan` or `update_plan` targets a plan that `deprecate_plan` has retired. |
+| **Immediate cause** | The merchant stopped new subscribers or changes for this plan ID. Existing subscriptions keep their terms and keep charging. |
+
+**Recovery steps**
+
+1. Read the plan with `get_plan` and check `deprecated`.
+2. Subscribe to a newer plan ID from the same merchant, or use `subscribe`.
+### 62 — `AmountBelowMinimum`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | A recurring amount or pay-per-use payment is below the configured `get_min_amount()` floor. |
+| **Immediate cause** | The amount is lower than the administrator-configured contract-wide minimum (default: 1 token base unit). |
+
+**Recovery steps**
+
+1. Read `get_min_amount()` and submit an amount at least that large.
+2. For an existing subscription, ask the admin to update its recurring amount if it should meet a newly raised floor.
 
 ### 63 — `PendingProposalExpired`
 
@@ -1095,19 +1135,67 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 
 **Prevention:** Do not stage a fee proposal until the collector, bps, and bounds review are ready. Re-proposing overwrites the marker and restarts the TTL window.
 
----
-
-### 62 — `AmountBelowMinimum`
+### 64 — `PauseReasonTooLong`
 
 | Field               | Detail |
 | ------------------- | ------ |
-| **When it occurs**  | A recurring amount or pay-per-use payment is below the configured `get_min_amount()` floor. |
-| **Immediate cause** | The amount is lower than the administrator-configured contract-wide minimum (default: 1 token base unit). |
+| **When it occurs**  | `pause_contract_with_reason` or `set_paused_as_with_reason(..., paused = true)` receives a `Some(reason)` longer than `MAX_PAUSE_REASON_BYTES` (128 bytes). |
+| **Immediate cause** | The optional operator reason would exceed the same byte length cap as a merchant freeze reason. |
 
 **Recovery steps**
 
-1. Read `get_min_amount()` and submit an amount at least that large.
-2. For an existing subscription, ask the admin to update its recurring amount if it should meet a newly raised floor.
+1. Shorten the reason to at most 128 bytes (UTF-8 byte length, not character count).
+2. Resubmit the pause call, or pass `null` to omit the reason.
+
+**Prevention:** Keep incident notes in the incident record and pass only a short summary on-chain; `get_pause_reason` returns the stored reason.
+
+### 65 — `MerchantNameTooLong`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `set_merchant_profile` is called with a display name longer than 64 bytes. |
+| **Immediate cause** | The profile name exceeds `MAX_MERCHANT_NAME_LEN`. |
+
+**Recovery steps**
+
+1. Shorten the display name to 64 bytes or fewer.
+2. Call `set_merchant_profile` again.
+
+### 66 — `MerchantMetadataHashTooLong`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `set_merchant_profile` is called with a metadata hash longer than 128 bytes. |
+| **Immediate cause** | The metadata hash exceeds `MAX_MERCHANT_METADATA_HASH_LEN`. |
+
+**Recovery steps**
+
+1. Shorten the metadata pointer (for example, use a hash or short URL) to 128 bytes or fewer.
+2. Call `set_merchant_profile` again.
+
+### 64 — `InvalidGracePeriodBounds`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `set_grace_period_bounds` is called with `min_seconds > max_seconds` or a `max_seconds` above `u64::MAX / 2`. |
+| **Immediate cause** | The admin-configured merchant override range is inverted or too large for overflow-safe grace math. |
+
+**Recovery steps**
+
+1. Read the current range with `get_grace_period_bounds`.
+2. Pass an inclusive range with `min_seconds <= max_seconds <= u64::MAX / 2`.
+
+### 65 — `MerchantGracePeriodOutOfBounds`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `set_merchant_grace_period` is called with `Some(seconds)` outside the admin-configured bounds. |
+| **Immediate cause** | The merchant requested a grace period below the minimum or above the maximum allowed. |
+
+**Recovery steps**
+
+1. Read the allowed range with `get_grace_period_bounds`.
+2. Retry with a value inside the range, or pass `None` to clear the override and inherit the contract-wide grace period.
 
 ---
 
@@ -1117,7 +1205,8 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 | -------------- | ------------------------------------------------------------ | ----------------------------- |
 | Auth / access  | 8, 10, 22, 57                                                | User + admin                  |
 | State          | 1, 4, 5, 7, 16, 17, 18, 21, 23, 24, 30, 36, 41, 42, 44, 45, 50, 51, 52, 56, 58, 63 | Deployer, user, admin, keeper |
-| Validation     | 2, 3, 11, 12, 13, 14, 19, 26, 27, 29, 32, 33, 34, 35, 38, 39, 46, 47, 48, 53, 54, 55, 59, 61, 62 | Client / admin tooling   |
+| Validation     | 2, 3, 11, 12, 13, 14, 19, 26, 27, 29, 32, 33, 34, 35, 38, 39, 46, 47, 48, 53, 54, 55, 59, 61, 62, 64, 65 | Client / admin tooling   |
+| Validation     | 2, 3, 11, 12, 13, 14, 19, 26, 27, 29, 32, 33, 34, 35, 38, 39, 46, 47, 48, 53, 54, 55, 59, 61, 62, 64, 65, 66 | Client / admin tooling   |
 | Limit / timing | 6, 9, 15, 20, 25, 28, 40, 49, 60                             | Keeper + user                 |
 
 ---

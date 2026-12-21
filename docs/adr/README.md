@@ -11,6 +11,7 @@ Short records of design decisions that shape PayFlow, with the reason behind eac
 | [0003](0003-SQLITE-FOR-THE-INDEXER.md) | Use embedded SQLite as the indexer's default store | Accepted |
 | [0004](0004-SPLIT-THE-ERROR-ENUM-AT-50-CASES.md) | Split the error enum at Soroban's 50-case limit | Accepted |
 | [0005](0005-KEEP-CONTRACT-SPEC-DOCS-SHORT.md) | Keep contract spec docs short to stay under the WASM size limit | Accepted |
+| [0006](0006-MERCHANT-DEFINED-SUBSCRIPTION-PLANS.md) | Store merchant-defined subscription plans as separate entries | Proposed |
 
 Records 0001–0005 were written in December 2026 to capture decisions that were already in the code. Their dates are the date of writing, not of the original decision.
 

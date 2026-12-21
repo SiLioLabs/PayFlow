@@ -120,6 +120,12 @@ Start here. Documents are grouped by what you are trying to do; every Markdown f
   - [Pause lifecycle](architecture/PAUSE-LIFECYCLE.md)
   - [`batch_charge` estimate vs live execution](architecture/BATCH-ESTIMATE-VS-LIVE.md)
 - [Architecture Decision Records](adr/README.md) — why key design choices were made
+- Design notes (each carries an implementation status line):
+  - [Fee bounds validation](design/FEE-BOUNDS-VALIDATION.md) — partly implemented
+  - [Global volume check ordering](design/GLOBAL-VOLUME-CHECK-ORDERING.md) — implemented
+  - [Keeper health endpoints](design/KEEPER-HEALTH-ENDPOINTS.md) — partly implemented
+  - [Correlation IDs for keeper and indexer logs](design/CORRELATION-IDS.md) — partly implemented
+  - [Post-deploy smoke tests](design/POST-DEPLOY-SMOKE-TESTS.md) — partly implemented
 
 ## Running the keeper and operating a deployment
 
@@ -140,6 +146,7 @@ Start here. Documents are grouped by what you are trying to do; every Markdown f
 - [Frontend architecture guide](FRONTEND.md)
 - [Frontend component reference](FRONTEND-COMPONENTS.md)
 - [Frontend component inventory](frontend/COMPONENTS.md)
+- [UI design (Figma)](frontend/UI-DESIGN.md)
 
 ## Security
 
@@ -173,8 +180,7 @@ These checks keep the docs in sync with the code. Run them from the repository r
 | `node scripts/check-quicklinks.mjs` | The quick-link table in [scripts/README.md](../scripts/README.md) points at the correct heading anchors. |
 | `node scripts/check-error-codes.mjs` | [ERROR-CODES.md](ERROR-CODES.md) lists every code in `contract/src/errors.rs`, with no duplicates. |
 | `npm run check:contract-api` | [API.md](API.md) references every public `pub fn` in `contract/src/lib.rs`. |
-| `cd scripts && npx tsx lint-duplicates.ts` (or `npm run lint:duplicates`) | Every script under `scripts/` parses and has no duplicate declarations or object keys (baseline in `scripts/.duplicate-lint-baseline.json`). |
-| `cd scripts && node lint-duplicates.mjs` | No `.ts` file under `scripts/` has two non-type imports from the same module. |
+| `cd scripts && npm run lint:duplicates` | Every script under `scripts/` parses and has no duplicate declarations, object keys, JSON keys, or duplicate value imports (baseline in `scripts/.duplicate-lint-baseline.json`). |
 | `npm run check:env-docs` | Generated environment-table sections and `scripts/.env.example` match the Zod `ConfigSchema`. |
 
 Copy-paste all of the root-level checks at once:

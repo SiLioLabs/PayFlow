@@ -442,24 +442,29 @@ Address // referrer address
 
 ## Grace Period Behavior
 
-**Global Configuration:** `DataKey::GracePeriod` (instance storage)
+**Global Configuration:** `DataKey::GracePeriod` (instance storage) is the contract-wide fallback, changed with `propose_grace_period` / `commit_grace_period`.
+
+**Per-Merchant Override:** `DataKey::MerchantGracePeriod(merchant)` (persistent storage) is optional. A merchant sets or clears it with `set_merchant_grace_period(merchant, Option<u64>)` (merchant auth, blocked while paused). `Some(seconds)` must fall inside the admin-configured inclusive bounds stored in `DataKey::MinMerchantGracePeriod` / `DataKey::MaxMerchantGracePeriod` (default `(0, u64::MAX / 2)`), set with `set_grace_period_bounds(min_seconds, max_seconds)` and read with `get_grace_period_bounds()`. Out-of-bounds values fail with `MerchantGracePeriodOutOfBounds` (65); invalid bounds fail with `InvalidGracePeriodBounds` (64).
+
+**Effective Value:** `get_effective_grace_period(merchant)` returns the merchant override when present, otherwise the contract-wide grace period. Every charge path, dry-run/estimate, health/due view, keeper batch filter, and resume lapse check uses this effective value for the subscription's merchant.
 
 **Effect on State Transitions:**
 
-- **When `grace_period == 0` (default):**
+- **When the effective grace period == 0:**
   - No grace period enforcement
   - `charge()` succeeds as long as `current_time >= last_charged + interval`
   - No `GracePeriodElapsed` error possible
 
-- **When `grace_period > 0`:**
-  - Valid charge window: `[last_charged + interval, last_charged + interval + grace_period]`
+- **When the effective grace period > 0:**
+  - Valid charge window: `[last_charged + interval, last_charged + interval + effective_grace_period]`
   - Before window: `IntervalNotElapsed` error
   - After window: `GracePeriodElapsed` error
 
 **State Integrity:**
 
 - Grace period changes do not retroactively affect existing subscriptions
-- Each `charge()` call evaluates grace period against the current global setting
+- Each `charge()` call evaluates the current effective grace period (merchant override, or global fallback) at charge time
+- Changing bounds does not rewrite existing merchant overrides
 
 ---
 
@@ -587,7 +592,7 @@ sub.active = false;
 2. `active == true` — enforced via `assert!`
 3. `paused == false` — enforced via `assert!`
 4. `current_time >= last_charged + interval` — enforced via `ContractError::IntervalNotElapsed`
-5. If `grace_period > 0`, `current_time <= last_charged + interval + grace_period` — enforced via `ContractError::GracePeriodElapsed`
+5. If the effective grace period (merchant override or global fallback) is `> 0`, `current_time <= last_charged + interval + effective_grace_period` — enforced via `ContractError::GracePeriodElapsed`
 6. Global volume cap not exceeded — enforced via `ContractError::GlobalVolumeExceeded`
 
 ### On Pay-Per-Use
@@ -694,6 +699,8 @@ blocked row and each exit path.
 | `clear_subscriber_index_entry` | Allowed | Not guarded by the pause. |
 | `commit_fee` | Allowed | Not guarded by the pause. |
 | `commit_grace_period` | Allowed | Not guarded by the pause. |
+| `set_grace_period_bounds` | Allowed | Admin configuration only. Moves no funds. |
+| `set_merchant_grace_period` | **Blocked** (`ContractPaused`, 18) | Changes charge eligibility for the merchant's subscriptions. Waits for unpause. |
 | `commit_upgrade` | Allowed | Not guarded by the pause. |
 | `extend_merchant_state_ttl` | Allowed | Not guarded by the pause. |
 | `extend_subscriber_index_ttl` | Allowed | Not guarded by the pause. |
@@ -743,6 +750,18 @@ blocked row and each exit path.
 **Current implementation:** the guard is `ensure_contract_not_paused` in `contract/src/lib.rs`,
 reached directly or through `subscribe_inner`, `pay_per_use_inner` and `charge_inner`.
 
+### Merchant freeze matrix
+
+Merchant freeze is a separate, per-merchant gate (`DataKey::MerchantFrozen`), not a
+contract pause. It blocks only **new** subscriptions: `subscribe`,
+`subscribe_with_metadata`, `subscribe_with_end_conditions`, and `subscribe_additional`
+panic with `MerchantFrozen` (22). Existing subscribers keep charging, paying per use,
+pausing, cancelling, and refunding; the merchant can still withdraw revenue and change
+its own settings. `batch_cancel` still cancels and returns `CancelResult::MerchantFrozen`.
+Read-only getters are never blocked. The full per-entrypoint table and the test matrix
+in `contract/src/test/test_freeze_matrix.rs` are documented in
+[`docs/architecture/MERCHANT-FREEZE.md`](../architecture/MERCHANT-FREEZE.md).
+
 ---
 
 ## Summary of State Flags
@@ -769,6 +788,9 @@ reached directly or through `subscribe_inner`, `pay_per_use_inner` and `charge_i
 | `Referral(user)`         | `Address`            | Persistent | Not extended by charge    |
 | `ActiveCount`            | `u64`                | Instance   | Contract lifetime         |
 | `GracePeriod`            | `u64`                | Instance   | Contract lifetime         |
+| `MinMerchantGracePeriod` | `u64`                | Instance   | Contract lifetime         |
+| `MaxMerchantGracePeriod` | `u64`                | Instance   | Contract lifetime         |
+| `MerchantGracePeriod(merchant)` | `u64`         | Persistent | ~90 days, refreshed on set |
 | `GlobalVolumeWindow`     | `GlobalVolumeWindow` | Instance   | Contract lifetime         |
 | `ContractPaused`         | `bool`               | Instance   | Contract lifetime         |
 

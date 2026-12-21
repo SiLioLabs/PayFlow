@@ -56,19 +56,22 @@ gitleaks detect --config .gitleaks.toml --verbose
 # Scan staged changes (pre-commit)
 gitleaks protect --staged --config .gitleaks.toml --verbose
 
+# Scan staged changes without gitleaks
+npm run secrets:scan
+
 # Scan specific commits
 gitleaks detect --log-opts="--all" --config .gitleaks.toml
 ```
 
 ### Pre-commit Hook
 
-The repository includes a pre-commit hook at `.husky/pre-commit-secret-scan` that automatically runs gitleaks. To enable:
+The repository includes a pre-commit hook at `.husky/pre-commit-secret-scan` that runs gitleaks when installed, otherwise it uses the built-in Node scanner. To enable:
 
 ```bash
 npm install  # Installs husky and sets up git hooks
 ```
 
-If gitleaks is not installed, the hook will warn but allow the commit (run `gitleaks detect` manually before pushing).
+The Node fallback checks staged files for Stellar secret keys, configured API-key patterns, `.env` files, and testnet account files. Example and template paths are allowlisted in `.gitleaks.toml`. Gitleaks also includes its broader built-in rule set, so install it when available.
 
 ## Best Practices
 
@@ -119,7 +122,7 @@ If secrets are accidentally committed:
 ## Local Security Checks
 
 Before pushing, run these locally:
-- Secret scanning with `gitleaks detect` (the pre-commit hook runs it when gitleaks is installed)
+- Secret scanning with `npm run secrets:scan` (staged changes); use `gitleaks detect` for a full-repository scan
 - Make sure `testnet-accounts.json` is not in committed files
 - Dependency audits: `npm audit` in `frontend/` and `scripts/`, `cargo audit` in `contract/` and `vesting/`
 

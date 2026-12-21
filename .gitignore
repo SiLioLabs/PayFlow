@@ -212,3 +212,6 @@ data/testnet-accounts.json
 # Files written by tests/tools at runtime (tests now use temp dirs; safety net)
 scripts/data/merchants.jsonl
 scripts/data/test-dlq.jsonl
+
+# Default output of scripts/deploy-pipeline.ts (--summary-out); a run artifact, not a deployment record
+/deploy-summary.json
