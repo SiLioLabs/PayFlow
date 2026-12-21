@@ -15,7 +15,7 @@ It contains everything the indexer needs: the `events` and `meta` tables (includ
 
 ## Prerequisites
 
-- Node 22+ and `npm ci` in `scripts/` (uses `node:sqlite`).
+- Node.js 22.13.0+ and `npm ci` in `scripts/` (uses `node:sqlite`).
 - Read access to the database and write access to the backup/destination directories.
 - Enough free disk for the database plus a safety copy of the one being replaced.
 - For restores: the ability to stop the indexer and any API/reader processes (`indexer-api.ts`, dashboards).

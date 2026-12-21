@@ -200,8 +200,9 @@ scripts/
 ├── soroban-admin.ts
 ├── Dockerfile
 ├── docker-compose.yml
-├── grafana-dashboard.json
-├── grafana-dashboard-keeper-fees.json
+├── grafana/
+│   ├── dashboards/          # Provisioned dashboard JSON source files
+│   └── provisioning/        # Grafana providers and datasource configuration
 ├── __tests__/               # Vitest (deploy-pipeline, merchant queries, …)
 ├── data/                    # Benchmarks and testnet fixtures
 ├── fixtures/

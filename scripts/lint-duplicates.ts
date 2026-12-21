@@ -86,6 +86,30 @@ function format(d: ts.Diagnostic): string {
   return `${relative(ROOT, d.file.fileName)}(${line + 1},${character + 1}): TS${d.code}: ${msg}`;
 }
 
+export function findDuplicateImports(sourceFile: ts.SourceFile): string[] {
+  const firstImports = new Map<string, number>();
+  const duplicates: string[] = [];
+
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement) || statement.importClause?.isTypeOnly) continue;
+    if (!ts.isStringLiteral(statement.moduleSpecifier)) continue;
+
+    const specifier = statement.moduleSpecifier.text;
+    const line = sourceFile.getLineAndCharacterOfPosition(statement.getStart(sourceFile)).line + 1;
+    const firstLine = firstImports.get(specifier);
+    if (firstLine !== undefined) {
+      duplicates.push(
+        `${relative(ROOT, sourceFile.fileName)}(${line},1): duplicate import "${specifier}" ` +
+          `first imported at line ${firstLine}`,
+      );
+    } else {
+      firstImports.set(specifier, line);
+    }
+  }
+
+  return duplicates;
+}
+
 function checkTypeScript(findings: Map<string, string[]>): void {
   const configPath = join(ROOT, "tsconfig.json");
   const config = ts.readConfigFile(configPath, ts.sys.readFile);
@@ -99,8 +123,12 @@ function checkTypeScript(findings: Map<string, string[]>): void {
     const duplicates = syntactic.length
       ? []
       : program.getSemanticDiagnostics(sf).filter((d) => DUPLICATE_CODES.has(d.code));
-    const all = [...syntactic, ...duplicates];
-    if (all.length) findings.set(relative(ROOT, sf.fileName), all.map(format));
+    const all = [
+      ...syntactic.map(format),
+      ...duplicates.map(format),
+      ...findDuplicateImports(sf),
+    ];
+    if (all.length) findings.set(relative(ROOT, sf.fileName), all);
   }
 }
 

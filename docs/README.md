@@ -173,8 +173,7 @@ These checks keep the docs in sync with the code. Run them from the repository r
 | `node scripts/check-quicklinks.mjs` | The quick-link table in [scripts/README.md](../scripts/README.md) points at the correct heading anchors. |
 | `node scripts/check-error-codes.mjs` | [ERROR-CODES.md](ERROR-CODES.md) lists every code in `contract/src/errors.rs`, with no duplicates. |
 | `npm run check:contract-api` | [API.md](API.md) references every public `pub fn` in `contract/src/lib.rs`. |
-| `cd scripts && npx tsx lint-duplicates.ts` (or `npm run lint:duplicates`) | Every script under `scripts/` parses and has no duplicate declarations or object keys (baseline in `scripts/.duplicate-lint-baseline.json`). |
-| `cd scripts && node lint-duplicates.mjs` | No `.ts` file under `scripts/` has two non-type imports from the same module. |
+| `cd scripts && npm run lint:duplicates` | Every script under `scripts/` parses and has no duplicate declarations, object keys, JSON keys, or duplicate value imports (baseline in `scripts/.duplicate-lint-baseline.json`). |
 | `npm run check:env-docs` | Generated environment-table sections and `scripts/.env.example` match the Zod `ConfigSchema`. |
 
 Copy-paste all of the root-level checks at once:

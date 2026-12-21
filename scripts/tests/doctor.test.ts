@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
+import { checkNodeVersion } from '../doctor';
 
 const execFileAsync = promisify(execFile);
 
@@ -45,6 +46,12 @@ async function runDoctor(env: Record<string, string>): Promise<RunResult> {
 }
 
 describe('doctor command', () => {
+  it('requires Node.js 22.13.0 for flagless node:sqlite', () => {
+    expect(checkNodeVersion('v22.12.0').status).toBe('fail');
+    expect(checkNodeVersion('v22.13.0').status).toBe('pass');
+    expect(checkNodeVersion('v23.0.0').status).toBe('pass');
+  });
+
   beforeEach(() => {
     vi.restoreAllMocks();
   });

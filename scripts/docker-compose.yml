@@ -4,12 +4,15 @@
 #
 # Services:
 #   keeper      — PayFlow keeper service (charges subscriptions)
+#   indexer     — persists Soroban events to SQLite
+#   metrics     — standalone metrics exporter
 #   prometheus  — scrapes keeper metrics on :9091/metrics
-#   grafana     — pre-provisioned with the PayFlow dashboard
+#   grafana     — provisions dashboards from ./grafana/dashboards
 #
 # Ports (all bound to 127.0.0.1 — local-only by default):
 #   localhost:9091  → keeper /metrics
 #   localhost:9090  → Prometheus UI
+#   localhost:9092  → standalone metrics exporter
 #   localhost:3000  → Grafana UI  (admin / admin — change on first login)
 #
 # Quick start:
@@ -21,8 +24,6 @@
 #   echo "SXXXXXXXX..." > /run/secrets/keeper_secret
 #   Set KEEPER_SECRET_FILE=/run/secrets/keeper_secret in .env
 
-version: "3.9"
-
 networks:
   payflow:
     driver: bridge
@@ -30,10 +31,13 @@ networks:
 volumes:
   prometheus_data: {}
   grafana_data: {}
+  events-data:
+    driver: local
 
 services:
   # ── Keeper ────────────────────────────────────────────────────────────────
   keeper:
+    container_name: payflow-keeper
     build:
       context: ..
       dockerfile: scripts/Dockerfile.keeper
@@ -102,6 +106,7 @@ services:
     volumes:
       - grafana_data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports:
       # Grafana UI — local only
       - "127.0.0.1:3000:3000"
@@ -119,59 +124,6 @@ services:
 # secrets:
 #   keeper_secret:
 #     file: /run/secrets/keeper_secret
-services:
-  keeper:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: runtime
-    image: payflow-keeper:latest
-    container_name: payflow-keeper
-
-    # Load all keeper configuration from a local .env file.
-    # Copy scripts/.env.example to scripts/.env and fill in the values.
-    # The .env file is never baked into the image.
-    env_file:
-      - .env
-
-    # Restart the container automatically unless it was explicitly stopped.
-    restart: unless-stopped
-
-    # Resource limits — keeper is lightweight; cap to avoid runaway memory on
-    # unexpected SDK bugs.
-    deploy:
-      resources:
-        limits:
-          cpus: "0.50"
-          memory: 256M
-        reservations:
-          cpus: "0.05"
-          memory: 64M
-
-    # Write structured JSON logs to a rotating file alongside stdout so they
-    # survive container restarts without a dedicated log shipper.
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "5"
-
-    # Shared volume for the SQLite event DB written by indexer.ts.
-    volumes:
-      - events-data:/app/data
-
-    # Graceful shutdown: give the keeper up to 60 s to finish its current
-    # charge page before Docker sends SIGKILL.
-    stop_grace_period: 60s
-
-    # Health check: RPC getHealth endpoint (inherited from Dockerfile).
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- \"${RPC_URL:-https://soroban-testnet.stellar.org}\" --post-data='{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"getHealth\"}' --header='Content-Type: application/json' | grep -q '\"status\":\"healthy\"'"]
-      interval: 60s
-      timeout: 10s
-      start_period: 15s
-      retries: 3
-
   indexer:
     build:
       context: .
@@ -210,6 +162,9 @@ services:
     # Shared volume for SQLite event DB — indexer writes events.db here.
     volumes:
       - events-data:/app/data
+
+    networks:
+      - payflow
 
     # Graceful shutdown: allow indexer to finish current poll and close DB.
     stop_grace_period: 30s
@@ -259,7 +214,10 @@ services:
 
     # Expose metrics port for Prometheus scraping.
     ports:
-      - "${METRICS_PORT:-9090}:9090"
+      - "127.0.0.1:9092:9090"
+
+    networks:
+      - payflow
 
     # Graceful shutdown: stop the HTTP server cleanly.
     stop_grace_period: 10s
@@ -271,7 +229,3 @@ services:
       timeout: 5s
       start_period: 10s
       retries: 3
-
-volumes:
-  events-data:
-    driver: local

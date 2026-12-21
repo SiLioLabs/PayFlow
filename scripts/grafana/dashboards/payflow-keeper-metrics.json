@@ -594,7 +594,7 @@
   "time": { "from": "now-6h", "to": "now" },
   "timepicker": {},
   "timezone": "utc",
-  "title": "PayFlow Keeper",
+  "title": "PayFlow Keeper Metrics",
   "uid": "payflow-keeper",
   "version": 1,
   "weekStart": ""
