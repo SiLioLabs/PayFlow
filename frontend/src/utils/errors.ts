@@ -31,23 +31,21 @@
  *   46 IntervalExceedsMaximum
  *   47 FreezeReasonTooLong
  *   48 TrialExtensionExceedsMaximum
- *   54 SkipCooldownActive
+ *   49 SkipCooldownActive
  *   50 NoLastChargeToRefund
- *   53 MigrationIncomplete
  *   51 TrialAlreadyUsed
  *   52 MigrationIncomplete
  *   53 InvalidKeeperTipBps
  *   54 InvalidAdminAddress
- *   48 MigrationIncomplete
- *   49 InvalidKeeperTipBps
- *   52 InvalidAdminAddress
- *   53 MigrationIncomplete            (ContractErrorExt)
- *   54 InvalidKeeperTipBps            (ContractErrorExt)
  *   55 InvalidMerchantFeeBps          (ContractErrorExt)
- *   56 PauseExceedsMaxDuration        (ContractErrorExt)
- *   57 InvalidEndCondition            (ContractErrorExt)
+ *   56 SubscriptionIdAlreadyInUse     (ContractErrorExt)
+ *   57 UnauthorizedAdminAction        (ContractErrorExt)
+ *   58 NonceAlreadyUsed               (ContractErrorExt)
+ *   59 InvalidOperatorAddress         (ContractErrorExt)
+ *   60 PauseExceedsMaxDuration        (ContractErrorExt)
+ *   61 InvalidEndCondition            (ContractErrorExt)
  *
- * Codes 51 and 53+ live in the `ContractErrorExt` enum because Soroban caps an
+ * Codes 51+ live in the `ContractErrorExt` enum because Soroban caps an
  * exported error enum at 50 cases; the numbering is one shared catalog.
  *
  * Codes 30, 31 and 37 (deprecated / reserved) are documented
@@ -189,6 +187,21 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   // 53 `InvalidKeeperTipBps` — keeper tip set above the 5000 bps cap.
   "error(contract, #53)": "errors.contract.invalidKeeperTipBps",
   // 54 `InvalidAdminAddress` — admin transfer target is the current admin or this contract.
+  "error(contract, #54)": "Choose an admin address different from the current admin and contract.",
+  // 55 `InvalidMerchantFeeBps` — merchant fee outside the protocol fee bounds.
+  "error(contract, #55)": "Merchant fee must be within the configured protocol fee bounds.",
+  // 56 `SubscriptionIdAlreadyInUse` — the supplied subscription ID is taken.
+  "error(contract, #56)": "Subscription ID is already in use.",
+  // 57 `UnauthorizedAdminAction` — caller is neither admin nor operator.
+  "error(contract, #57)": "This action requires the contract admin or operator.",
+  // 58 `NonceAlreadyUsed` — replay of an already-consumed nonce.
+  "error(contract, #58)": "This nonce has already been used.",
+  // 59 `InvalidOperatorAddress` — operator set to the contract address itself.
+  "error(contract, #59)": "Operator cannot be the contract address.",
+  // 60 `PauseExceedsMaxDuration` — pause longer than the configured maximum.
+  "error(contract, #60)": "Pause length exceeds the maximum the admin has configured.",
+  // 61 `InvalidEndCondition` — end condition leaves no future charge possible.
+  "error(contract, #61)": "Subscription end conditions must allow at least one future charge.",
   "error(contract, #54)": "errors.contract.invalidAdminAddress",
   "error(contract, #55)": "errors.contract.invalidMerchantFeeBps",
   "error(contract, #56)": "errors.contract.pauseExceedsMaxDuration",
@@ -206,6 +219,22 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   // Only two-digit codes are aliased. `friendlyError` matches by substring, so
   // a bare "#2" would also match "error(contract, #24)" and report the wrong
   // condition; every single-digit code (1–9) is a prefix of a two-digit one.
+  "#10": "This merchant is not whitelisted. Ask the protocol admin to add them first.",
+  "#18": "Payments are temporarily paused by the contract administrator.",
+  "#21": "You have no withdrawable revenue yet.",
+  "#24": "Destination already has an active subscription.",
+  "#30": "Payments are temporarily paused by the contract administrator.",
+  "#51": "You've already used your free trial with this merchant.",
+  "#52": "Storage migration is not finished yet; process every account first.",
+  "#53": "Keeper tip must be at most 5000 bps (half of the protocol fee).",
+  "#54": "Choose an admin address different from the current admin and contract.",
+  "#55": "Merchant fee must be within the configured protocol fee bounds.",
+  "#56": "Subscription ID is already in use.",
+  "#57": "This action requires the contract admin or operator.",
+  "#58": "This nonce has already been used.",
+  "#59": "Operator cannot be the contract address.",
+  "#60": "Pause length exceeds the maximum the admin has configured.",
+  "#61": "Subscription end conditions must allow at least one future charge.",
   "#10": "errors.contract.merchantNotWhitelisted",
   "#18": "errors.contract.contractPaused",
   "#21": "errors.contract.zeroBalanceAvailable",
@@ -273,6 +302,9 @@ export function friendlyError(raw: string): string {
  * matches what the contract would report. Render the result with `t(key)`.
  */
 export function contractErrorMessage(code: number): string {
+  const message = CONTRACT_ERRORS[`error(contract, #${code})`];
+  if (message && message.trim().length > 0) return message;
+  return `Contract error #${code}.`;
   return CONTRACT_ERRORS[`error(contract, #${code})`] ?? "errors.contract.unknown";
 }
 
