@@ -675,6 +675,8 @@ get_subscription_plan(env: Env, user: Address) -> Option<PlanBinding>
 Returns the plan version bound to `user`'s primary subscription, or `None` for a subscription created by `subscribe` or a user with no plan binding. No auth.
 ### `subscribe_with_params`
 
+> Summary: This is the canonical subscription entrypoint. The legacy `subscribe`, `subscribe_with_metadata`, and `subscribe_with_end_conditions` methods remain available as wrappers.
+
 The canonical subscription entrypoint accepts a `SubscribeParams` contract
 type, combining the base subscription fields with optional trial, referral,
 fixed-term, and metadata settings. Existing `subscribe`,
@@ -825,7 +827,7 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- simulate_charge 
 
 ### `simulate_pay_per_use`
 
-> Summary: Dry-run simulation of a `pay_per_use` call. Returns a PayPerUseSimResult variant indicating whether the pay-per-use would succeed or the reason it would fail (contract paused, invalid/inactive/paused subscription, daily limit exceeded, or insufficient allowance). Performs no state writes.
+> Summary: Dry-run simulation of a `pay_per_use` call. Returns a PayPerUseSimResult variant indicating whether the pay-per-use would succeed or the reason it would fail (contract paused, amount limits, invalid/inactive/paused subscription, daily limit exceeded, or insufficient allowance). Performs no state writes.
 
 Dry-run of a single `pay_per_use()` for `user` and `amount`. **No storage writes** and **no token transfer**. Outcomes are [`PayPerUseSimResult`](#payperusesimresult) variants, not panics.
 
@@ -1619,6 +1621,8 @@ soroban contract invoke \
 
 ### `set_min_amount`
 
+> Summary: Sets the minimum recurring and pay-per-use amount, in token base units. The floor must be positive and no greater than the pay-per-use maximum.
+
 Admin-only. Sets the contract-wide minimum recurring and pay-per-use amount in
 token base units. The configured value must be positive and no greater than
 `MAX_AMOUNT`, the pay-per-use ceiling. This one floor applies uniformly across
@@ -1634,6 +1638,8 @@ chargeable at their stored amount when the floor is raised; update or replace
 those subscriptions if they should comply with the new floor.
 
 ### `get_min_amount`
+
+> Summary: Returns the configured minimum payment amount, in token base units. Defaults to 1 when unset.
 
 Read-only view. Returns the current minimum amount in token base units.
 Defaults to `1` when unset.
@@ -2742,6 +2748,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 
 ### `pause_contract_with_reason`
 
+> Summary: Pauses the contract with an optional reason, capped at `MAX_PAUSE_REASON_BYTES` bytes. The reason is recorded with the acting admin and ledger timestamp, returned by `get_pause_reason`, and included in the `contract_paused` event payload.
+
 ```
 pause_contract_with_reason(env: Env, reason: Option<String>)
 ```
@@ -2776,6 +2784,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 ```
 
 ### `get_pause_reason`
+
+> Summary: Returns the reason supplied for the current contract pause, or `None` when the contract is unpaused or the pause had no reason.
 
 ```
 get_pause_reason(env: Env) -> Option<String>
@@ -3174,6 +3184,8 @@ The following contract methods are smaller configuration, lookup, maintenance, o
 | Function | Authorization | Purpose |
 | --- | --- | --- |
 | `get_max_batch_size` | None | Reads the configured/default maximum batch size. |
+| `set_merchant_profile` | Merchant | Sets or replaces the merchant's optional on-chain profile. |
+| `get_merchant_profile` | None | Returns the merchant's on-chain profile, or `None` if not set. |
 | `set_max_batch_size` | Admin | Sets the batch-size override, subject to the protocol ceiling. |
 | `get_max_whitelist_batch_size` | None | Reads the whitelist batch-size limit. |
 | `set_max_whitelist_batch_size` | Admin | Sets the whitelist batch-size override, subject to its ceiling. |
@@ -3482,6 +3494,8 @@ Withdraws accrued referral rewards for the supplied SAC token.
 
 ### `set_contract_paused_as`
 
+> Summary: Pauses or unpauses as the named operator/admin.
+
 ```
 set_contract_paused_as(env: Env, actor: Address, paused: bool)
 ```
@@ -3492,6 +3506,8 @@ admin-only `unpause_contract` entrypoint to resume the contract.
 Pauses or unpauses as the named operator/admin without recording a reason. Unauthorized actors fail with `Unauthorized` (57).
 
 ### `set_paused_as_with_reason`
+
+> Summary: Pauses or unpauses as the named operator/admin, with an optional reason used only when `paused` is `true`.
 
 ```
 set_paused_as_with_reason(env: Env, actor: Address, paused: bool, reason: Option<String>)

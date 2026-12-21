@@ -41,6 +41,9 @@ mod subscription_history;
 mod subscription_metadata;
 mod test;
 #[cfg(test)]
+#[path = "test/test_freeze_matrix.rs"]
+mod test_freeze_matrix;
+#[cfg(test)]
 #[path = "test/test_keeper.rs"]
 mod test_keeper;
 #[cfg(test)]
@@ -2703,9 +2706,9 @@ impl FlowPay {
     // Contract pause
     // ─────────────────────────────────────────────────────────────
 
-    /// Pauses the contract. Only the admin can call this.
-    ///
     /// Use [`Self::pause_contract_with_reason`] to record why the pause happened.
+    ///
+    /// Pauses the contract. Only the admin can call this.
     pub fn pause_contract(env: Env) {
         admin::require_admin(&env);
         pause_contract_inner(&env, storage::get_admin(&env), None);
@@ -2720,17 +2723,17 @@ impl FlowPay {
         pause_contract_inner(&env, storage::get_admin(&env), reason);
     }
 
-    /// Unpauses the contract. Only the admin can call this.
-    ///
     /// Clears the pause reason, actor, and timestamp recorded by the last pause.
+    ///
+    /// Unpauses the contract. Only the admin can call this.
     pub fn unpause_contract(env: Env) {
         admin::require_admin(&env);
         unpause_contract_inner(&env);
     }
 
-    /// Pauses or unpauses as the named operator/admin.
-    ///
     /// Use [`Self::set_paused_as_with_reason`] to record a reason when pausing.
+    ///
+    /// Pauses or unpauses as the named operator/admin.
     pub fn set_contract_paused_as(env: Env, actor: Address, paused: bool) {
         if !admin::require_operator_or_admin(&env, &actor) && !paused {
             env.panic_with_error(crate::errors::ContractErrorExt::Unauthorized);
@@ -2760,10 +2763,10 @@ impl FlowPay {
         }
     }
 
+    /// No auth required — pause provenance is public operational state.
+    ///
     /// Returns the reason supplied for the current contract pause, or `None`
     /// when the contract is unpaused or the pause had no reason.
-    ///
-    /// No auth required — pause provenance is public operational state.
     pub fn get_pause_reason(env: Env) -> Option<String> {
         storage::get_pause_reason(&env)
     }
