@@ -15,6 +15,7 @@
     "test:scripts": "cd scripts && npm install --prefer-offline && npm test",
     "audit:contrast": "node scripts/contrast-check.mjs",
     "backend:typecheck": "cargo check -p flowpay",
+    "check:root-hygiene": "bash scripts/check-root-hygiene.sh",
     "backend:test": "cargo test -p flowpay",
     "backend:vesting:typecheck": "cargo check -p academy-vesting",
     "backend:vesting:test": "cargo test -p academy-vesting",
