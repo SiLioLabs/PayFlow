@@ -12,11 +12,11 @@ pause.
 - Enforcement: `prepare_subscription` in `contract/src/lib.rs` checks
   `whitelist::is_frozen` and panics with `ContractError::MerchantFrozen` (22).
   No other entrypoint checks the frozen flag.
-- Matrix test: `contract/src/test_freeze_matrix.rs`.
+- Matrix test: `contract/src/test/test_freeze_matrix.rs`.
 
 ## Freeze matrix
 
-Every row below has a matching row in `contract/src/test_freeze_matrix.rs`. A
+Every row below has a matching row in `contract/src/test/test_freeze_matrix.rs`. A
 failing test row names its function in the assertion message. Read-only
 getters are never blocked; the table lists the read and preflight entrypoints
 covered by the matrix.

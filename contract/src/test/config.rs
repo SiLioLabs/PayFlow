@@ -896,6 +896,55 @@ fn test_contract_config() {
     // the current schema so migration is never required on new deploys.
     assert_eq!(config.schema_version, crate::migration::CURRENT_VERSION);
     assert_eq!(config.paused, false);
+    assert_eq!(config.min_amount, crate::min_amount::DEFAULT_MIN_AMOUNT);
+}
+
+#[test]
+fn test_minimum_amount_boundaries_for_subscription_and_pay_per_use() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    client.initialize(&token_addr, &admin);
+
+    let minimum = 100_i128;
+    client.set_min_amount(&minimum);
+    assert_eq!(client.get_min_amount(), minimum);
+    assert_eq!(client.get_contract_config().min_amount, minimum);
+
+    assert!(client
+        .try_subscribe(
+            &user,
+            &merchant,
+            &(minimum - 1),
+            &86400,
+            &token_addr,
+            &None,
+            &None,
+        )
+        .is_err());
+
+    client.subscribe(
+        &user,
+        &merchant,
+        &minimum,
+        &86400,
+        &token_addr,
+        &None,
+        &None,
+    );
+    client.subscribe(
+        &user,
+        &merchant,
+        &(minimum + 1),
+        &86400,
+        &token_addr,
+        &None,
+        &None,
+    );
+
+    assert!(client.try_pay_per_use(&user, &(minimum - 1)).is_err());
+    client.pay_per_use(&user, &minimum);
+    client.pay_per_use(&user, &(minimum + 1));
 }
 
 /// A ledger advance that would archive a key on the default ~4096-ledger

@@ -644,7 +644,7 @@ pub struct GlobalVolumeWindow {
   `ContractPaused` (18). The check runs before any other validation, so the error is
   the same whatever the other arguments are.
 - Readable via `get_protocol_stats().contract_paused` and `is_contract_paused()`
-- Controlled by admin via `pause_contract()` and `unpause_contract()`
+- Controlled by admin via `pause_contract_with_reason(reason)` and `unpause_contract()`
 
 **Design rule:** the pause stops **money moving** and **new or edited subscriptions**.
 It never traps a user. Anything that lets a subscriber leave (cancel, resume their own
@@ -752,7 +752,7 @@ panic with `MerchantFrozen` (22). Existing subscribers keep charging, paying per
 pausing, cancelling, and refunding; the merchant can still withdraw revenue and change
 its own settings. `batch_cancel` still cancels and returns `CancelResult::MerchantFrozen`.
 Read-only getters are never blocked. The full per-entrypoint table and the test matrix
-in `contract/src/test_freeze_matrix.rs` are documented in
+in `contract/src/test/test_freeze_matrix.rs` are documented in
 [`docs/architecture/MERCHANT-FREEZE.md`](../architecture/MERCHANT-FREEZE.md).
 
 ---
