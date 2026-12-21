@@ -70,3 +70,35 @@ export function parseSubscribeLinkParams(
 export function hasSubscribeLinkParams(search: string): boolean {
   return getReferrerFromSearch(search) !== null || getMerchantFromSearch(search) !== null;
 }
+
+export const SUBSCRIBE_ROUTE = "/subscribe";
+
+/**
+ * Returns the pathname portion of a full location string (e.g. "/subscribe?ref=...").
+ * Falls back to "/" when no path is present.
+ */
+export function getPathnameFromLocation(location: string): string {
+  const path = location.split(/[?#]/)[0];
+  return path && path.startsWith("/") ? path : "/";
+}
+
+/**
+ * Returns the query string (including the leading "?") of a full location string.
+ */
+export function getSearchFromLocation(location: string): string {
+  const queryIndex = location.indexOf("?");
+  if (queryIndex === -1) return "";
+  const hashIndex = location.indexOf("#", queryIndex);
+  return hashIndex === -1 ? location.slice(queryIndex) : location.slice(queryIndex, hashIndex);
+}
+
+/**
+ * Detects whether a full location (pathname + search) points at the subscribe flow,
+ * either via the dedicated /subscribe route or via legacy `?ref=` / `?merchant=` params.
+ */
+export function isSubscribeLocation(location: string): boolean {
+  const pathname = getPathnameFromLocation(location);
+  const search = getSearchFromLocation(location);
+  if (pathname.replace(/\/+$/, "") === SUBSCRIBE_ROUTE) return true;
+  return hasSubscribeLinkParams(search);
+}

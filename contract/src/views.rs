@@ -134,12 +134,11 @@ pub fn contract_health_check(env: &Env) -> HealthReport {
     let accumulated_volume = window.map(|w| w.accumulated_volume).unwrap_or(0);
     let cap = effective_global_volume_cap(env);
 
-    let pct = if cap > 0 {
-        ((accumulated_volume * 100) / cap) as u32
+    let global_volume_utilization_pct = if cap > 0 {
+        (accumulated_volume.saturating_mul(100) / cap).clamp(0, 100) as u32
     } else {
         0
     };
-    let global_volume_utilization_pct = if pct > 100 { 100 } else { pct };
 
     let pending_merchant_rev_count = merchant_stats::get_pending_merchant_rev_count(env);
 

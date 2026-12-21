@@ -601,6 +601,34 @@ All other parameters match `subscribe`.
 
 **Errors:** everything `subscribe` returns, plus `InvalidEndCondition` (61) when `max_cycles == Some(0)` or `end_at <= now`.
 
+### `subscribe_with_params`
+
+The canonical subscription entrypoint accepts a `SubscribeParams` contract
+type, combining the base subscription fields with optional trial, referral,
+fixed-term, and metadata settings. Existing `subscribe`,
+`subscribe_with_metadata`, and `subscribe_with_end_conditions` entrypoints
+remain available and delegate through this path.
+
+```text
+subscribe_with_params(env: Env, user: Address, params: SubscribeParams)
+```
+
+| `SubscribeParams` field | Type | Description |
+| ----------------------- | ---- | ----------- |
+| `merchant` | `Address` | Merchant receiving recurring and pay-per-use transfers. |
+| `amount` | `i128` | Amount transferred per billing period, in stroops. |
+| `interval` | `u64` | Billing cadence in seconds. |
+| `token` | `Address` | Stellar Asset Contract used for this subscription. |
+| `trial_period` | `Option<u64>` | Optional delay before the first charge. |
+| `referrer` | `Option<Address>` | Optional referrer stored for the subscriber. |
+| `max_cycles` | `Option<u32>` | Optional maximum number of scheduled charges. |
+| `end_at` | `Option<u64>` | Optional hard end timestamp in Unix seconds. |
+| `label` | `Option<String>` | Optional metadata label, limited to 64 bytes. |
+
+Auth: `user.require_auth()`. Errors and side effects match the corresponding
+legacy entrypoints; an invalid end condition or metadata label returns the
+same contract error as its legacy counterpart.
+
 ### `get_subscription_terms`
 
 > Summary: Returns the fixed-term end conditions (`max_cycles`, `end_at`) and the number of charges collected under them, or `None` for an open-ended subscription.
@@ -1642,6 +1670,12 @@ Auth: none.
 Returns: `Vec<(Address, u32)>` (top N merchants ranked by active subscriber count in descending order).
 
 Panics: `ContractError::BatchTooLarge` if `limit > 20`. The 20 is `caps::TOP_MERCHANTS_PAGE_SIZE`; see [LIMITS.md](./LIMITS.md#pagination).
+
+The query scans at most 100 merchant-index entries per call. If the index is
+larger, the returned top-N list is ranked only within the first 100 indexed
+merchants. Use `get_merchant_page(offset, limit)` to read the full index in
+bounded pages and `get_merchant_sub_counts(merchants)` to retrieve counts for
+each page when computing a global ranking off-chain.
 
 CLI example:
 

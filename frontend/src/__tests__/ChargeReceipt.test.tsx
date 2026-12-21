@@ -17,6 +17,7 @@ import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import ChargeReceipt from "../components/ChargeReceipt";
+import { formatAmount } from "../utils/format";
 import type { ChargeEvent } from "../types";
 
 // ── Mocks ──────────────────────────────────────────────────────────────────────
@@ -62,6 +63,9 @@ describe("ChargeReceipt", () => {
     });
 
     it("displays the amount in XLM (7 decimal places)", () => {
+      expect(screen.getByTestId("receipt-amount")).toHaveTextContent(
+        `${formatAmount(BigInt(SAMPLE_EVENT.amount), 7)} XLM`
+      );
       expect(screen.getByTestId("receipt-amount")).toHaveTextContent("5.0000000 XLM");
     });
 
@@ -154,7 +158,48 @@ describe("ChargeReceipt", () => {
     it("renders the receipt content inside the modal", () => {
       render(<ChargeReceipt event={SAMPLE_EVENT} modal={true} />);
       expect(screen.getByTestId("charge-receipt")).toBeInTheDocument();
-      expect(screen.getByTestId("receipt-amount")).toHaveTextContent("5.0000000 XLM");
+      expect(screen.getByTestId("receipt-amount")).toHaveTextContent(
+        `${formatAmount(BigInt(SAMPLE_EVENT.amount), 7)} XLM`
+      );
+    });
+  });
+
+  describe("token decimals", () => {
+    it("formats a 6-decimal token amount without Number() precision loss", () => {
+      const event: ChargeEvent = {
+        ...SAMPLE_EVENT,
+        amount: "5000000", // 5.000000 with 6 decimals
+      };
+      render(<ChargeReceipt event={event} decimals={6} modal={false} />);
+      expect(screen.getByTestId("receipt-amount")).toHaveTextContent(
+        `${formatAmount(BigInt(event.amount), 6)} XLM`
+      );
+      expect(screen.getByTestId("receipt-amount")).toHaveTextContent("5.000000 XLM");
+    });
+
+    it("formats an 18-decimal token amount exactly", () => {
+      const event: ChargeEvent = {
+        ...SAMPLE_EVENT,
+        amount: "5000000000000000000", // 5.000000000000000000 with 18 decimals
+      };
+      render(<ChargeReceipt event={event} decimals={18} modal={false} />);
+      expect(screen.getByTestId("receipt-amount")).toHaveTextContent(
+        `${formatAmount(BigInt(event.amount), 18)} XLM`
+      );
+      expect(screen.getByTestId("receipt-amount")).toHaveTextContent(
+        "5.000000000000000000 XLM"
+      );
+    });
+
+    it("formats very large i128 amounts without precision loss", () => {
+      const event: ChargeEvent = {
+        ...SAMPLE_EVENT,
+        amount: "123456789012345678901234567890", // exceeds Number.MAX_SAFE_INTEGER
+      };
+      render(<ChargeReceipt event={event} decimals={7} modal={false} />);
+      expect(screen.getByTestId("receipt-amount")).toHaveTextContent(
+        `${formatAmount(BigInt(event.amount), 7)} XLM`
+      );
     });
   });
 });

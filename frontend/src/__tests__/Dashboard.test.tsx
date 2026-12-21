@@ -38,6 +38,8 @@ vi.mock("../stellar", async (importOriginal) => {
     getAllowance: vi.fn(() => Promise.resolve(0n)),
     getTrialEnd: vi.fn(() => Promise.resolve(null)),
     getSubscription: vi.fn(() => Promise.resolve(null)),
+    getSubscriptionIds: vi.fn(() => Promise.resolve([])),
+    getSubscriptionById: vi.fn(() => Promise.resolve(null)),
     getDailyLimit: vi.fn(() => Promise.resolve(null)),
     getDailySpent: vi.fn(() => Promise.resolve(0n)),
     getSubscriptionHealth: vi.fn(() =>
@@ -65,8 +67,17 @@ vi.mock("../hooks/usePolling", () => ({ usePolling: () => {} }));
 vi.mock("../hooks/useRpcHealth", () => ({
   useRpcHealth: vi.fn(() => ({ status: "healthy", latencyMs: 50, error: null })),
 }));
+const errorReporter = vi.fn();
+vi.mock("../utils/errorReporter", () => ({
+  errorReporter: (...args: unknown[]) => errorReporter(...args),
+}));
+
+let shouldThrowHistory = false;
 vi.mock("../components/SubscriptionHistory", () => ({
-  default: () => <div data-testid="history" />,
+  default: () => {
+    if (shouldThrowHistory) throw new Error("RAW_HISTORY_BOOM");
+    return <div data-testid="history" />;
+  },
 }));
 
 import * as stellar from "../stellar";
@@ -117,6 +128,8 @@ function setup(
 describe("Dashboard", () => {
   afterEach(() => {
     vi.clearAllMocks();
+    shouldThrowHistory = false;
+    errorReporter.mockClear();
     vi.mocked(useRpcHealth).mockReturnValue({
       status: "healthy",
       latencyMs: 50,
@@ -124,11 +137,36 @@ describe("Dashboard", () => {
     } as ReturnType<typeof useRpcHealth>);
     toast.error.mockClear();
     toast.success.mockClear();
+    vi.mocked(stellar.getSubscriptionIds).mockResolvedValue([]);
+    vi.mocked(stellar.getSubscriptionById).mockResolvedValue(null);
   });
 
   it("shows no-subscription message when sub is null", async () => {
     setup(null);
     await waitFor(() => expect(screen.getByText(/No active subscription found/)).toBeTruthy());
+  });
+
+  it("lists and details multiple subscriptions by id", async () => {
+    vi.mocked(stellar.getSubscriptionIds).mockResolvedValue([1, 2]);
+    vi.mocked(stellar.getSubscriptionById).mockImplementation((_user, id) =>
+      Promise.resolve({
+        id,
+        merchant: `GMERCHANT${id}`,
+        amount: "10000000",
+        interval: 2592000,
+        last_charged: 0,
+        active: true,
+        paused: false,
+      })
+    );
+    setup();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("subscription-1")).toBeTruthy();
+      expect(screen.getByTestId("subscription-2")).toBeTruthy();
+    });
+    expect(screen.getByText("Subscription #1")).toBeTruthy();
+    expect(screen.getByText("Subscription #2")).toBeTruthy();
   });
 
   it("shows a distinct retryable error state when getSubscription fails", async () => {
@@ -263,5 +301,29 @@ describe("Dashboard", () => {
         name: /increase allowance/i,
       })
     ).toBeInTheDocument();
+  });
+
+  it("isolates a thrown error in the history section and offers retry", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    shouldThrowHistory = true;
+    setup();
+
+    await waitFor(() => expect(screen.getByTestId("history-error")).toBeTruthy());
+    const fallback = screen.getByTestId("history-error");
+    expect(within(fallback).getByRole("button", { name: /try again/i })).toBeTruthy();
+    expect(screen.queryByText(/RAW_HISTORY_BOOM/)).not.toBeInTheDocument();
+    expect(errorReporter).toHaveBeenCalledTimes(1);
+
+    // Sibling sections remain usable
+    await waitFor(() => expect(screen.getByTestId("subscription-health-status")).toBeTruthy());
+    expect(screen.getByRole("button", { name: /cancel subscription/i })).toBeEnabled();
+
+    // Retry resets the section and re-renders it
+    shouldThrowHistory = false;
+    await userEvent.click(within(fallback).getByRole("button", { name: /try again/i }));
+    await waitFor(() => expect(screen.getByTestId("history")).toBeTruthy());
+    expect(screen.queryByTestId("history-error")).not.toBeInTheDocument();
+
+    consoleError.mockRestore();
   });
 });

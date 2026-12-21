@@ -73,6 +73,17 @@ export interface ContractEvent {
   txHash: string;
 }
 
+/**
+ * A subscriber entry as returned by the contract's `get_subscribers` read.
+ * Shared type so both `services/reads.ts` and the `stellar.ts` barrel can
+ * reference it without duplicating the shape.
+ */
+export interface MerchantSubscriber {
+  subscriber: string;
+  planId: number;
+  active: boolean;
+}
+
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 /** Practical C-prefixed Stellar contract ID shape check */
