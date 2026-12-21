@@ -13,10 +13,11 @@
  *   npx tsx scripts/renewal-forecast.ts [--db <path> | --stdin] [--json] [--out <file>]
  *
  * Modes:
- *   --db   <path>   Read subscriptions from a SQLite DB containing a
- *                    `subscriptions` table (user, amount, interval, last_charged,
- *                    active, paused, charge_history as a JSON array).
- *                    Defaults to DB_FILE / DATA_DIR/events.db when it exists.
+ *   --db   <path>   Read subscriptions from the materialised `subscriptions`
+ *                    table maintained by the indexer in the same transaction
+ *                    as event ingestion (see `scripts/indexer.ts` and the
+ *                    rebuild command for replaying events). Defaults to
+ *                    DB_FILE / DATA_DIR/events.db when it exists.
  *   --stdin         Read a JSON array of SubscriptionSnapshot from stdin.
  *                    Useful for piping from subscription-snapshot.ts or fixtures.
  *
@@ -34,7 +35,7 @@
  */
 
 import { readFileSync, existsSync, writeFileSync } from "node:fs";
-import { resolve, basename } from "node:path";
+import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   forecastRenewals,
@@ -47,19 +48,20 @@ export * from "./lib/forecast.js";
 
 // ── DB adapter ───────────────────────────────────────────────────────────────
 
-interface SubscriptionRow {
-  user: string;
-  amount: number;
-  interval: number;
-  last_charged: number;
-  active: number;
-  paused: number;
-  charge_history: string | null;
-}
+/**
+ * Default assumed billing interval (seconds) for dry-run fixtures when no
+ * real interval is available from the indexer events.
+ */
+const DEFAULT_DRY_RUN_INTERVAL_SECONDS = 86400;
 
 /**
- * Read subscription snapshots from the `subscriptions` table of a SQLite DB.
+ * Read subscription snapshots from the materialised `subscriptions` table of
+ * an indexer SQLite DB. The table is maintained by the indexer in the same
+ * transaction as event ingestion (and can be rebuilt by replaying events).
  * node:sqlite is loaded lazily so --stdin mode works without it.
+ *
+ * Returns an empty array when the table does not exist yet (e.g. a DB that
+ * has not been migrated or rebuilt).
  */
 export async function loadSnapshotsFromDb(dbPath: string): Promise<SubscriptionSnapshot[]> {
   if (!existsSync(dbPath)) {
@@ -68,20 +70,35 @@ export async function loadSnapshotsFromDb(dbPath: string): Promise<SubscriptionS
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
-    const rows = db
-      .prepare(
-        "SELECT user, amount, interval, last_charged, active, paused, charge_history FROM subscriptions",
-      )
-      .all() as unknown as SubscriptionRow[];
-    return rows.map((r) => ({
-      user: r.user,
-      amount: Number(r.amount),
-      interval: Number(r.interval),
-      last_charged: Number(r.last_charged),
-      active: Boolean(r.active),
-      paused: Boolean(r.paused),
-      charge_history: r.charge_history ? (JSON.parse(r.charge_history) as number[]) : [],
-    }));
+    const hasSubscriptionsTable = db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'subscriptions'")
+      .get();
+    if (!hasSubscriptionsTable) {
+      return [];
+    }
+
+    const rows = db.prepare(
+      "SELECT user, amount, interval, last_charged, active, paused, charge_history FROM subscriptions",
+    ).all() as Array<Record<string, unknown>>;
+
+    return rows.map((row) => {
+      let chargeHistory: number[] = [];
+      try {
+        const parsed: unknown = JSON.parse(String(row.charge_history ?? "[]"));
+        if (Array.isArray(parsed)) chargeHistory = parsed.map(Number).filter(Number.isFinite);
+      } catch {
+        chargeHistory = [];
+      }
+      return {
+        user: String(row.user ?? ""),
+        amount: Number(row.amount ?? 0),
+        interval: Number(row.interval ?? 0),
+        last_charged: Number(row.last_charged ?? 0),
+        active: Boolean(row.active),
+        paused: Boolean(row.paused),
+        charge_history: chargeHistory,
+      };
+    });
   } finally {
     db.close();
   }
@@ -147,11 +164,15 @@ async function main(): Promise<void> {
       {
         user: "GUSER1111111111111111111111111111111111111111111111111111111",
         amount: 1000,
-        interval: 86400,
-        last_charged: now - 86400,
+        interval: DEFAULT_DRY_RUN_INTERVAL_SECONDS,
+        last_charged: now - DEFAULT_DRY_RUN_INTERVAL_SECONDS,
         active: true,
         paused: false,
-        charge_history: [now - 3 * 86400, now - 2 * 86400, now - 86400],
+        charge_history: [
+          now - 3 * DEFAULT_DRY_RUN_INTERVAL_SECONDS,
+          now - 2 * DEFAULT_DRY_RUN_INTERVAL_SECONDS,
+          now - DEFAULT_DRY_RUN_INTERVAL_SECONDS,
+        ],
       },
     ];
   } else {
@@ -233,17 +254,17 @@ function formatHumanReadable(report: ForecastReport): string {
   }
 
   if (grouped.paused.length > 0) {
-    lines.push("── Paused ──────────────────────────────────────────────────────");
+    lines.push("── Paused ───────────────────────────────────────────────────────");
     for (const f of grouped.paused) {
-      lines.push(`  ${f.user}`);
+      lines.push(`  ${f.user}  →  paused`);
     }
     lines.push("");
   }
 
   if (grouped.inactive.length > 0) {
-    lines.push("── Inactive ────────────────────────────────────────────────────");
+    lines.push("── Inactive ─────────────────────────────────────────────────────");
     for (const f of grouped.inactive) {
-      lines.push(`  ${f.user}`);
+      lines.push(`  ${f.user}  →  inactive`);
     }
     lines.push("");
   }
@@ -251,13 +272,19 @@ function formatHumanReadable(report: ForecastReport): string {
   return lines.join("\n");
 }
 
-// Only run main() when THIS file is the entry point (not when imported for testing)
-const _thisFile = basename(fileURLToPath(import.meta.url));
-const _entryFile = basename(process.argv[1] ?? "");
+// ── Entry point ──────────────────────────────────────────────────────────────
 
-if (_entryFile === _thisFile) {
-  main().catch((err: unknown) => {
-    console.error(`Fatal error: ${err instanceof Error ? err.message : String(err)}`);
+const isMain = (() => {
+  try {
+    return process.argv[1] === fileURLToPath(import.meta.url);
+  } catch {
+    return basename(process.argv[1] ?? "") === "renewal-forecast.ts";
+  }
+})();
+
+if (isMain) {
+  main().catch((err) => {
+    console.error(`Fatal: ${err instanceof Error ? err.message : err}`);
     process.exit(1);
   });
 }

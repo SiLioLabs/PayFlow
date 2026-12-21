@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from "react";
 import { MAX_STROOPS } from "../constants";
-import { stroopsToXlm } from "../utils/format";
+import { stroopsToXlm, formatInteger, formatAmount, parseAmount } from "../utils/format";
 import { useDebounce } from "../hooks/useDebounce";
 import { useAmountDisplay } from "../hooks/useAmountDisplay";
 import { validateStroopAmount } from "../utils/validation";
 import type { AmountUnit } from "../utils/format";
+import { useI18n } from "../i18n";
 
 interface Props {
   label: string;
@@ -13,11 +14,13 @@ interface Props {
   initialValue?: bigint;
   id?: string;
   testId?: string;
+  isInvalid?: boolean;
+  ariaDescribedBy?: string;
 }
 
 /**
  * validateStroopInput — thin wrapper around the canonical validateStroopAmount
- * that supplies a default maxStroops.  Kept for backward-compatibility with
+ * that supplies a default maxStroops. Kept for backward-compatibility with
  * existing callers (e.g. amounts.test.ts) that rely on this export name and
  * signature.
  */
@@ -40,7 +43,11 @@ export default function StroopInput({
   initialValue,
   id = "amount-input",
   testId = "amount-input",
+  isInvalid,
+  ariaDescribedBy,
 }: Props) {
+  const { unit, decimals } = useAmountDisplay();
+  const { t } = useI18n();
   const { unit } = useAmountDisplay();
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +60,7 @@ export default function StroopInput({
     if (initialValue !== undefined && initialValue !== null) {
       setConvertedStroops(initialValue);
       if (unit === "XLM") {
-        setValue(stroopsToXlm(initialValue));
+        setValue(formatAmount(initialValue, decimals));
       } else {
         setValue(initialValue.toString());
       }
@@ -64,12 +71,13 @@ export default function StroopInput({
   useEffect(() => {
     if (convertedStroops !== null) {
       if (unit === "XLM") {
-        setValue(stroopsToXlm(convertedStroops));
+        setValue(formatAmount(convertedStroops, decimals));
       } else {
         setValue(convertedStroops.toString());
       }
     }
   }, [unit]); // eslint-disable-line react-hooks/exhaustive-deps
+>>>> End of search
 
   useEffect(() => {
     if (value !== lastValue) {
@@ -96,41 +104,62 @@ export default function StroopInput({
     onChange(stroops);
   }
 
-  const stateClass = !value ? "" : error ? "input--error" : "input--valid";
+  const hasAnyError = Boolean(error || isInvalid);
+  const stateClass = !value ? "" : hasAnyError ? "input--error" : "input--valid";
   const errorId = `${id}-error`;
+
+  const describedBy = ariaDescribedBy || (error ? errorId : undefined);
 
   const formatAlternate = (stroops: bigint): string => {
     if (unit === "XLM") {
-      return `${stroops.toLocaleString("en-US")} STROOP`;
+      return t("common.stroop.alternateStroop", { amount: formatInteger(stroops) });
     } else {
-      return `${stroopsToXlm(stroops)} XLM`;
+      return `${formatAmount(stroops, decimals)} XLM`;
+      return t("common.stroop.alternateXlm", { amount: stroopsToXlm(stroops) });
     }
   };
 
+  // Smallest representable unit in the currently selected display unit.
+  const stepValue = unit === "XLM" ? formatAmount(1n, decimals) : "1";
+  const placeholderValue = unit === "XLM" ? formatAmount(5n * 10n ** BigInt(decimals), decimals) : "50000000";
+
   return (
-    <label className="form-group">
+    <label className="form-group" htmlFor={id}>
       <span className="form-label">
-        {label} ({unit})
+        {t("common.stroop.label", { label, unit })}
       </span>
       <input
         id={id}
         data-testid={testId}
         className={`input ${stateClass}`.trim()}
         type="number"
+        min={unit === "XLM" ? stepValue : "1"}
+        step={stepValue}
+        placeholder={placeholderValue}
         min={unit === "XLM" ? "0.0000001" : "1"}
         step={unit === "XLM" ? "0.0000001" : "1"}
-        placeholder={unit === "XLM" ? "5" : "50000000"}
+        placeholder={
+          unit === "XLM"
+            ? t("common.stroop.placeholderXlm")
+            : t("common.stroop.placeholderStroop")
+        }
         value={value}
         onChange={handleChange}
         onBlur={handleBlur}
         disabled={disabled}
         required
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
+        aria-invalid={hasAnyError ? true : undefined}
+        aria-describedby={describedBy}
       />
-      {error && <span id={errorId} className="text-error">{error}</span>}
+      {error && (
+        <span id={errorId} className="text-error" role="alert">
+          {error}
+        </span>
+      )}
       {convertedStroops !== null && !error && (
-        <span className="text-muted">= {formatAlternate(convertedStroops)}</span>
+        <span className="text-muted">
+          {t("common.stroop.converted", { value: formatAlternate(convertedStroops) })}
+        </span>
       )}
     </label>
   );

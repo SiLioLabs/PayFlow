@@ -4,18 +4,28 @@ This document explains how to run the FlowPay test suite, how the benchmark file
 
 - Contract unit tests and benchmarks: [Running the Tests](#running-the-tests), [Benchmarks](#benchmarks)
 - Cross-system and live-network testing: [Integration Testing](#integration-testing), [End-to-End Testing](#end-to-end-testing), [Keeper Testing](#keeper-testing), [Test Data Management](#test-data-management)
-- [CI](#ci) — what's automated vs. manual
+- [Local checks](#local-checks) — what to run before a PR
 
-For deep dives on specific contract test patterns (ledger time manipulation, mocking, panic testing), see [`docs/development/testing_runbook.md`](development/testing_runbook.md). For contract testing conventions specifically, see [`docs/CONTRIBUTING-CONTRACT.md`](CONTRIBUTING-CONTRACT.md#testing-conventions). For benchmark interpretation and regression detection in depth, see [`docs/development/performance-benchmarking.md`](development/performance-benchmarking.md).
+For deep dives on specific contract test patterns (ledger time manipulation, mocking, panic testing), see [`docs/development/TESTING-RUNBOOK.md`](development/TESTING-RUNBOOK.md). For contract testing conventions specifically, see [`docs/CONTRIBUTING-CONTRACT.md`](CONTRIBUTING-CONTRACT.md#testing-conventions). For benchmark interpretation and regression detection in depth, see [`docs/development/PERFORMANCE-BENCHMARKING.md`](development/PERFORMANCE-BENCHMARKING.md).
 
 ---
 
 ## Running the Tests
 
 ```bash
-cd contract
-cargo test
+cargo test --workspace
 ```
+
+To test one crate, use `cargo test -p flowpay` or `cargo test -p academy-vesting`.
+Frontend tests and coverage thresholds:
+
+```bash
+cd frontend
+npm ci
+npm run test -- --coverage
+```
+
+Vitest uses the V8 provider and writes HTML, LCOV, and terminal reports to `frontend/coverage`. Global thresholds apply to all frontend source, with additional minimums for `src/hooks/` and `src/utils/`. Pull-request and push CI uploads this report as the `frontend-coverage` artifact.
 
 To see printed output while tests run:
 
@@ -44,7 +54,7 @@ FlowPay tests use the Soroban SDK test utilities:
 
 ## Benchmarks
 
-The benchmark suite lives in [contract/src/bench.rs](../contract/src/bench.rs). It measures instruction cost for the core contract paths:
+The benchmark suite lives in [contract/src/test/bench.rs](../contract/src/test/bench.rs). It measures instruction cost for the core contract paths:
 
 - `bench_subscribe()`
 - `bench_charge()`
@@ -56,11 +66,10 @@ These are not functional tests. They measure CPU and memory cost so regressions 
 
 ### How to run benchmarks
 
-Run the benchmark tests with nocapture so the printed results stay visible:
+Run the benchmark tests with the `bench` feature and `nocapture` so the printed results stay visible:
 
 ```bash
-cd contract
-cargo test bench -- --nocapture
+cargo test -p flowpay --features bench bench -- --nocapture
 ```
 
 That runs the benchmark functions and prints the measured CPU instructions and memory bytes for each one.
@@ -104,7 +113,7 @@ Units:
 
 ### Adding a new benchmark
 
-1. Add a new `#[test]` function in [contract/src/bench.rs](../contract/src/bench.rs).
+1. Add a new `#[test]` function in [contract/src/test/bench.rs](../contract/src/test/bench.rs).
 2. Use the shared `bench_setup()` helper so the new benchmark matches the others.
 3. Reset the budget immediately before the call you want to measure.
 4. Print CPU and memory numbers with a stable label.
@@ -137,11 +146,27 @@ The test suite covers:
 - Charge history
 - TTL extension
 
+## Contract test layout
+
+All standalone test sources are grouped under [`contract/src/test/`](../contract/src/test/).
+[`contract/src/test/README.md`](../contract/src/test/README.md) describes every
+file. Production modules remain directly under `contract/src/`; test-only
+modules are selected with `#[cfg(test)]` (and `bench` additionally requires its
+Cargo feature). The module names declared in `lib.rs` are unchanged, preserving
+libtest test names and generated snapshot filenames.
+
+The grouped unit-test module is `test/mod.rs` with its included files beside it.
+End-to-end scenarios, keeper and migration tests, pause-matrix tests,
+subscription-limit tests, and benchmarks are separate modules in the same
+directory.
+
 ---
 
 ## Writing New Tests
 
-Add new tests to `contract/src/test.rs`. Prefer the shared `setup()` helper to avoid boilerplate.
+Add new grouped tests to `contract/src/test/` and include them from
+[`contract/src/test/mod.rs`](../contract/src/test/mod.rs). Prefer the shared
+`setup()` helper to avoid boilerplate.
 
 ### Template
 
@@ -220,7 +245,7 @@ VITE_RPC_URL=https://soroban-testnet.stellar.org
 VITE_NETWORK_PASSPHRASE=Test SDF Network ; September 2015
 ```
 
-You need a contract already deployed to testnet — see [`docs/DEPLOYMENT.md`](DEPLOYMENT.md#testnet-deployment) if you don't have one, or use [Test Data Management](#test-data-management) below to get funded test accounts against an existing deployment.
+You need a contract already deployed to testnet — see [`docs/DEPLOYMENT.md`](DEPLOYMENT.md#deploy-pipeline-testnet) if you don't have one, or use [Test Data Management](#test-data-management) below to get funded test accounts against an existing deployment.
 
 ### Running
 
@@ -352,7 +377,7 @@ against your deployed contract — see docs/TESTING.md, Integration Testing sect
 
 Re-running the script reuses the existing accounts and reports each identity as `already funded` instead of re-funding it.
 
-The generated accounts manifest (`data/testnet-accounts.json`, gitignored) contains each identity's public **and secret** key and its role (`admin`, `merchant`, or `subscriber`). Feed the secret keys to the Soroban CLI to actually invoke contract functions on their behalf, e.g.:
+The generated accounts manifest (`data/testnet-accounts.json`, gitignored and auto-generated locally) contains each identity's public **and secret** key and its role (`admin`, `merchant`, or `subscriber`). These keys are randomly generated by the setup script and must never be committed to version control. Feed the secret keys to the Soroban CLI to actually invoke contract functions on their behalf, e.g.:
 
 ```bash
 soroban contract invoke \
@@ -409,7 +434,7 @@ By default, the script reads configuration from `deployments/manifest.json`. You
 * `--tokenAddress <address>`: Overrides the default manifest token address.
 * `--rpcUrl <url>`: Overrides the default manifest RPC URL.
 
-The generated credentials and subscription metadata are written to `data/testnet-accounts.json`. Re-running the script without `--reset` reuses the existing accounts.
+The generated credentials and subscription metadata are written to `data/testnet-accounts.json` (automatically gitignored). This file contains secret keys and must never be committed. Re-running the script without `--reset` reuses the existing accounts.
 
 ### Running individual scripts
 
@@ -434,29 +459,40 @@ npx tsx watch-events.ts
 
 ---
 
-## CI
+## Local checks
 
-### What runs in CI today
+### What to run
 
-| Workflow                                          | Steps                                                                | Covers                                                                                                                                                                                                                                                                                                  |
-| ------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`Backend (Rust)`](../.github/workflows/rust.yml) | `cargo clippy -- -D warnings`, `cargo build`, `cargo test --verbose` | All contract unit tests **and** the benchmark tests in `bench.rs` (they're plain `#[test]` functions, so `cargo test` runs them too — see [`docs/development/performance-benchmarking.md`](development/performance-benchmarking.md#ci-integration) for adding a dedicated `--nocapture` reporting step) |
-| [`Frontend`](../.github/workflows/frontend.yml)   | `npm ci`, `npm run lint`, `npx prettier --check .`, `npm run build`  | Linting, formatting, and a production build — note this workflow does **not** currently run `npx vitest run` (the Vitest suite) as a separate step; `npm run build` only type-checks and bundles                                                                                                        |
+Full command reference in [`docs/development/LOCAL-CHECKS.md`](development/LOCAL-CHECKS.md). Run these before opening a PR:
+
+| Area | Command | Covers |
+| --- | --- | --- |
+| Contract | `cd contract && cargo clippy -- -D warnings && cargo test` | All contract unit tests; benchmarks require `--features bench` (see [`docs/development/PERFORMANCE-BENCHMARKING.md`](development/PERFORMANCE-BENCHMARKING.md#regression-gating)) |
+| Frontend | `npm run typecheck`, then `cd frontend && npm run lint && npm run test` | Type-checking, linting, and the Vitest suite |
+| Scripts | `cd scripts && npm run typecheck && npm run lint && npm run lint:duplicates && node lint-duplicates.mjs && NODE_OPTIONS=--experimental-sqlite npm test` | Typecheck, lint, duplicate lint and tests for `scripts/` |
+| Dependencies | `cargo audit --file contract/Cargo.lock --config audit.toml` and `npm audit --audit-level=high --omit=dev` | Dependency vulnerability audit |
 
 ### What requires manual testing
 
-Nothing in CI touches a real network — there is no testnet RPC access from GitHub Actions today. That means the following are **manual-only**, run by a contributor or reviewer before merging changes that could affect them:
+None of the local checks above touch a real network. That means the following are **manual-only**, run by a contributor or reviewer before merging changes that could affect them:
 
 - [Integration Testing](#integration-testing) — frontend against a live testnet contract
 - [End-to-End Testing](#end-to-end-testing) — the full subscriber → keeper → charge → direct settlement checklist
 - [Keeper Testing](#keeper-testing) — dry-run and live-mode keeper validation
 
-### Adding a new CI test
+### Adding a new test
 
-- **A new contract unit or benchmark test**: add it to `contract/src/test.rs` (or `bench.rs`) — it's picked up automatically by the existing `cargo test --verbose` step, no workflow change needed.
-- **A new frontend unit test**: add it under `frontend/src/__tests__/` — picked up automatically by Vitest's default discovery, but remember the `Frontend` workflow doesn't currently invoke Vitest at all (see table above); if you want frontend unit tests enforced in CI, add a step to [`.github/workflows/frontend.yml`](../.github/workflows/frontend.yml):
-  ```yaml
-  - name: Test
-    run: npx vitest run
-  ```
-- **A new integration/E2E/keeper check**: these require live testnet access and a funded account, which GitHub Actions doesn't have configured today. Automating any of them means provisioning a CI secret for a funded testnet keypair and accepting real network flakiness in CI — treat this as a deliberate infrastructure decision, not a drop-in workflow step, and discuss it in an issue before implementing it.
+- **A new contract unit or benchmark test**: add it under `contract/src/test/` and wire it into `mod.rs` (benchmarks require `--features bench`).
+- **A new frontend unit test**: add it under `frontend/src/__tests__/` — picked up automatically by Vitest's default discovery when you run `cd frontend && npm run test`.
+- **A new integration/E2E/keeper check**: these require live testnet access and a funded account. Automating any of them means provisioning a CI secret for a funded testnet keypair and accepting real network flakiness in CI — treat this as a deliberate infrastructure decision, not a drop-in workflow step, and discuss it in an issue before implementing it.
+
+## Scripts Test Layout
+
+Tests for `scripts/` follow one convention:
+
+- **Tests root:** `scripts/tests/` — every `*.test.ts` lives here (flat). No test files at the `scripts/` package root or next to the module under test.
+- **Fixtures root:** `scripts/tests/fixtures/` — all JSON/sample data used only by tests.
+- **Support code:** `scripts/tests/support/` — mocks and helpers (e.g. `mock-rpc.ts`, `node-sqlite.ts`).
+- **Runtime data:** `scripts/data/` is for runtime output (SQLite DBs, backups, benchmarks), never test fixtures.
+
+`scripts/vitest.config.mts` only includes `tests/**/*.test.ts`, so a test placed elsewhere will not run.

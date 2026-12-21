@@ -1,11 +1,13 @@
 import React, { useMemo } from "react";
 import { formatXlm } from "../utils/format";
+import { useI18n } from "../i18n";
 
 interface Props {
   history: bigint[];
 }
 
 const RevenueSparklineComponent: React.FC<Props> = ({ history }) => {
+  const { t } = useI18n();
   const maxVal = useMemo(() => {
     return history.reduce((a, b) => (a > b ? a : b), 0n);
   }, [history]);
@@ -31,7 +33,7 @@ const RevenueSparklineComponent: React.FC<Props> = ({ history }) => {
   }, [points]);
 
   if (history.length === 0) {
-    return <p className="text-xs text-muted">No data</p>;
+    return <p className="text-xs text-muted">{t("merchant.revenue.noData")}</p>;
   }
 
   return (
@@ -53,10 +55,30 @@ const RevenueSparklineComponent: React.FC<Props> = ({ history }) => {
           stroke: var(--color-text);
           stroke-width: 2.5;
         }
+        @media (prefers-reduced-motion: reduce) {
+          .sparkline-point {
+            transition: none !important;
+          }
+        }
+        @media (forced-colors: active) {
+          .sparkline-point {
+            stroke: CanvasText;
+            fill: ButtonText;
+          }
+          .sparkline-point:hover,
+          .sparkline-point:focus-visible {
+            fill: Highlight;
+            stroke: Highlight;
+          }
+          .sparkline-point:focus-visible {
+            outline: 2px solid Highlight;
+            outline-offset: 2px;
+          }
+        }
       `}</style>
       <svg
         role="img"
-        aria-label="7-Day Revenue History Sparkline"
+        aria-label={t("merchant.revenue.sparklineAriaLabel")}
         aria-describedby="revenue-data-table"
         viewBox="0 0 140 40"
         width="100%"
@@ -78,17 +100,17 @@ const RevenueSparklineComponent: React.FC<Props> = ({ history }) => {
 
       {/* Visually hidden table for accessibility */}
       <table id="revenue-data-table" className="sr-only">
-        <caption>7-Day Revenue History</caption>
+        <caption>{t("merchant.revenue.tableCaption")}</caption>
         <thead>
           <tr>
-            <th scope="col">Day</th>
-            <th scope="col">Revenue</th>
+            <th scope="col">{t("merchant.revenue.dayColumn")}</th>
+            <th scope="col">{t("merchant.revenue.revenueColumn")}</th>
           </tr>
         </thead>
         <tbody>
           {history.map((dayRev, idx) => (
             <tr key={idx}>
-              <td>Day {idx + 1}</td>
+              <td>{t("merchant.revenue.dayLabel", { day: idx + 1 })}</td>
               <td>{formatXlm(dayRev)}</td>
             </tr>
           ))}

@@ -2,6 +2,23 @@
 
 This document maps contract events (from `contract/src/events.rs`) to the indexer database schema (`scripts/indexer.ts`).
 
+> **Single source of truth:** Event shapes and decoders are generated from the contract ABI
+> (`stellar contract info interface`) into `scripts/generated/events.ts`. Both
+> `scripts/indexer.ts` and `scripts/webhook.ts` import the generated decoders rather than
+> hand-parsing payloads. Regenerate after any contract event change with:
+>
+> ```bash
+> npm run generate:events
+> ```
+>
+> The generated module is committed to the repository. The tables below must match the
+> generated event names/topics; if they diverge, the generated module wins and this
+> document should be updated.
+>
+> **Unknown events:** Events whose topic[0] is not present in the generated decoder map are
+> **logged** (with tx hash, ledger and raw topics/value) by the indexer and webhook instead
+> of being silently dropped, so new contract events surface immediately.
+
 ## Database Schema
 
 The indexer stores events in SQLite:
@@ -10,6 +27,7 @@ The indexer stores events in SQLite:
 CREATE TABLE events (
   id         TEXT    PRIMARY KEY,      -- Stable dedup key: <tx_hash>:<op_index>:<event_index>
   event_name TEXT    NOT NULL,         -- Topic[0] from contract event
+  schema_version INTEGER NOT NULL DEFAULT 1, -- Topic marker; legacy events are v1
   address    TEXT    NOT NULL,         -- Topic[1] (subscriber/actor address)
   amount     TEXT,                     -- Extracted from event value (gross, amount, net, fee)
   ledger     INTEGER NOT NULL,         -- Ledger sequence
@@ -23,7 +41,40 @@ CREATE TABLE events (
 );
 ```
 
+### Indexes
+
+The indexer maintains the following indexes on `events`:
+
+| Index | Columns | Purpose |
+|-------|---------|---------|
+| `idx_events_address` | `(address)` | Lookups by subscriber/actor address |
+| `idx_events_event_name` | `(event_name)` | Filtering by event type |
+| `idx_events_ledger` | `(ledger)` | Ledger-range scans / resumption |
+| `idx_events_timestamp` | `(timestamp)` | Time-range scans |
+| `idx_events_event_name_timestamp` | `(event_name, timestamp)` | Composite index for reporting queries that filter by event type and order/range by time (e.g. `alert-failed-charges.ts`, `fee-revenue-report.ts`, `subscriber-churn-report.ts`, `audit-trail.ts`) |
+| `idx_events_merchant_timestamp` | `(merchant, timestamp)` | Composite index for merchant-scoped queries (`merchant-queries.ts`, `merchant-analytics.ts`) |
+
+> **Note:** `audit-trail.ts` groups by `date(timestamp,'unixepoch')`. The `GROUP BY` on a
+> computed expression is **not indexable** — the composite `(event_name, timestamp)` index
+> still helps the `WHERE event_name IN (...)` filter, but the date bucketing requires a
+> scan/sort of the matching rows. This is a known limitation, not something an index can fix.
+
 ## Contract Events → Indexer Rows
+
+### Event schema versions
+
+Current contract events append the Soroban `Symbol("v2")` marker as the last
+topic. Existing topic positions and event payloads are unchanged. Historical
+events without that marker are schema v1; the indexer strips the trailing v2
+marker before parsing and persists `schema_version` as 1 or 2. This lets readers
+branch on the wire version while retaining old event rows and actor-address
+lookups.
+
+For future changes, additive payload fields can use a new schema version when
+consumers need to distinguish them. Changes to event names, existing topic
+positions, or payload meaning require a new version and matching indexer
+support before deployment. Keep prior-version parsing in place for archived
+ledger ranges and databases.
 
 ### Subscription Lifecycle
 
@@ -35,12 +86,14 @@ CREATE TABLE events (
 | pause | `paused` / `subscription_paused` | user_address | `event_name='paused', address=user` |
 | resume | `resumed` / `subscription_auto_resumed` | user_address | `event_name='resumed', address=user` |
 | transfer | `subscription_transferred` | from_user | `event_name='subscription_transferred', address=from_user, raw_data={to_user, ...}` |
+| metadata set | `metadata_set` | user_address | `event_name='metadata_set', address=user, raw_data={label, ...}` |
+| metadata cleared | `metadata_cleared` | user_address | `event_name='metadata_cleared', address=user` |
 
 **Note:** The `cancelled` event is emitted by all cancellation paths (single cancel, batch_cancel). The `batch_cancel` function returns a `CancelResult` enum (discriminants 0-4) describing the outcome per user, but does not emit per-user events beyond the standard `cancelled` event.
 **Note:** As of the latest contract version, `batch_cancel` distinguishes between
 routine cancels (`Cancelled`), paused subscription cancels (`PausedCancelled`),
 and merchant-frozen cancels (`MerchantFrozen`). All three emit the same `cancelled`
-event; the distinction is in the return value discriminant. See `docs/cancel-results.md`.
+event; the distinction is in the return value discriminant. See `docs/CANCEL-RESULTS.md`.
 
 ### Charging & Pay-Per-Use
 
@@ -49,6 +102,7 @@ event; the distinction is in the return value discriminant. See `docs/cancel-res
 | charge success | `charged` | user_address | `event_name='charged', address=user, amount=gross, fee_amount=fee, merchant=merchant, raw_data={..., paid_to: fee_recipient}` | ✓ Confirms successful charge |
 | batch summary | `batch_charge_skips` | (none) | `event_name='batch_charge_skips', raw_data={total, charged, allowance_insufficient, ...}` | **✓ CHARGE FAILURE SIGNAL** |
 | pay-per-use | `pay_per_use` | user_address | `event_name='pay_per_use', address=user, amount=amount, merchant=merchant` | Instant payment (not batch) |
+| merchant withdrawal | `merchant_withdrawal` | merchant_address | `event_name='merchant_withdrawal', address=merchant, amount=withdrawn_amount` | Merchant revenue withdrawal |
 
 > **Note on `charged` fee auditability (`paid_to`)**: `ChargeEventData` carries `paid_to: Option<Address>` as its trailing field, recording the fee recipient address (`MerchantFeeRecipient` if configured, otherwise the global `FeeCollector`, or `null` if no fee was transferred). This field is captured in SQLite in the `raw_data` JSON column for auditability and compliance reporting.
 
@@ -71,7 +125,15 @@ event; the distinction is in the return value discriminant. See `docs/cancel-res
 | contract unpaused | `contract_unpaused` | (none) | `event_name='contract_unpaused'` |
 | upgrade proposed | `upg_proposed` | (none) | `event_name='upg_proposed', raw_data={wasm_hash}` |
 | upgrade cancelled | `upg_cancelled` | (none) | `event_name='upg_cancelled'` |
+| max batch size | `max_batch_size_set` | (none) | `event_name='max_batch_size_set', raw_data={old, new}` |
 | max whitelist batch size | `max_wl_batch_size_set` | (none) | `event_name='max_wl_batch_size_set', raw_data={old, new}` |
+| whitelist enabled | `whitelist_enabled` | (none) | `event_name='whitelist_enabled', raw_data={enabled}` |
+| fee bounds set | `fee_bounds_set` | (none) | `event_name='fee_bounds_set', raw_data={min_bps, max_bps}` |
+| global volume cap set | `global_volume_cap_set` | (none) | `event_name='global_volume_cap_set', raw_data={old, new}` |
+| admin transfer proposed | `admin_transfer_proposed` | new_admin | `event_name='admin_transfer_proposed', address=new_admin, raw_data={new_admin, ledger_sequence}` |
+| merchant fee recipient cleared | `merchant_fee_recipient_cleared` | merchant | `event_name='merchant_fee_recipient_cleared', address=merchant` |
+| merchant revenue reset | `merchant_revenue_reset` | merchant | `event_name='merchant_revenue_reset', address=merchant` |
+| merchant revenue pruned | `merchant_revenue_pruned` | merchant | `event_name='merchant_revenue_pruned', address=merchant, raw_data={removed_days, ...}` |
 | merchant history cleared | `merch_hist_cleared` | merchant | `event_name='merch_hist_cleared', address=merchant` |
 | upgrade completed | `upgrade` | (none) | `event_name='upgrade'` |
 
@@ -129,9 +191,14 @@ interface AlertPayload {
 ## Integration Points
 
 ### Indexer
-- `scripts/indexer.ts` — Polls RPC, parses contract events, upserts to SQLite
+- `scripts/indexer.ts` — Polls RPC, decodes contract events via `scripts/generated/events.ts`, upserts to SQLite
 - Deduplication: Stable key `<tx_hash>:<op_index>:<event_index>`
 - Last ledger tracked in `meta` table for resumption
+- Unknown event names are logged (not dropped) so unmodelled contract events are visible
+
+### Webhook
+- `scripts/webhook.ts` — Decodes incoming events with the same generated decoders from `scripts/generated/events.ts`
+- Unknown event names are logged (not dropped) before being ignored for dispatch
 
 ### Alert Script
 - `scripts/alert-failed-charges.ts` — Queries `batch_charge_skips` events
@@ -146,48 +213,8 @@ interface AlertPayload {
 
 ### Monitoring Dashboards
 - `scripts/subscriber-health-dashboard.ts` — Can query events to show subscription state changes
-- `scripts/watch-events.ts` — Real-time event stream for debugging
 
-## Return Value Enums
-
-### ChargeResult
-
-The `batch_charge()` function returns a `Vec<ChargeResult>` with one outcome per user address:
-
-| Discriminant | Variant | Meaning |
-|--------------|---------|---------|
-| 0 | Charged | Funds transferred successfully |
-| 1 | Skipped | Interval not elapsed yet |
-| 2 | NoSubscription | No subscription found |
-| 3 | Inactive | Subscription cancelled |
-| 4 | Paused | Subscription paused |
-| 5 | GracePeriodElapsed | Grace period expired |
-| 6 | AllowanceInsufficient | Allowance < gross amount |
-
-See `docs/charge-results.md` for wire encoding details.
-
-### CancelResult
-
-The `batch_cancel()` function returns a `Vec<CancelResult>` with one outcome per user address:
-
-| Discriminant | Variant | Meaning |
-|--------------|---------|---------|
-| 0 | Cancelled | Subscription cancelled successfully (normal case) |
-| 1 | NoSubscription | No subscription entry found |
-| 2 | AlreadyCancelled | Subscription was already inactive |
-| 3 | PausedCancelled | A paused (but active) subscription was cancelled |
-| 4 | MerchantFrozen | Subscription belongs to a frozen merchant and was cancelled |
-
-**Append-only invariant:** New variants must be appended at the end to preserve backward compatibility with off-chain parsers. See `docs/cancel-results.md` for complete wire encoding specification.
-
-**Usage:** Admins operating batch cancellations can use `PausedCancelled` and `MerchantFrozen` to identify unusual states that warrant review.
-## Permanent abbreviated topics
-
-These four `event_name` / topic[0] strings are **permanent public names**. Do not expand them to match helper names or sibling topics. A rename would break indexer rows, query scripts, replay, alerts, and watchers unless every consumer is migrated together.
-
-| Topic | Meaning | Permanent? | Rationale |
-| --- | --- | --- | --- |
-| `max_wl_batch_size_set` | Max whitelist batch size updated | Yes | Short form beside `max_batch_size_set`; keep the emitted spelling. |
-| `merch_hist_cleared` | Merchant revenue history wiped | Yes | Original abbreviated topic; not interchangeable with a long name. |
-| `upg_proposed` | Two-step WASM upgrade proposed | Yes | Already consumed as `upg_proposed` in this mapping and ops docs. |
-| `upg_cancelled` | Pending WASM upgrade cancelled | Yes | Same `upg_` prefix as propose; that is the wire name. |
+### Type Generation
+- `scripts/generate-types.sh` — Runs `stellar contract info interface` and emits `scripts/generated/events.ts`
+- `npm run generate:events` — Regeneration command (wraps `scripts/generate-types.sh`)
+- `scripts/generated/events.ts` — Committed TypeScript event types + decoders; single source of truth for event shapes

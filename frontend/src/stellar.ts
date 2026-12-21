@@ -1,12 +1,23 @@
 /**
- * stellar.ts — thin wrapper around @stellar/stellar-sdk for FlowPay
+ * stellar.ts — Re-export barrel for backward compatibility during deprecation period.
  *
- * All contract interactions go through here so the UI stays clean.
+ * @deprecated This module is deprecated and will be removed in a future release.
+ * Please import directly from the modular services:
+ * - `services/rpc` for RPC configuration, Server instances, and explorer URLs
+ * - `services/builders` for transaction construction functions
+ * - `services/reads` for contract read, query, and simulation functions
  */
 
+export * from "./services/rpc";
+export * from "./services/builders";
+export * from "./services/reads";
+</｜｜DSML｜｜ parameter>
+</｜｜DSML｜｜ invoke>
+</｜｜DSML｜｜ calls>
 import {
   Contract,
   Networks,
+  Transaction,
   TransactionBuilder,
   BASE_FEE,
   nativeToScVal,
@@ -15,9 +26,15 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { Server, assembleTransaction } from "@stellar/stellar-sdk/rpc";
-import type { Subscription, ChargeEvent, SubscriptionValidationReport } from "./types";
+import type {
+  Subscription,
+  SubscriptionTerms,
+  ChargeEvent,
+  SubscriptionValidationReport,
+} from "./types";
 import { ScValDecoder } from "./services/scval";
 import { dedupedCall } from "./services/rpcCache";
+import { CONTRACT_ERRORS, extractContractErrorCode, friendlyError } from "./utils/errors";
 import { readCustomRpcUrl } from "./constants";
 
 // ── Config ────────────────────────────────────────────────────────────────────
@@ -72,6 +89,7 @@ export function explorerTxUrl(hash: string, passphrase: string = NETWORK_PASSPHR
 
 export interface MerchantSubscriber {
   subscriber: string;
+  merchant?: string;
   amount: string;
   interval: number;
   lastCharged: number;
@@ -99,6 +117,125 @@ export function isValidContractIdShape(id: string): boolean {
 /** Convert a Stellar public key string to an ScVal Address */
 function addressVal(addr: string): xdr.ScVal {
   return nativeToScVal(Address.fromString(addr), { type: "address" });
+}
+
+// ── Simulation preview ────────────────────────────────────────────────────────
+
+/**
+ * Result of simulating a mutation before the wallet is asked to sign.
+ *
+ * The RPC simulation is already performed by `buildTx`; the preview keeps the
+ * resource fee and any contract error code instead of discarding them, so the
+ * UI can show the effects of a transaction on confirm-modal open.
+ */
+export interface TxSimulationPreview {
+  /** Estimated resource fee in stroops, or null when the RPC did not return one. */
+  feeStroops: number | null;
+  /** Same fee expressed in XLM with 7 decimals, or null when unavailable. */
+  feeXlm: string | null;
+  /** Canonical contract error code (e.g. "#8") surfaced by simulation. */
+  errorCode: string | null;
+  /** Customer-facing explanation for `errorCode`. */
+  errorMessage: string | null;
+  /** True only for benign codes the contract itself will reject if reached. */
+  overrideAllowed: boolean;
+  /** True when the wallet prompt must be suppressed until explicitly overridden. */
+  blockSigning: boolean;
+  /** RPC-level failure (not a contract error); signing stays allowed. */
+  rpcError: string | null;
+}
+
+/**
+ * Codes that are safe to override: the contract re-checks these at execution
+ * time, so reaching the wallet cannot produce an unintended state change.
+ * Allowance, daily-limit and fee failures are deliberately NOT overridable.
+ */
+const SIMULATION_SAFE_OVERRIDE_CODES = new Set(["#6", "#9", "#24"]);
+
+const simulationPreviewCache = new Map<string, TxSimulationPreview>();
+const MAX_PREVIEW_CACHE_ENTRIES = 50;
+
+function emptyPreview(): TxSimulationPreview {
+  return {
+    feeStroops: null,
+    feeXlm: null,
+    errorCode: null,
+    errorMessage: null,
+    overrideAllowed: false,
+    blockSigning: false,
+    rpcError: null,
+  };
+}
+
+function cachePreview(xdrString: string, preview: TxSimulationPreview): void {
+  simulationPreviewCache.delete(xdrString);
+  simulationPreviewCache.set(xdrString, preview);
+  if (simulationPreviewCache.size > MAX_PREVIEW_CACHE_ENTRIES) {
+    const oldest = simulationPreviewCache.keys().next().value;
+    if (oldest !== undefined) simulationPreviewCache.delete(oldest);
+  }
+}
+
+/** Build a preview from an RPC simulation response without throwing. */
+function previewFromSimulation(simResult: unknown): TxSimulationPreview {
+  const preview = emptyPreview();
+  const response = simResult as {
+    error?: unknown;
+    minResourceFee?: unknown;
+    result?: { error?: unknown };
+  } | null;
+
+  if (typeof response?.minResourceFee === "string" && response.minResourceFee) {
+    const fee = Number(response.minResourceFee);
+    if (Number.isFinite(fee)) {
+      preview.feeStroops = fee;
+      preview.feeXlm = (fee / 10_000_000).toFixed(7);
+    }
+  }
+
+  const resultError = response?.result?.error;
+  const rawError =
+    typeof response?.error === "string" && response.error
+      ? response.error
+      : typeof resultError === "string" && resultError
+        ? resultError
+        : null;
+
+  if (rawError) {
+    const code = extractContractErrorCode(rawError);
+    preview.errorCode = code;
+    preview.errorMessage =
+      (code && CONTRACT_ERRORS[`error(contract, ${code})`]) || friendlyError(rawError);
+  }
+
+  if (preview.errorCode) {
+    preview.overrideAllowed = SIMULATION_SAFE_OVERRIDE_CODES.has(preview.errorCode);
+    preview.blockSigning = true;
+  }
+
+  return preview;
+}
+
+/**
+ * Simulate an already-built XDR and return fee/error metadata for display
+ * before signing. Uses the preview captured while building when available, so
+ * the common path costs no extra RPC round-trip.
+ */
+export async function simulateTransactionPreview(xdr: string): Promise<TxSimulationPreview> {
+  const cached = simulationPreviewCache.get(xdr);
+  if (cached) return cached;
+
+  try {
+    const tx = new Transaction(xdr, NETWORK_PASSPHRASE);
+    const simResult = await getServer().simulateTransaction(tx);
+    const preview = previewFromSimulation(simResult);
+    cachePreview(xdr, preview);
+    return preview;
+  } catch (e) {
+    const preview = emptyPreview();
+    preview.rpcError = e instanceof Error ? e.message : String(e);
+    return preview;
+  }
 }
 
 /** Build, simulate, and return a ready-to-sign XDR transaction */
@@ -144,7 +281,9 @@ async function buildTx(
   if ("error" in simResult) throw new Error(simResult.error);
 
   const assembled = assembleTransaction(tx, simResult) as unknown as { toXDR(): string };
-  return assembled.toXDR();
+  const builtXdr = assembled.toXDR();
+  cachePreview(builtXdr, previewFromSimulation(simResult));
+  return builtXdr;
 }
 
 // ── Public API ────────────────────────────────────────────────────────────────
@@ -156,17 +295,82 @@ export async function buildSubscribeTx(
   intervalSec: bigint,
   tokenAddr: string,
   referrer: string | null,
-  label: string
+  label: string,
+  trialPeriodSec: bigint | null = null
 ): Promise<string> {
   const referrerVal = referrer ? { tag: "Some", val: addressVal(referrer) } : { tag: "None" };
-  return buildTx(user, "subscribe", [
+  const trialVal =
+    trialPeriodSec === null
+      ? { tag: "None" }
+      : { tag: "Some", val: nativeToScVal(trialPeriodSec, { type: "u64" }) };
+  return buildTx(user, "subscribe_with_metadata", [
     addressVal(user),
     addressVal(merchant),
     nativeToScVal(amount, { type: "i128" }),
     nativeToScVal(intervalSec, { type: "u64" }),
     addressVal(tokenAddr),
+    nativeToScVal(trialVal, { type: "option" }),
     nativeToScVal(referrerVal, { type: "option" }),
-    nativeToScVal(label, { type: "symbol" }),
+    nativeToScVal(label, { type: "string" }),
+  ]);
+}
+
+export async function buildSubscribeWithEndConditionsTx(
+  user: string,
+  merchant: string,
+  amount: bigint,
+  intervalSec: bigint,
+  tokenAddr: string,
+  trialPeriodSec: bigint | null,
+  referrer: string | null,
+  maxCycles: number | null,
+  endAt: bigint | null
+): Promise<string> {
+  const referrerVal = referrer ? { tag: "Some", val: addressVal(referrer) } : { tag: "None" };
+  const trialVal =
+    trialPeriodSec === null
+      ? { tag: "None" }
+      : { tag: "Some", val: nativeToScVal(trialPeriodSec, { type: "u64" }) };
+  const maxCyclesVal =
+    maxCycles === null
+      ? { tag: "None" }
+      : { tag: "Some", val: nativeToScVal(BigInt(maxCycles), { type: "u32" }) };
+  const endAtVal =
+    endAt === null
+      ? { tag: "None" }
+      : { tag: "Some", val: nativeToScVal(endAt, { type: "u64" }) };
+  return buildTx(user, "subscribe_with_end_conditions", [
+    addressVal(user),
+    addressVal(merchant),
+    nativeToScVal(amount, { type: "i128" }),
+    nativeToScVal(intervalSec, { type: "u64" }),
+    addressVal(tokenAddr),
+    nativeToScVal(trialVal, { type: "option" }),
+    nativeToScVal(referrerVal, { type: "option" }),
+    nativeToScVal(maxCyclesVal, { type: "option" }),
+    nativeToScVal(endAtVal, { type: "option" }),
+  ]);
+}
+
+export async function buildSubscribeAdditionalTx(
+  user: string,
+  merchant: string,
+  amount: bigint,
+  intervalSec: bigint,
+  tokenAddr: string,
+  trialPeriodSec: bigint | null
+): Promise<string> {
+  const trialVal =
+    trialPeriodSec === null
+      ? { tag: "None" }
+      : { tag: "Some", val: nativeToScVal(trialPeriodSec, { type: "u64" }) };
+  return buildTx(user, "subscribe_additional", [
+    addressVal(user),
+    addressVal(merchant),
+    nativeToScVal(amount, { type: "i128" }),
+    nativeToScVal(intervalSec, { type: "u64" }),
+    addressVal(tokenAddr),
+    nativeToScVal(trialVal, { type: "option" }),
   ]);
 }
 
@@ -174,8 +378,37 @@ export async function buildCancelTx(user: string): Promise<string> {
   return buildTx(user, "cancel", [addressVal(user)]);
 }
 
+export async function buildCancelSubscriptionTx(user: string, id: number): Promise<string> {
+  return buildTx(user, "cancel_subscription", [
+    addressVal(user),
+    nativeToScVal(BigInt(id), { type: "u64" }),
+  ]);
+}
+
+/**
+ * Builds a merchant-funded prorated refund. The transaction is sourced from the
+ * merchant wallet; the contract also requires the subscriber's authorization.
+ */
+export async function buildCancelAndRefundTx(merchant: string, user: string): Promise<string> {
+  return buildTx(merchant, "cancel_and_refund_prorated", [addressVal(user), addressVal(merchant)]);
+}
+
 export async function buildPayPerUseTx(user: string, amount: bigint): Promise<string> {
   return buildTx(user, "pay_per_use", [addressVal(user), nativeToScVal(amount, { type: "i128" })]);
+}
+
+export async function buildWithdrawReferralRewardsTx(user: string, token: string): Promise<string> {
+  return buildTx(user, "withdraw_referral_rewards", [addressVal(user), addressVal(token)]);
+export async function buildPayPerUseSubscriptionTx(
+  user: string,
+  id: number,
+  amount: bigint
+): Promise<string> {
+  return buildTx(user, "pay_per_use_subscription", [
+    addressVal(user),
+    nativeToScVal(BigInt(id), { type: "u64" }),
+    nativeToScVal(amount, { type: "i128" }),
+  ]);
 }
 
 /**
@@ -258,7 +491,7 @@ export async function simulateBatchCharge(
   })
     .addOperation(
       // call batch_charge(users: Vec<Address>)
-      contract.call("batch_charge", [users.map((u) => addressVal(u))] as any)
+      contract.call("batch_charge", [users.map((u) => addressVal(u))] as unknown as xdr.ScVal[])
     )
     .setTimeout(30)
     .build();
@@ -268,19 +501,22 @@ export async function simulateBatchCharge(
 
   // Best-effort decode of return Vec<ChargeResult>
   try {
-    const retval = (simResult as any)?.result?.[0]?.retval ?? (simResult as any)?.result?.retval;
+    const simResponse = simResult as {
+      result?: { retval?: xdr.ScVal } | Array<{ retval?: xdr.ScVal }>;
+    };
+    const resultField = simResponse.result;
+    const retval = Array.isArray(resultField)
+      ? resultField[0]?.retval
+      : resultField?.retval;
     if (!retval) return [];
 
     // ScVal Vec access patterns differ across SDK versions; do best-effort.
-    const vecItems =
-      typeof retval.vec === "function"
-        ? (retval.vec() as any[])
-        : (retval._value?.vec ?? retval._value?.vec);
+    const vecItems = retval.vec();
 
     if (!Array.isArray(vecItems)) return [];
 
-    return vecItems.map((item: any) => {
-      const variantName = item?.switch?.()?.name ?? item?.switch?.().name ?? item?.name;
+    return vecItems.map((item: xdr.ScVal) => {
+      const variantName = item.switch().name;
       if (
         variantName === "Charged" ||
         variantName === "Skipped" ||
@@ -505,7 +741,10 @@ export function getSubscription(user: string): Promise<Subscription | null> {
       trial_duration: (v) => Number(ScValDecoder.decodeU64(v)),
     });
 
-    const label = await getSubscriptionMetadata(user);
+    const [label, terms] = await Promise.all([
+      getSubscriptionMetadata(user),
+      getSubscriptionTerms(user),
+    ]);
 
     return {
       merchant: subscriptionData.merchant,
@@ -516,8 +755,112 @@ export function getSubscription(user: string): Promise<Subscription | null> {
       paused: subscriptionData.paused,
       trial_duration: subscriptionData.trial_duration,
       label: label || undefined,
+      terms,
     };
   });
+}
+
+export async function getSubscriptionTerms(user: string): Promise<SubscriptionTerms | null> {
+  const s = getServer();
+  const contract = new Contract(CONTRACT_ID);
+  const account = await s.getAccount(user);
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(contract.call("get_subscription_terms", addressVal(user)))
+    .setTimeout(30)
+    .build();
+  const result = await s.simulateTransaction(tx);
+  if ("error" in result) throw new Error((result as { error: string }).error);
+  const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
+  if (!retval || retval.switch().name === "scvVoid") return null;
+  const terms = ScValDecoder.decodeStruct(retval, {
+    max_cycles: (v) =>
+      ScValDecoder.decodeOption(v, (item) => Number(ScValDecoder.decodeU32(item))),
+    end_at: (v) =>
+      ScValDecoder.decodeOption(v, (item) => Number(ScValDecoder.decodeU64(item))),
+    charges_made: (v) => Number(ScValDecoder.decodeU32(v)),
+  });
+  return terms;
+}
+
+export async function getSubscriptionIds(
+  user: string,
+  from = 0,
+  limit = 50
+): Promise<number[]> {
+  const s = getServer();
+  const contract = new Contract(CONTRACT_ID);
+  const account = await s.getAccount(user);
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      contract.call(
+        "get_subscription_ids",
+        addressVal(user),
+        nativeToScVal(BigInt(from), { type: "u64" }),
+        nativeToScVal(limit, { type: "u32" })
+      )
+    )
+    .setTimeout(30)
+    .build();
+  const result = await s.simulateTransaction(tx);
+  if ("error" in result) throw new Error((result as { error: string }).error);
+  const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
+  if (!retval) return [];
+  return ScValDecoder.decodeVec(retval, (v) => Number(ScValDecoder.decodeU64(v)));
+}
+
+export async function getSubscriptionById(
+  user: string,
+  id: number
+): Promise<Subscription | null> {
+  const s = getServer();
+  const contract = new Contract(CONTRACT_ID);
+  const account = await s.getAccount(user);
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      contract.call(
+        "get_subscription_by_id",
+        addressVal(user),
+        nativeToScVal(BigInt(id), { type: "u64" })
+      )
+    )
+    .setTimeout(30)
+    .build();
+  const result = await s.simulateTransaction(tx);
+  if ("error" in result) throw new Error((result as { error: string }).error);
+  const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
+  if (!retval || retval.switch().name === "scvVoid") return null;
+  const data = ScValDecoder.decodeStruct(retval, {
+    merchant: ScValDecoder.decodeAddress,
+    amount: (v) => ScValDecoder.decodeI128(v).toString(),
+    interval: (v) => Number(ScValDecoder.decodeU64(v)),
+    last_charged: (v) => Number(ScValDecoder.decodeU64(v)),
+    active: ScValDecoder.decodeBool,
+    paused: ScValDecoder.decodeBool,
+    token: ScValDecoder.decodeAddress,
+    referrer: (v) => ScValDecoder.decodeOption(v, ScValDecoder.decodeAddress),
+    label: ScValDecoder.decodeSymbol,
+    trial_duration: (v) => Number(ScValDecoder.decodeU64(v)),
+  });
+  return {
+    id,
+    merchant: data.merchant,
+    amount: data.amount,
+    interval: data.interval,
+    last_charged: data.last_charged,
+    active: data.active,
+    paused: data.paused,
+    trial_duration: data.trial_duration,
+    label: data.label || undefined,
+  };
 }
 
 export async function getSubscriptionMetadata(user: string): Promise<string | null> {
@@ -747,17 +1090,25 @@ export function simulateCharge(user: string): Promise<ChargeSimResult | null> {
   });
 }
 
-function parseEventValueField(value: any, field: string): string {
+interface EventValueRecord {
+  _value?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+function parseEventValueField(value: unknown, field: string): string {
   if (!value) return "";
-  const base = value._value?.[field] ?? value[field];
+  const record = value as EventValueRecord;
+  const base = record._value?.[field] ?? record[field];
   if (base == null) return "";
   if (typeof base === "string") return base;
   if (typeof base === "number" || typeof base === "bigint") return base.toString();
-  if (typeof base.toString === "function") return base.toString();
+  if (typeof base === "object" && "toString" in base && typeof base.toString === "function") {
+    return base.toString();
+  }
   return "";
 }
 
-function parseEventTime(event: any): number {
+function parseEventTime(event: { ledgerCloseTime?: unknown; timestamp?: unknown }): number {
   if (typeof event.ledgerCloseTime === "number") return event.ledgerCloseTime;
   if (typeof event.ledgerCloseTime === "string") return Number(event.ledgerCloseTime) || 0;
   if (typeof event.timestamp === "string") return Math.floor(Date.parse(event.timestamp) / 1000);
@@ -843,6 +1194,7 @@ export async function getMerchantSubscribers(merchant: string): Promise<Merchant
 
       subscribers.push({
         subscriber: userAddress,
+        merchant: subscribe.merchant,
         amount: subscribe.amount,
         interval: subscribe.interval,
         lastCharged,
@@ -888,6 +1240,68 @@ export async function getMerchantRevenueHistory(merchant: string, days = 7): Pro
   }
 }
 
+export interface MerchantRevenueDay {
+  day: number;
+  amount: bigint;
+}
+
+const REVENUE_DAY_PAGE_SIZE = 30;
+
+/** Reads one bounded page of the merchant's daily revenue buckets. */
+export async function getMerchantRevenueDayPage(
+  merchant: string,
+  offset: number,
+  limit = REVENUE_DAY_PAGE_SIZE
+): Promise<MerchantRevenueDay[]> {
+  const s = getServer();
+  const contract = new Contract(CONTRACT_ID);
+  const account = await s.getAccount(merchant);
+  const tx = new TransactionBuilder(account, {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      contract.call(
+        "get_merchant_revenue_day_page",
+        addressVal(merchant),
+        nativeToScVal(offset, { type: "u32" }),
+        nativeToScVal(Math.min(limit, REVENUE_DAY_PAGE_SIZE), { type: "u32" })
+      )
+    )
+    .setTimeout(30)
+    .build();
+
+  const result = await s.simulateTransaction(tx);
+  if ("error" in result) throw new Error((result as { error: string }).error);
+
+  const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
+  if (!retval) throw new Error("Revenue history response was empty");
+
+  return ScValDecoder.decodeVec(retval, (entry) => {
+    if (entry.switch().name !== "scvVec") {
+      throw new Error("Revenue history returned an invalid daily entry");
+    }
+    const tuple = entry.vec();
+    if (!tuple || tuple.length !== 2) {
+      throw new Error("Revenue history returned an invalid daily entry");
+    }
+    return {
+      day: Number(ScValDecoder.decodeU64(tuple[0])),
+      amount: ScValDecoder.decodeI128(tuple[1]),
+    };
+  });
+}
+
+/** Reads every daily bucket using the contract's bounded page size. */
+export async function getMerchantRevenueDays(merchant: string): Promise<MerchantRevenueDay[]> {
+  const days: MerchantRevenueDay[] = [];
+  for (let offset = 0; ; offset += REVENUE_DAY_PAGE_SIZE) {
+    const page = await getMerchantRevenueDayPage(merchant, offset);
+    days.push(...page);
+    if (page.length < REVENUE_DAY_PAGE_SIZE) return days;
+  }
+}
+
 export function getMerchantRevenue(merchant: string): Promise<bigint> {
   return dedupedCall(`getMerchantRevenue:${merchant}`, async () => {
     try {
@@ -919,7 +1333,6 @@ export function getMerchantRevenue(merchant: string): Promise<bigint> {
     }
   });
 }
-
 
 /**
  * Fetch the XLM (or requested asset) balance for an account from Horizon.
@@ -1025,6 +1438,28 @@ export function getAllowance(owner: string, tokenId = TOKEN_CONTRACT_ID): Promis
  * Fetch contract events by event name, optionally filtered by address.
  * eventName matches the first topic (e.g. "subscribed", "charged", "cancelled", "pay_per_use").
  */
+export function getPauseUntil(user: string): Promise<number | null> {
+  return dedupedCall(`getPauseUntil:${user}`, async () => {
+    const { events } = await fetchEvents("pause_until", user);
+    const now = Math.floor(Date.now() / 1000);
+    let latestTime = -1;
+    let expiry: number | null = null;
+
+    for (const event of events) {
+      const raw = parseEventValueField(event.data, "expiry_timestamp");
+      const candidate = Number(raw);
+      if (!Number.isFinite(candidate) || candidate <= now) continue;
+      const eventTime = Date.parse(event.timestamp);
+      if (eventTime > latestTime) {
+        latestTime = eventTime;
+        expiry = candidate;
+      }
+    }
+
+    return expiry;
+  });
+}
+
 export async function fetchEvents(
   eventName: string,
   address?: string,
@@ -1038,13 +1473,13 @@ export async function fetchEvents(
     });
 
     const events = response.events
-      .filter((event: any) => {
+      .filter((event) => {
         if (!event.topic || event.topic.length < 1) return false;
         if (event.topic[0]?.toString() !== eventName) return false;
         if (address && event.topic[1]?.toString() !== address) return false;
         return true;
       })
-      .map((event: any) => ({
+      .map((event) => ({
         eventName,
         address: event.topic[1]?.toString() ?? "",
         data: event.value,
@@ -1078,21 +1513,21 @@ export async function getChargeHistory(user: string): Promise<ChargeEvent[]> {
     });
 
     return response.events
-      .filter((event: any) => {
+      .filter((event) => {
         if (!event.topic || event.topic.length < 2) return false;
         const eventType = event.topic[0]?.toString();
         if (eventType !== "charged") return false;
         return event.topic[1]?.toString() === user;
       })
-      .map((event: any) => {
+      .map((event) => {
         let merchant = "";
         let amount = "0";
         let timestamp = 0;
 
         try {
-          const val = event.value;
-          if (val?._value?.merchant) merchant = val._value.merchant.toString();
-          if (val?._value?.amount) amount = val._value.amount.toString();
+          const val = event.value as EventValueRecord | undefined;
+          if (val?._value?.merchant) merchant = String(val._value.merchant);
+          if (val?._value?.amount) amount = String(val._value.amount);
           if (val?._value?.charged_at) timestamp = Number(val._value.charged_at);
           if (timestamp === 0 && event.ledgerCloseTime) timestamp = event.ledgerCloseTime;
         } catch (e) {
@@ -1254,6 +1689,76 @@ export interface ContractHealthCheckReport {
 
 const decodeU32 = (v: xdr.ScVal): number => Number(v.u32());
 
+export interface ProtocolFee {
+  collector: string;
+  bps: number;
+}
+
+export function getProtocolFee(caller: string): Promise<ProtocolFee | null> {
+  return dedupedCall(`getProtocolFee:${caller}`, async () => {
+    try {
+      const retval = await simulateContractRead(caller, "get_fee", []);
+      if (!retval || retval.switch().name === "scvVoid") return null;
+      const parts = retval.vec();
+      if (!parts || parts.length < 2) return null;
+      return {
+        collector: ScValDecoder.decodeAddress(parts[0]),
+        bps: decodeU32(parts[1]),
+      };
+    } catch {
+      return null;
+    }
+  });
+}
+
+/** Mirrors contract `get_fee_bounds` — the inclusive bps range for a fee commit. */
+export interface FeeBounds {
+  minBps: number;
+  maxBps: number;
+}
+
+/**
+ * Reads the protocol fee bounds from `get_fee_bounds`. The contract defaults to
+ * `(0, 10000)` when governance has not configured explicit bounds.
+ */
+export function getFeeBounds(caller: string): Promise<FeeBounds | null> {
+  return dedupedCall(`getFeeBounds:${caller}`, async () => {
+    try {
+      const retval = await simulateContractRead(caller, "get_fee_bounds", []);
+      if (!retval || retval.switch().name === "scvVoid") return null;
+      const parts = retval.vec();
+      if (!parts || parts.length < 2) return null;
+      return {
+        minBps: decodeU32(parts[0]),
+        maxBps: decodeU32(parts[1]),
+      };
+    } catch {
+      return null;
+    }
+  });
+}
+
+export function calculateProtocolFee(gross: bigint, bps: number): bigint {
+  if (bps <= 0 || gross <= 0n) return 0n;
+  return (gross * BigInt(bps)) / 10_000n;
+}
+
+/**
+ * Mirrors `cancel_and_refund_prorated`: elapsed time saturates at the interval
+ * and the unused fraction is truncated to whole stroops.
+ */
+export function calculateProratedRefund(
+  amount: bigint,
+  intervalSec: number,
+  lastCharged: number,
+  nowSec: number = Math.floor(Date.now() / 1000)
+): bigint {
+  if (amount <= 0n || intervalSec <= 0) return 0n;
+  const elapsed = Math.max(0, Math.floor(nowSec) - Math.floor(lastCharged));
+  const remaining = Math.max(0, intervalSec - elapsed);
+  return (amount * BigInt(remaining)) / BigInt(intervalSec);
+}
+
 /** Reads aggregate protocol stats (active count, fee, grace, pause, schema version). */
 export function getProtocolStats(caller: string): Promise<ProtocolStats | null> {
   return dedupedCall(`getProtocolStats:${caller}`, async () => {
@@ -1301,6 +1806,9 @@ export function getContractHealthCheck(caller: string): Promise<ContractHealthCh
   });
 }
 
+export { getRequiredAllowance } from "./services/reads";
+
+
 const VALIDATION_TIMEOUT_MS = 30_000;
 
 function parseScString(val: xdr.ScVal): string {
@@ -1317,10 +1825,7 @@ function parseScString(val: xdr.ScVal): string {
 function parseStringVec(val: xdr.ScVal | undefined): string[] {
   if (!val || val.switch().name === "scvVoid") return [];
 
-  const items =
-    typeof (val as any).vec === "function"
-      ? ((val as any).vec() as xdr.ScVal[])
-      : ((val as any)._value?.vec as xdr.ScVal[] | undefined);
+  const items = val.vec();
 
   if (!Array.isArray(items)) return [];
   return items.map(parseScString).filter(Boolean);
@@ -1407,7 +1912,7 @@ export async function getContractAdmin(sourcePublicKey: string): Promise<string 
     }
 
     // Option<Address>
-    const inner = (retval as any).value?.() ?? (retval as any)._value;
+    const inner = extractOptionAddress(retval);
     if (inner) {
       return Address.fromScVal(inner).toString();
     }
@@ -1416,6 +1921,15 @@ export async function getContractAdmin(sourcePublicKey: string): Promise<string 
   } catch {
     return null;
   }
+}
+
+/** Extracts the inner ScVal from an Option<Address> ScVal, if present. */
+function extractOptionAddress(retval: xdr.ScVal): xdr.ScVal | null {
+  if (retval.switch().name === "scvVoid") return null;
+  if (retval.switch().name === "scvAddress") return retval;
+  const vec = retval.vec();
+  if (Array.isArray(vec) && vec.length > 0) return vec[0];
+  return null;
 }
 
 /** Runs on-chain subscription integrity diagnostics for a user address. */
@@ -1446,20 +1960,27 @@ export async function buildRepairSubscriptionTx(
 function parseFixedInconsistenciesFromEventValue(value: unknown): number | null {
   if (value == null) return null;
 
-  const raw = value as any;
+  if (typeof value === "number") return value;
+  if (typeof value === "bigint") return Number(value);
 
-  if (typeof raw === "number") return raw;
-  if (typeof raw === "bigint") return Number(raw);
-
+  const raw = value as EventValueRecord;
   const direct =
-    raw?._value?.fixed_inconsistencies ?? raw?.fixed_inconsistencies ?? raw?._value ?? raw;
+    raw._value?.fixed_inconsistencies ?? raw.fixed_inconsistencies ?? raw._value ?? raw;
 
   if (typeof direct === "number") return direct;
   if (typeof direct === "bigint") return Number(direct);
 
-  if (typeof direct?.u32 === "function") return Number(direct.u32());
-  if (typeof direct?.toString === "function" && /^\d+$/.test(direct.toString())) {
-    return Number(direct.toString());
+  if (
+    typeof direct === "object" &&
+    direct !== null &&
+    "u32" in direct &&
+    typeof direct.u32 === "function"
+  ) {
+    return Number(direct.u32());
+  }
+  if (typeof direct === "object" && direct !== null && typeof direct.toString === "function") {
+    const str = direct.toString();
+    if (/^\d+$/.test(str)) return Number(str);
   }
 
   return null;
@@ -1492,7 +2013,7 @@ export async function parseSubscriptionRepairedEvent(txHash: string): Promise<nu
     });
 
     for (const event of response.events) {
-      if ((event as any).txHash !== txHash && (event as any).id !== txHash) continue;
+      if (event.txHash !== txHash && event.id !== txHash) continue;
       const topicName = event.topic?.[0]?.toString?.() ?? "";
       if (topicName !== "subscription_repaired") continue;
 
@@ -1557,6 +2078,49 @@ export async function buildWhitelistBatchRemoveTx(
     ),
   ]);
 }
+// ── Two-step protocol fee ─────────────────────────────────────────────────────
+
+/**
+ * Builds an XDR transaction for the first step of a fee change.
+ * Admin-only. The proposal is held in temporary storage and only takes effect
+ * after `commit_fee`, provided it falls inside the current fee bounds.
+ */
+export async function buildProposeFeeTx(
+  adminPublicKey: string,
+  collector: string,
+  bps: number
+): Promise<string> {
+  return buildTx(adminPublicKey, "propose_fee", [
+    addressVal(collector),
+    nativeToScVal(bps, { type: "u32" }),
+  ]);
+}
+
+/** Builds an XDR transaction for `commit_fee` (second step of a fee change). Admin-only. */
+export async function buildCommitFeeTx(adminPublicKey: string): Promise<string> {
+  return buildTx(adminPublicKey, "commit_fee", []);
+}
+
+/** Builds an XDR transaction for `clear_fee`, removing the collector and bps. Admin-only. */
+export async function buildClearFeeTx(adminPublicKey: string): Promise<string> {
+  return buildTx(adminPublicKey, "clear_fee", []);
+}
+
+/**
+ * Builds an XDR transaction for `set_fee_bounds`. Admin-only.
+ * The contract requires `minBps <= maxBps <= 10_000`.
+ */
+export async function buildSetFeeBoundsTx(
+  adminPublicKey: string,
+  minBps: number,
+  maxBps: number
+): Promise<string> {
+  return buildTx(adminPublicKey, "set_fee_bounds", [
+    nativeToScVal(minBps, { type: "u32" }),
+    nativeToScVal(maxBps, { type: "u32" }),
+  ]);
+}
+
 // ── TTL / Archived-state helpers ──────────────────────────────────────────────
 
 /**
@@ -1712,4 +2276,241 @@ export function getReferrer(user: string): Promise<string | null> {
       return null;
     }
   });
+}
+
+export function getReferralRewardBalance(user: string, token: string): Promise<bigint> {
+  return dedupedCall(`getReferralRewardBalance:${user}:${token}`, async () => {
+    const s = getServer();
+    const contract = new Contract(CONTRACT_ID);
+    const account = await s.getAccount(user);
+    const tx = new TransactionBuilder(account, {
+      fee: BASE_FEE,
+      networkPassphrase: NETWORK_PASSPHRASE,
+    })
+      .addOperation(
+        contract.call("get_referral_reward_balance", addressVal(user), addressVal(token))
+      )
+      .setTimeout(30)
+      .build();
+
+    const result = await s.simulateTransaction(tx);
+    if ("error" in result) throw new Error(result.error);
+
+    const retval = (result as { result?: { retval?: xdr.ScVal } }).result?.retval;
+    return retval ? ScValDecoder.decodeI128(retval) : 0n;
+  });
+}
+/** Returns the pending admin address awaiting accept_admin(), or null if none. */
+export async function getContractPendingAdmin(sourcePublicKey: string): Promise<string | null> {
+  if (!CONTRACT_ID) return null;
+  try {
+    const retval = await simulateContractRead(sourcePublicKey, "get_pending_admin", []);
+    if (!retval || retval.switch().name === "scvVoid") return null;
+    if (retval.switch().name === "scvAddress") {
+      return Address.fromScVal(retval).toString();
+    }
+    // Option<Address>
+    const inner = extractOptionAddress(retval);
+    if (inner) {
+      return Address.fromScVal(inner).toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Builds a transfer_admin(new_admin) transaction for signing by the current admin. */
+export async function buildTransferAdminTx(
+  adminPublicKey: string,
+  newAdmin: string
+): Promise<string> {
+  return buildTx(adminPublicKey, "transfer_admin", [addressVal(newAdmin)]);
+}
+
+/** Builds an accept_admin() transaction for signing by the pending admin. */
+export async function buildAcceptAdminTx(pendingAdminPublicKey: string): Promise<string> {
+  return buildTx(pendingAdminPublicKey, "accept_admin", []);
+}
+
+// ── Issue #4: Withdraw Merchant Revenue ───────────────────────────────────────
+
+/**
+ * Builds a transaction for a merchant to withdraw their accumulated revenue.
+ * Requires merchant authorization. Fails with ZeroBalanceAvailable (21) if
+ * the merchant has no withdrawable revenue.
+ */
+export async function buildWithdrawMerchantRevenueTx(merchantPublicKey: string): Promise<string> {
+  return buildTx(merchantPublicKey, "withdraw_merchant_revenue", [addressVal(merchantPublicKey)]);
+}
+// ── Issue #3: Merchant Freeze with Reason ─────────────────────────────────────
+
+/**
+ * Reads the freeze reason for a merchant.
+ * Returns null if the merchant is not frozen.
+ */
+export function getMerchantFreezeReason(
+  caller: string,
+  merchant: string
+): Promise<string | null> {
+  return dedupedCall(`getMerchantFreezeReason:${merchant}`, async () => {
+    try {
+      const retval = await simulateContractRead(caller, "get_merchant_freeze_reason", [
+        addressVal(merchant),
+      ]);
+      if (!retval || retval.switch().name === "scvVoid") return null;
+
+      return ScValDecoder.decodeOption(retval, ScValDecoder.decodeString);
+    } catch {
+      return null;
+    }
+  });
+}
+
+// ── Issue #2: Contract Config ─────────────────────────────────────────────────
+
+export interface ContractConfig {
+  feeBps: number;
+  feeCollector: string | null;
+  gracePeriod: bigint;
+  minInterval: bigint;
+  maxBatchSize: number;
+  globalVolumeCap: bigint;
+  whitelistEnabled: boolean;
+  paused: boolean;
+  schemaVersion: number;
+}
+
+/**
+ * Reads the complete contract configuration in a single RPC call.
+ * Returns fee, grace period, limits, whitelist state, and pause state.
+ */
+export function getContractConfig(caller: string): Promise<ContractConfig | null> {
+  return dedupedCall(`getContractConfig:${caller}`, async () => {
+    try {
+      const retval = await simulateContractRead(caller, "get_contract_config", []);
+      if (!retval || retval.switch().name === "scvVoid") return null;
+
+      return ScValDecoder.decodeStruct<ContractConfig>(retval, {
+        feeBps: decodeU32,
+        feeCollector: (v) => ScValDecoder.decodeOption(v, ScValDecoder.decodeAddress),
+        gracePeriod: (v) => ScValDecoder.decodeU64(v),
+        minInterval: (v) => ScValDecoder.decodeU64(v),
+        maxBatchSize: decodeU32,
+        globalVolumeCap: (v) => ScValDecoder.decodeI128(v),
+        whitelistEnabled: ScValDecoder.decodeBool,
+        paused: ScValDecoder.decodeBool,
+        schemaVersion: decodeU32,
+      });
+    } catch {
+      return null;
+    }
+  });
+}
+
+// ── Issue #1: Pending Upgrade ─────────────────────────────────────────────────
+
+export interface PendingUpgrade {
+  wasmHash: string;
+  expiry: number | null;
+}
+
+/**
+ * Reads the pending upgrade WASM hash from contract temporary storage.
+ * Returns null if no upgrade is queued or the proposal has expired.
+ */
+export function getPendingUpgrade(caller: string): Promise<PendingUpgrade | null> {
+  return dedupedCall(`getPendingUpgrade:${caller}`, async () => {
+    try {
+      const retval = await simulateContractRead(caller, "get_pending_upgrade", []);
+      if (!retval || retval.switch().name === "scvVoid") return null;
+
+      // Contract returns Option<BytesN<32>>
+      const hashBytes = ScValDecoder.decodeOption(retval, (v: xdr.ScVal) => {
+        if (v.switch().name === "scvBytes") {
+          return Buffer.from(v.bytes()).toString("hex");
+        }
+        return null;
+      });
+
+      if (!hashBytes) return null;
+
+      return {
+        wasmHash: hashBytes,
+        expiry: null, // TTL info not directly available from contract read
+      };
+    } catch {
+      return null;
+    }
+  });
+}
+
+/**
+ * Builds a transaction to freeze a merchant with an optional reason.
+ * Admin-only operation. Reason must be 128 bytes or fewer.
+ */
+export async function buildFreezeMerchantTx(
+  adminPublicKey: string,
+  merchant: string,
+  reason: string | null
+): Promise<string> {
+  // Validate reason length client-side (contract enforces 128 bytes)
+  if (reason && new TextEncoder().encode(reason).length > 128) {
+    throw new Error("Freeze reason must be 128 bytes or fewer (error code 47)");
+  }
+
+  const reasonVal = reason
+    ? { tag: "Some", val: nativeToScVal(reason, { type: "string" }) }
+    : { tag: "None" };
+
+  return buildTx(adminPublicKey, "freeze_merchant", [
+    addressVal(merchant),
+    nativeToScVal(reasonVal, { type: "option" }),
+  ]);
+}
+
+/**
+ * Builds a transaction to unfreeze a merchant.
+ * Admin-only operation.
+ */
+export async function buildUnfreezeMerchantTx(
+  adminPublicKey: string,
+  merchant: string
+): Promise<string> {
+  return buildTx(adminPublicKey, "unfreeze_merchant", [addressVal(merchant)]);
+}
+
+/**
+ * Builds a transaction to propose a new WASM hash for upgrade.
+ * Admin-only operation.
+ */
+export async function buildProposeUpgradeTx(
+  adminPublicKey: string,
+  wasmHash: string
+): Promise<string> {
+  // Convert hex string to BytesN<32>
+  const hashBuffer = Buffer.from(wasmHash, "hex");
+  if (hashBuffer.length !== 32) {
+    throw new Error("WASM hash must be exactly 32 bytes (64 hex characters)");
+  }
+
+  return buildTx(adminPublicKey, "propose_upgrade", [
+    nativeToScVal(hashBuffer, { type: "bytes" }),
+  ]);
+}
+
+/**
+ * Builds a transaction to cancel a pending upgrade proposal.
+ * Admin-only operation.
+ */
+export async function buildCancelPendingUpgradeTx(adminPublicKey: string): Promise<string> {
+  return buildTx(adminPublicKey, "cancel_pending_upgrade", []);
+}
+
+/**
+ * Builds a transaction to commit a pending upgrade.
+ * Admin-only operation. Requires typing the hash prefix to confirm.
+ */
+export async function buildCommitUpgradeTx(adminPublicKey: string): Promise<string> {
+  return buildTx(adminPublicKey, "commit_upgrade", []);
 }

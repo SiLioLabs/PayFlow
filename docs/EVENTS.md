@@ -2,13 +2,15 @@
 
 This document provides a complete reference for all events emitted by the FlowPay smart contract. Events are grouped by functional area for easy navigation.
 
-> **Building on these events?** This file is the payload/schema reference. For polling Soroban RPC, deduplication, reaction patterns (keeper / analytics / notifications / reconciliation), ordering, and reliability, see the companion cookbook: [`docs/EVENT-DRIVEN-GUIDE.md`](EVENT-DRIVEN-GUIDE.md). Reference scripts: [`scripts/watch-events.ts`](../scripts/watch-events.ts), [`scripts/replay-events.ts`](../scripts/replay-events.ts).
+> **Building on these events?** This file is the payload/schema reference. For polling Soroban RPC, deduplication, reaction patterns (keeper / analytics / notifications / reconciliation), ordering, and reliability, see the companion cookbook: [`docs/EVENT-DRIVEN-GUIDE.md`](EVENT-DRIVEN-GUIDE.md). For delivering events over signed HTTP webhooks with retries and dead-letter queues, see [`docs/WEBHOOKS.md`](WEBHOOKS.md). Reference scripts: [`scripts/watch-events.ts`](../scripts/watch-events.ts), [`scripts/replay-events.ts`](../scripts/replay-events.ts).
 
-> **Catalog version:** Synchronized with `contract/src/events.rs` as of 2026-08-27. All 40 `publish_*` helpers are documented below.
+> **Catalog version:** Synchronized with `contract/src/events.rs` and `contract/src/multi_subscription.rs` as of 2026-12-20. Every event emitted by the contract is documented below.
+>
+> **Schema version markers:** Most `events.rs` helpers call `publish_versioned()`, which appends a trailing `"v2"` topic. `charged` appends `"v3"`. Five legacy/unversioned helpers (`refunded`, `charge_skipped`, `keeper_tip_bps_set`, `keeper_tip`, and `migration_progress`) append no marker. Events in `multi_subscription.rs` (`sub_id_created`, `sub_id_cancelled`, `sub_id_paid`) use Soroban `#[contractevent]` encoding.
 
 ## Permanent abbreviated topics
 
-These four topic strings are **intentional and permanent**. They are the public wire names. Do **not** expand or rename them during cleanup. Consumers must not assume a longer sibling name will be emitted instead; any rename requires a coordinated dual-emission migration.
+These topic strings are **intentional and permanent**. They are the public wire names. Do **not** expand or rename them during cleanup. Consumers must not assume a longer sibling name will be emitted instead; any rename requires a coordinated dual-emission migration.
 
 | Emitted topic | Event | Permanent? | Rationale |
 | --- | --- | --- | --- |
@@ -16,6 +18,8 @@ These four topic strings are **intentional and permanent**. They are the public 
 | `merch_hist_cleared` | Merchant revenue history cleared (`publish_merchant_history_cleared`) | Yes | Abbreviation shipped on the original helper; sibling prose names are documentation only. |
 | `upg_proposed` | WASM upgrade proposed (`publish_upgrade_proposed`) | Yes | Short topic used by watchers and playbooks; expanding it would break those filters. |
 | `upg_cancelled` | Pending WASM upgrade cancelled (`publish_upgrade_cancelled`) | Yes | Pair of `upg_proposed`; same abbreviated prefix is the on-chain name. |
+| `sub_completed` | Fixed-term subscription completed (`publish_subscription_completed`) | Yes | Abbreviated on-chain topic emitted when `max_cycles` or `end_at` is reached. |
+| `max_pause_set` | Max pause duration cap changed (`publish_max_pause_seconds_set`) | Yes | Abbreviated on-chain topic for `set_max_pause_seconds()`. |
 
 ---
 
@@ -155,6 +159,36 @@ Events related to subscription lifecycle transitions.
   }
   ```
 
+### refunded
+
+- **Trigger**: `refund_last_charge()` (merchant-initiated refund of the last scheduled charge; subscription stays active)
+- **Topic keys**: `["refunded", user_address]`
+- **Payload schema**:
+  ```rust
+  {
+    merchant: Address,
+    amount: i128,
+    fee: i128,
+    net: i128,
+    charged_at: u64,
+    ledger_sequence: u32
+  }
+  ```
+- **JSON example**:
+  ```json
+  {
+    "topic": ["refunded", "GABC...XYZ"],
+    "data": {
+      "merchant": "GDEF...ABC",
+      "amount": 10000000,
+      "fee": 500000,
+      "net": 9500000,
+      "charged_at": 1719388800,
+      "ledger_sequence": 12345
+    }
+  }
+  ```
+
 ### subscription_paused
 
 - **Trigger**: `batch_pause_subscriptions()` (admin batch operation)
@@ -205,6 +239,93 @@ Events related to subscription lifecycle transitions.
   }
   ```
 
+### charge_skipped
+
+- **Trigger**: `skip_next_charge()`
+- **Topic keys**: `["charge_skipped", user_address]`
+- **Payload schema**:
+  ```rust
+  {
+    interval: u64,
+    new_last_charged: u64,
+    next_charge_at: u64,
+    ledger_sequence: u32
+  }
+  ```
+- **JSON example**:
+  ```json
+  {
+    "topic": ["charge_skipped", "GABC...XYZ"],
+    "data": {
+      "interval": 2592000,
+      "new_last_charged": 1721980800,
+      "next_charge_at": 1724572800,
+      "ledger_sequence": 12345
+    }
+  }
+  ```
+
+### sub_completed
+
+- **Compatibility**: topic spelling is **permanent** (see [Permanent abbreviated topics](#permanent-abbreviated-topics)).
+- **Trigger**: `charge()` / `charge_with_tip()` / `batch_charge()` when a fixed-term subscription reaches `max_cycles` or `end_at` and is automatically deactivated
+- **Topic keys**: `["sub_completed", user_address, "v2"]`
+- **Payload schema**: `total_charges: u32`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["sub_completed", "GABC...XYZ", "v2"],
+    "data": 12
+  }
+  ```
+
+### sub_id_created
+
+- **Trigger**: `subscribe_additional()` (`#[contractevent]` in `contract/src/multi_subscription.rs`)
+- **Topic keys**: `["sub_id_created", user, id]`
+- **Payload schema**:
+  ```rust
+  pub struct AdditionalSubscriptionCreated {
+      #[topic]
+      pub user: Address,
+      #[topic]
+      pub id: u64,
+      pub merchant: Address,
+      pub token: Address,
+  }
+  ```
+- **JSON example**:
+  ```json
+  {
+    "topic": ["sub_id_created", "GABC...XYZ", 1],
+    "data": {
+      "merchant": "GDEF...ABC",
+      "token": "CDLZ...TOKEN"
+    }
+  }
+  ```
+
+### sub_id_cancelled
+
+- **Trigger**: `cancel_subscription()` (`#[contractevent]` in `contract/src/multi_subscription.rs`)
+- **Topic keys**: `["sub_id_cancelled", user, id]`
+- **Payload schema**:
+  ```rust
+  pub struct AdditionalSubscriptionCancelled {
+      #[topic]
+      pub user: Address,
+      #[topic]
+      pub id: u64,
+  }
+  ```
+- **JSON example**:
+  ```json
+  {
+    "topic": ["sub_id_cancelled", "GABC...XYZ", 1],
+    "data": null
+  }
+  ```
+
 ---
 
 ## Charge & Payment Events
@@ -215,6 +336,7 @@ Events related to charges and payments.
 
 - **Trigger**: `charge()` or `batch_charge()`
 - **Topic keys**: `["charged", user_address]`
+- **Schema marker**: `v3` (appended after existing topics)
 - **Payload schema**:
   ```rust
   {
@@ -224,7 +346,8 @@ Events related to charges and payments.
     net: i128,
     charged_at: u64,
     ledger_sequence: u32,
-    paid_to: Option<Address>
+    paid_to: Option<Address>,
+    fee_bps: u32
   }
   ```
 - **JSON example**:
@@ -238,11 +361,13 @@ Events related to charges and payments.
       "net": 49500000,
       "charged_at": 1719388800,
       "ledger_sequence": 12345,
-      "paid_to": "GCOLLECTOR...XYZ"
+      "paid_to": "GCOLLECTOR...XYZ",
+      "fee_bps": 100
     }
   }
   ```
-- **Fee destination (`paid_to`)**: Records the address receiving the protocol fee leg (`MerchantFeeRecipient` if configured for the merchant, otherwise the global `FeeCollector`). Appended at the end of `ChargeEventData` as `Option<Address>` for auditability; evaluates to `null` (`None`) when no fee is charged.
+- **Fee destination (`paid_to`)**: Records the address receiving the collector share (`MerchantFeeRecipient` if configured for the merchant, otherwise the global `FeeCollector`). It is `None` when no protocol fee is charged.
+- **Effective rate (`fee_bps`)**: The merchant override when configured, otherwise the global rate. The marker advances to `v3` so consumers can distinguish this payload from v2.
 
 ### batch_charge_skips
 
@@ -326,6 +451,38 @@ Events related to charges and payments.
   }
   ```
 
+### sub_id_paid
+
+- **Trigger**: `charge_subscription()` / `pay_per_use_subscription()` (`#[contractevent]` in `contract/src/multi_subscription.rs`)
+- **Topic keys**: `["sub_id_paid", user, id]`
+- **Payload schema**:
+  ```rust
+  pub struct AdditionalSubscriptionPaid {
+      #[topic]
+      pub user: Address,
+      #[topic]
+      pub id: u64,
+      pub merchant: Address,
+      pub token: Address,
+      pub amount: i128,
+      pub fee: i128,
+      pub pay_per_use: bool,
+  }
+  ```
+- **JSON example**:
+  ```json
+  {
+    "topic": ["sub_id_paid", "GABC...XYZ", 1],
+    "data": {
+      "merchant": "GDEF...ABC",
+      "token": "CDLZ...TOKEN",
+      "amount": 10000000,
+      "fee": 500000,
+      "pay_per_use": false
+    }
+  }
+  ```
+
 ---
 
 ## Subscription Config Events
@@ -388,6 +545,52 @@ Events related to subscription configuration changes.
   }
   ```
 
+### metadata_set
+
+- **Trigger**: `set_metadata()`
+- **Topic keys**: `["metadata_set", user_address]`
+- **Payload schema**:
+  ```rust
+  {
+    user: Address,
+    label: String,
+    ledger_sequence: u32
+  }
+  ```
+- **JSON example**:
+  ```json
+  {
+    "topic": ["metadata_set", "GABC...XYZ"],
+    "data": {
+      "user": "GABC...XYZ",
+      "label": "pro",
+      "ledger_sequence": 12345
+    }
+  }
+  ```
+
+### metadata_cleared
+
+- **Trigger**: `clear_metadata()`
+- **Topic keys**: `["metadata_cleared", user_address]`
+- **Payload schema**:
+  ```rust
+  {
+    user: Address,
+    ledger_sequence: u32
+  }
+  ```
+- **JSON example**:
+  ```json
+  {
+    "topic": ["metadata_cleared", "GABC...XYZ"],
+    "data": {
+      "user": "GABC...XYZ",
+      "ledger_sequence": 12345
+    }
+  }
+  ```
+
 ---
 
 ## Admin Events
@@ -420,6 +623,28 @@ Events related to admin operations.
   }
   ```
 
+### admin_transfer_proposed
+
+- **Trigger**: `transfer_admin()` (step 1 of two-step admin transfer)
+- **Topic keys**: `["admin_transfer_proposed", new_admin_address]`
+- **Payload schema**:
+  ```rust
+  {
+    new_admin: Address,
+    ledger_sequence: u32
+  }
+  ```
+- **JSON example**:
+  ```json
+  {
+    "topic": ["admin_transfer_proposed", "GNEW...ADMIN"],
+    "data": {
+      "new_admin": "GNEW...ADMIN",
+      "ledger_sequence": 12345
+    }
+  }
+  ```
+
 ### admin_transferred
 
 - **Trigger**: Two-step admin transfer completed (`accept_admin()`)
@@ -436,13 +661,13 @@ Events related to admin operations.
 ### upgrade
 
 - **Trigger**: Contract WASM upgraded (`commit_upgrade()`)
-- **Topic keys**: `["upgrade"]`
-- **Payload schema**: `()` — note: the `new_wasm_hash` parameter is accepted but **not** emitted in the event data
+- **Topic keys**: `["upgrade", "v2"]`
+- **Payload schema**: `new_wasm_hash: BytesN<32>`
 - **JSON example**:
   ```json
   {
-    "topic": ["upgrade"],
-    "data": []
+    "topic": ["upgrade", "v2"],
+    "data": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
   }
   ```
 
@@ -457,6 +682,20 @@ Events related to admin operations.
   {
     "topic": ["upg_proposed"],
     "data": "0xabcdef123456..."
+  }
+  ```
+
+### upg_cancelled
+
+- **Compatibility**: topic spelling is **permanent** (see [Permanent abbreviated topics](#permanent-abbreviated-topics)). Do not rename to `upgrade_cancelled`.
+- **Trigger**: Pending WASM upgrade cancelled (`cancel_pending_upgrade()`)
+- **Topic keys**: `["upg_cancelled"]`
+- **Payload schema**: `()`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["upg_cancelled"],
+    "data": []
   }
   ```
 
@@ -493,6 +732,82 @@ Events related to admin operations.
   {
     "topic": ["merch_hist_cleared"],
     "data": "GDEF...ABC"
+  }
+  ```
+
+### max_batch_size_set
+
+- **Trigger**: `set_max_batch_size()`
+- **Topic keys**: `["max_batch_size_set"]`
+- **Payload schema**:
+  ```rust
+  {
+    old: u32,
+    new: u32
+  }
+  ```
+- **JSON example**:
+  ```json
+  {
+    "topic": ["max_batch_size_set"],
+    "data": {
+      "old": 50,
+      "new": 100
+    }
+  }
+  ```
+
+### max_wl_batch_size_set
+
+- **Compatibility**: topic spelling is **permanent** (see [Permanent abbreviated topics](#permanent-abbreviated-topics)). Do not rename to `max_whitelist_batch_size_set`.
+- **Trigger**: `set_max_whitelist_batch_size()`
+- **Topic keys**: `["max_wl_batch_size_set"]`
+- **Payload schema**: `(old: u32, new: u32)`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["max_wl_batch_size_set"],
+    "data": [50, 100]
+  }
+  ```
+
+### whitelist_enabled
+
+- **Trigger**: `set_whitelist_enabled()`
+- **Topic keys**: `["whitelist_enabled"]`
+- **Payload schema**: `enabled: bool`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["whitelist_enabled"],
+    "data": true
+  }
+  ```
+
+### operator_changed
+
+- **Trigger**: `set_operator()` (admin)
+- **Topic keys**: `["operator_changed", "v2"]`
+- **Payload schema**: `operator: Option<Address>`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["operator_changed", "v2"],
+    "data": "GOPS...ADDR"
+  }
+  ```
+
+### max_pause_set
+
+- **Compatibility**: topic spelling is **permanent** (see [Permanent abbreviated topics](#permanent-abbreviated-topics)).
+- **Trigger**: `set_max_pause_seconds()` (admin)
+- **Topic keys**: `["max_pause_set", "v2"]`
+- **Payload schema**: `(old: u64, new: u64)`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["max_pause_set", "v2"],
+    "data": [0, 2592000]
   }
   ```
 
@@ -554,6 +869,58 @@ Events related to protocol fee configuration.
   }
   ```
 
+### merchant_fee_recipient_cleared
+
+- **Trigger**: Clearing a merchant's custom fee recipient (reverts to the global fee collector)
+- **Topic keys**: `["merchant_fee_recipient_cleared", merchant_address]`
+- **Payload schema**: `()`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["merchant_fee_recipient_cleared", "GMERCH...ABC"],
+    "data": []
+  }
+  ```
+
+### fee_bounds_set
+
+- **Trigger**: `set_fee_bounds()`
+- **Topic keys**: `["fee_bounds_set"]`
+- **Payload schema**: `(min_bps: u32, max_bps: u32)`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["fee_bounds_set"],
+    "data": [0, 10000]
+  }
+  ```
+
+### global_volume_cap_set
+
+- **Trigger**: `set_global_volume_cap()`
+- **Topic keys**: `["global_volume_cap_set"]`
+- **Payload schema**: `(old: i128, new: i128)`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["global_volume_cap_set"],
+    "data": [50000000000000, 25000000000000]
+  }
+  ```
+
+### merchant_fee_bps_set
+
+- **Trigger**: `set_merchant_fee_bps()` (admin)
+- **Topic keys**: `["merchant_fee_bps_set", merchant_address, "v2"]`
+- **Payload schema**: `bps: Option<u32>` (`null` when the override is cleared to inherit the global fee rate)
+- **JSON example**:
+  ```json
+  {
+    "topic": ["merchant_fee_bps_set", "GDEF...ABC", "v2"],
+    "data": 250
+  }
+  ```
+
 ---
 
 ## Merchant Events
@@ -609,6 +976,78 @@ Events related to merchant management.
   {
     "topic": ["merchant_unfrozen", "GDEF...ABC"],
     "data": []
+  }
+  ```
+
+### merchant_revenue_reset
+
+- **Trigger**: `reset_merchant_revenue()` (admin operation)
+- **Topic keys**: `["merchant_revenue_reset", merchant_address]`
+- **Payload schema**:
+  ```rust
+  {
+    merchant: Address,
+    ledger_sequence: u32
+  }
+  ```
+- **JSON example**:
+  ```json
+  {
+    "topic": ["merchant_revenue_reset", "GDEF...ABC"],
+    "data": {
+      "merchant": "GDEF...ABC",
+      "ledger_sequence": 12345
+    }
+  }
+  ```
+
+### merchant_revenue_pruned
+
+- **Trigger**: `prune_merchant_revenue_days()` (admin operation)
+- **Topic keys**: `["merchant_revenue_pruned", merchant_address]`
+- **Payload schema**:
+  ```rust
+  {
+    merchant: Address,
+    removed_days: u32,
+    ledger_sequence: u32
+  }
+  ```
+- **JSON example**:
+  ```json
+  {
+    "topic": ["merchant_revenue_pruned", "GDEF...ABC"],
+    "data": {
+      "merchant": "GDEF...ABC",
+      "removed_days": 30,
+      "ledger_sequence": 12345
+    }
+  }
+  ```
+
+### merchant_withdrawal
+
+- **Trigger**: `withdraw_merchant_revenue()`
+- **Topic keys**: `["merchant_withdrawal", merchant_address]`
+- **Payload schema**: `amount: i128`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["merchant_withdrawal", "GDEF...ABC"],
+    "data": 1000000000
+  }
+  ```
+
+### merchant_max_per_use_set
+
+- **Trigger**: `set_merchant_max_per_use()` (merchant)
+- **Topic keys**: `["merchant_max_per_use_set", merchant_address, "v2"]`
+- **Payload schema**: `max_amount: i128`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["merchant_max_per_use_set", "GDEF...ABC", "v2"],
+    "data": 50000000
   }
   ```
 
@@ -697,6 +1136,45 @@ Events related to referral tracking.
 
 See the canonical referral guide: [`REFERRALS.md`](./REFERRALS.md#referred-event).
 
+### referral_reward_accrued
+
+- **Trigger**: `charge()` / `charge_with_tip()` / `batch_charge()` (when a referrer accrues a non-zero share of `fee - tip`)
+- **Topic keys**: `["referral_reward_accrued", user_address, "v2"]`
+- **Payload schema**: `(referrer: Address, amount: i128)`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["referral_reward_accrued", "GABC...XYZ", "v2"],
+    "data": ["GDEF...REF", 50000]
+  }
+  ```
+
+### referral_reward_withdrawn
+
+- **Trigger**: `withdraw_referral_rewards()` (referrer)
+- **Topic keys**: `["referral_reward_withdrawn", referrer_address, "v2"]`
+- **Payload schema**: `amount: i128`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["referral_reward_withdrawn", "GDEF...REF", "v2"],
+    "data": 50000
+  }
+  ```
+
+### referral_reward_policy
+
+- **Trigger**: `set_referral_reward_policy()` (admin)
+- **Topic keys**: `["referral_reward_policy", "v2"]`
+- **Payload schema**: `(bps: u32, max_charges: u32)`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["referral_reward_policy", "v2"],
+    "data": [1000, 12]
+  }
+  ```
+
 ---
 
 ## Migration & Infrastructure Events
@@ -705,14 +1183,53 @@ Events related to contract migration and infrastructure operations.
 
 ### migration_completed
 
-- **Trigger**: `migrate()` (schema migration)
+- **Trigger**: `finalize_migration()`, once the schema version advances to the current version. `migrate()` emits nothing.
 - **Topic keys**: `["migration_completed"]`
-- **Payload schema**: `(version: u32, user_count: u32)`
+- **Payload schema**: `(version: u32, user_count: u32)`, where `user_count` is the number of accounts processed.
 - **JSON example**:
   ```json
   {
     "topic": ["migration_completed"],
     "data": [3, 150]
+  }
+  ```
+
+### migration_progress
+
+- **Trigger**: `migrate()`, when a batch processes at least one new account
+- **Topic keys**: `["migration_progress"]`
+- **Payload schema**: `migrated_accounts: u64`, the running total for this upgrade
+- **JSON example**:
+  ```json
+  {
+    "topic": ["migration_progress"],
+    "data": 150
+  }
+  ```
+
+### keeper_tip_bps_set
+
+- **Trigger**: `set_keeper_tip_bps()` (admin)
+- **Topic keys**: `["keeper_tip_bps_set"]`
+- **Payload schema**: `(old: u32, new: u32)`, in basis points of the protocol fee
+- **JSON example**:
+  ```json
+  {
+    "topic": ["keeper_tip_bps_set"],
+    "data": [0, 2000]
+  }
+  ```
+
+### keeper_tip
+
+- **Trigger**: `charge_with_tip()`, when a tip is paid to the keeper
+- **Topic keys**: `["keeper_tip", <keeper: Address>]`
+- **Payload schema**: `(user: Address, tip: i128)`, in token base units. Emitted only when `tip > 0`.
+- **JSON example**:
+  ```json
+  {
+    "topic": ["keeper_tip", "G...KEEPER"],
+    "data": ["G...SUBSCRIBER", 100000]
   }
   ```
 
@@ -741,6 +1258,19 @@ Events related to contract migration and infrastructure operations.
   }
   ```
 
+### merchant_state_ttl_extended
+
+- **Trigger**: `extend_merchant_state_ttl()` (admin TTL refresh)
+- **Topic keys**: `["merchant_state_ttl_extended", "v2"]`
+- **Payload schema**: `count: u64`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["merchant_state_ttl_extended", "v2"],
+    "data": 25
+  }
+  ```
+
 ---
 
 ## Related Documentation
@@ -748,6 +1278,7 @@ Events related to contract migration and infrastructure operations.
 | Doc                                                       | Role                                                           |
 | --------------------------------------------------------- | -------------------------------------------------------------- |
 | [`docs/EVENT-DRIVEN-GUIDE.md`](EVENT-DRIVEN-GUIDE.md)     | Cookbook: consume events reliably, react, dedupe, detect gaps  |
+| [`docs/WEBHOOKS.md`](WEBHOOKS.md)                         | Webhook delivery, schemas, signatures, retries, and DLQ replay |
 | [`docs/KEEPER.md`](KEEPER.md)                             | Keeper operations (primary producer/consumer of charge cycles) |
 | [`docs/INTEGRATION-GUIDE.md`](INTEGRATION-GUIDE.md)       | Third-party app integration (transactions + reads)             |
 | [`docs/API.md`](API.md)                                   | Contract function surface                                      |

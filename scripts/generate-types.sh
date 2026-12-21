@@ -10,11 +10,17 @@
 #   NETWORK       — Target network: "testnet" or "mainnet" (default: testnet)
 #   RPC_URL       — Soroban RPC endpoint (default: https://soroban-testnet.stellar.org)
 #
-# Alternatively, if a WASM artifact exists at contract/target/wasm32-unknown-unknown/release/payflow.wasm
+# Alternatively, if a WASM artifact exists at target/wasm32v1-none/release/flowpay.wasm
 # the script will use --wasm instead of --contract-id.
 #
 # Output:
 #   frontend/src/generated/contract.ts
+#   scripts/generated/events.ts   (typed event shapes + decoders derived from the ABI)
+#
+# Regeneration:
+#   bash scripts/generate-types.sh
+#   # or, from scripts/:
+#   npm run generate:events
 #
 
 set -euo pipefail
@@ -38,7 +44,7 @@ fi
 
 # ── Determine contract source (WASM artifact or deployed contract ID) ─────────
 
-WASM_PATH="$PROJECT_ROOT/contract/target/wasm32-unknown-unknown/release/payflow.wasm"
+WASM_PATH="$PROJECT_ROOT/target/wasm32v1-none/release/flowpay.wasm"
 
 if [[ -n "${CONTRACT_ID:-}" ]]; then
   echo "Using deployed contract: $CONTRACT_ID on $NETWORK"
@@ -49,7 +55,7 @@ elif [[ -f "$WASM_PATH" ]]; then
 else
   echo "ERROR: Neither CONTRACT_ID env var nor WASM artifact found." >&2
   echo "  Set CONTRACT_ID to your deployed contract address, or build the contract first:" >&2
-  echo "    cd contract && cargo build --release --target wasm32-unknown-unknown" >&2
+  echo "    stellar contract build" >&2
   exit 1
 fi
 
@@ -76,3 +82,36 @@ if [[ ! -f "$OUTPUT_FILE" ]]; then
 fi
 
 echo "TypeScript bindings generated at: $OUTPUT_FILE"
+
+# ── Generate typed event decoders from the contract ABI ───────────────────────
+
+EVENTS_OUTPUT_DIR="$SCRIPT_DIR/generated"
+EVENTS_OUTPUT_FILE="$EVENTS_OUTPUT_DIR/events.ts"
+ABI_TMP="$(mktemp)"
+trap 'rm -f "$ABI_TMP"' EXIT
+
+echo "Fetching contract interface (ABI)..."
+# shellcheck disable=SC2086
+if ! stellar contract info interface $SOURCE_ARGS > "$ABI_TMP" 2>/dev/null; then
+  # Fall back to the legacy `soroban` binary name if `stellar` is unavailable.
+  # shellcheck disable=SC2086
+  if ! soroban contract info interface $SOURCE_ARGS > "$ABI_TMP" 2>/dev/null; then
+    echo "ERROR: Failed to fetch contract interface via 'stellar contract info interface'." >&2
+    exit 1
+  fi
+fi
+
+if [[ ! -s "$ABI_TMP" ]]; then
+  echo "ERROR: Contract interface output was empty; cannot derive event decoders." >&2
+  exit 1
+fi
+
+mkdir -p "$EVENTS_OUTPUT_DIR"
+
+echo "Generating typed event decoders..."
+if ! node "$SCRIPT_DIR/generate-events.mjs" "$ABI_TMP" "$EVENTS_OUTPUT_FILE"; then
+  echo "ERROR: Failed to parse the contract ABI into event decoders." >&2
+  exit 1
+fi
+
+echo "Typed event decoders generated at: $EVENTS_OUTPUT_FILE"

@@ -18,8 +18,14 @@ import { CONTRACT_LIMITS } from "../constants";
 // ---------------------------------------------------------------------------
 vi.mock("../stellar", () => ({
   getAllowance: vi.fn(() => Promise.resolve(0n)),
+  getProtocolFee: vi.fn(() =>
+    Promise.resolve({ collector: "GCOLLECTOR", bps: 0 })
+  ),
+  calculateProtocolFee: vi.fn((gross: bigint, bps: number) => (gross * BigInt(bps)) / 10_000n),
   fetchEvents: vi.fn(() => Promise.resolve({ events: [], nextCursor: undefined })),
   buildSubscribeTx: vi.fn().mockResolvedValue("mock-xdr"),
+  buildSubscribeWithEndConditionsTx: vi.fn().mockResolvedValue("mock-fixed-xdr"),
+  buildSubscribeAdditionalTx: vi.fn().mockResolvedValue("mock-additional-xdr"),
   DEFAULT_TOKEN: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
   RPC_URL: "https://soroban-testnet.stellar.org",
   NETWORK_PASSPHRASE: "Test SDF Network ; September 2015",
@@ -41,6 +47,16 @@ const mockServer = stellarMock.server as unknown as {
   sendTransaction: ReturnType<typeof vi.fn>;
 };
 const mockBuildSubscribeTx = stellarMock.buildSubscribeTx as ReturnType<typeof vi.fn>;
+const mockBuildSubscribeWithEndConditionsTx =
+  stellarMock.buildSubscribeWithEndConditionsTx as ReturnType<typeof vi.fn>;
+const mockBuildSubscribeAdditionalTx =
+  stellarMock.buildSubscribeAdditionalTx as ReturnType<typeof vi.fn>;
+const mockGetAllowance = stellarMock.getAllowance as ReturnType<typeof vi.fn>;
+const mockGetProtocolFee = stellarMock.getProtocolFee as ReturnType<typeof vi.fn>;
+
+async function confirmSummary() {
+  await userEvent.click(await screen.findByTestId("subscribe-confirm"));
+}
 
 // Mock child components that require external context / RPC calls
 vi.mock("../components/BalanceDisplay", () => ({
@@ -630,13 +646,110 @@ describe("SubscribeForm component — inline validation on blur", () => {
     );
 
     await userEvent.click(screen.getByRole("button", { name: /subscribe/i }));
+    await confirmSummary();
 
     await waitFor(() => {
       expect(mockBuildSubscribeTx).toHaveBeenCalled();
       expect(onSign).toHaveBeenCalledWith("mock-xdr");
     });
   });
-});
+
+  it("builds a fixed-term subscription with both end conditions", async () => {
+      mockBuildSubscribeWithEndConditionsTx.mockResolvedValue("mock-fixed-xdr");
+      const onSign = vi.fn().mockResolvedValue("mock-hash");
+      render(
+        <SubscribeForm
+          userKey={VALID_USER}
+          onSign={onSign}
+          onSuccess={vi.fn()}
+          announce={vi.fn()}
+        />
+      );
+
+      await userEvent.type(screen.getByTestId("merchant-input"), VALID_MERCHANT);
+      await userEvent.type(screen.getByTestId("amount-input"), "5");
+      await userEvent.click(screen.getByRole("checkbox", { name: /fixed-term/i }));
+      await userEvent.type(screen.getByTestId("max-cycles-input"), "12");
+      const endAt = new Date(Date.now() + 86_400_000).toISOString().slice(0, 16);
+      fireEvent.change(screen.getByTestId("end-at-input"), { target: { value: endAt } });
+
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: /subscribe/i })).toBeEnabled()
+      );
+      await userEvent.click(screen.getByRole("button", { name: /subscribe/i }));
+      await confirmSummary();
+
+      await waitFor(() =>
+        expect(mockBuildSubscribeWithEndConditionsTx).toHaveBeenCalledWith(
+          VALID_USER,
+          VALID_MERCHANT,
+          50_000_000n,
+          2_592_000n,
+          "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+          0n,
+          null,
+          12,
+          expect.any(BigInt)
+        )
+      );
+      expect(onSign).toHaveBeenCalledWith("mock-fixed-xdr");
+  });
+
+    it("shows an error when fixed-term mode has neither end condition", async () => {
+      render(
+        <SubscribeForm
+          userKey={VALID_USER}
+          onSign={vi.fn()}
+          onSuccess={vi.fn()}
+          announce={vi.fn()}
+        />
+      );
+
+      await userEvent.type(screen.getByTestId("merchant-input"), VALID_MERCHANT);
+      await userEvent.type(screen.getByTestId("amount-input"), "5");
+      await userEvent.click(screen.getByRole("checkbox", { name: /fixed-term/i }));
+
+      expect(screen.getByTestId("fixed-term-error")).toHaveTextContent(
+        /choose at least one/i
+      );
+    });
+
+    it("builds subscribe_additional for an additional subscription", async () => {
+      mockBuildSubscribeAdditionalTx.mockResolvedValue("mock-additional-xdr");
+      const onSign = vi.fn().mockResolvedValue("mock-hash");
+      render(
+        <SubscribeForm
+          userKey={VALID_USER}
+          onSign={onSign}
+          onSuccess={vi.fn()}
+          announce={vi.fn()}
+          additional
+        />
+      );
+
+      await userEvent.type(screen.getByTestId("merchant-input"), VALID_MERCHANT);
+      await userEvent.type(screen.getByTestId("amount-input"), "5");
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: /create additional subscription/i })).toBeEnabled()
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: /create additional subscription/i })
+      );
+      await confirmSummary();
+
+      await waitFor(() =>
+        expect(mockBuildSubscribeAdditionalTx).toHaveBeenCalledWith(
+          VALID_USER,
+          VALID_MERCHANT,
+          50_000_000n,
+          2_592_000n,
+          "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+          0n
+        )
+      );
+      expect(onSign).toHaveBeenCalledWith("mock-additional-xdr");
+    });
+  });
 
 describe("SubscribeForm component — async validation gating", () => {
   beforeEach(() => {
@@ -683,6 +796,7 @@ describe("SubscribeForm component — async validation gating", () => {
       account.resolve();
     });
 
+    await confirmSummary();
     await waitFor(() => expect(onSign).toHaveBeenCalledWith("mock-xdr"));
     expect(mockBuildSubscribeTx).toHaveBeenCalledTimes(1);
   });
@@ -846,6 +960,7 @@ describe("Referral field validation", () => {
 
     const submitBtn = screen.getByRole("button", { name: /subscribe/i });
     await userEvent.click(submitBtn);
+    await confirmSummary();
 
     await waitFor(() => {
       expect(mockBuildSubscribeTx).toHaveBeenCalled();
@@ -856,6 +971,7 @@ describe("Referral field validation", () => {
   });
 
   it("passes null referrer to buildSubscribeTx when referrer field is empty", async () => {
+    mockBuildSubscribeTx.mockClear();
     mockBuildSubscribeTx.mockResolvedValue("mock-xdr");
     const onSign = vi.fn().mockResolvedValue("mock-hash");
     const onSuccess = vi.fn();
@@ -871,6 +987,7 @@ describe("Referral field validation", () => {
 
     const submitBtn = screen.getByRole("button", { name: /subscribe/i });
     await userEvent.click(submitBtn);
+    await confirmSummary();
 
     await waitFor(() => {
       expect(mockBuildSubscribeTx).toHaveBeenCalled();
@@ -909,5 +1026,142 @@ describe("ReferralPanel integration", () => {
     const panel = screen.getByTestId("referral-panel");
     expect(panel).toBeInTheDocument();
     expect(panel).toHaveTextContent(VALID_USER);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Subscription confirmation summary tests
+// ---------------------------------------------------------------------------
+
+describe("SubscribeForm confirmation summary", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockBuildSubscribeTx.mockResolvedValue("mock-xdr");
+    mockGetAllowance.mockResolvedValue(1_000_000_000n);
+    mockGetProtocolFee.mockResolvedValue({ collector: "GCOLLECTOR", bps: 100 });
+  });
+
+  async function fillForm(trialDays?: string) {
+    await userEvent.type(screen.getByTestId("merchant-input"), VALID_MERCHANT);
+    await userEvent.type(screen.getByTestId("amount-input"), "5");
+    if (trialDays) {
+      await userEvent.type(screen.getByTestId("trial-days-input"), trialDays);
+    }
+    await waitFor(() => expect(screen.getByRole("button", { name: /subscribe/i })).toBeEnabled());
+  }
+
+  it("shows gross amount, protocol fee, interval, trial and first charge before signing", async () => {
+    const onSign = vi.fn().mockResolvedValue("mock-hash");
+    render(<SubscribeForm userKey={VALID_USER} onSign={onSign} onSuccess={vi.fn()} />);
+    await fillForm("3");
+
+    await userEvent.click(screen.getByRole("button", { name: /subscribe/i }));
+
+    expect(await screen.findByTestId("subscribe-summary")).toBeInTheDocument();
+    expect(screen.getByTestId("summary-gross")).toHaveTextContent("5.0000000 XLM");
+    expect(screen.getByTestId("summary-fee")).toHaveTextContent("0.0500000 XLM");
+    expect(screen.getByTestId("summary-net")).toHaveTextContent("4.9500000 XLM");
+    expect(screen.getByTestId("summary-interval")).toHaveTextContent("Monthly");
+    expect(screen.getByTestId("summary-trial")).toHaveTextContent("3 day(s)");
+    expect(screen.getByTestId("summary-first-charge").textContent).toBeTruthy();
+    expect(mockBuildSubscribeTx).not.toHaveBeenCalled();
+    expect(onSign).not.toHaveBeenCalled();
+  });
+
+  it("warns when the allowance is below the gross charge", async () => {
+    mockGetAllowance.mockResolvedValue(1n);
+    const onSign = vi.fn().mockResolvedValue("mock-hash");
+    render(<SubscribeForm userKey={VALID_USER} onSign={onSign} onSuccess={vi.fn()} />);
+    await fillForm();
+
+    await userEvent.click(screen.getByRole("button", { name: /subscribe/i }));
+
+    expect(await screen.findByTestId("summary-allowance-warning")).toHaveTextContent(
+      /allowance.*below the gross charge/i
+    );
+    expect(onSign).not.toHaveBeenCalled();
+  });
+
+  it("returns to the form without signing when the summary is cancelled", async () => {
+    const onSign = vi.fn().mockResolvedValue("mock-hash");
+    render(<SubscribeForm userKey={VALID_USER} onSign={onSign} onSuccess={vi.fn()} />);
+    await fillForm();
+
+    await userEvent.click(screen.getByRole("button", { name: /subscribe/i }));
+    expect(await screen.findByTestId("subscribe-summary")).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("subscribe-cancel"));
+
+    expect(screen.queryByTestId("subscribe-summary")).not.toBeInTheDocument();
+    expect(mockBuildSubscribeTx).not.toHaveBeenCalled();
+    expect(onSign).not.toHaveBeenCalled();
+  });
+
+  it("passes trial days as seconds when the confirmed subscription is signed", async () => {
+    const onSign = vi.fn().mockResolvedValue("mock-hash");
+    render(<SubscribeForm userKey={VALID_USER} onSign={onSign} onSuccess={vi.fn()} />);
+    await fillForm("3");
+
+    await userEvent.click(screen.getByRole("button", { name: /subscribe/i }));
+    await confirmSummary();
+
+    await waitFor(() => expect(mockBuildSubscribeTx).toHaveBeenCalled());
+    expect(mockBuildSubscribeTx.mock.calls[0][7]).toBe(259200n);
+    expect(onSign).toHaveBeenCalledWith("mock-xdr");
+  });
+});
+
+describe("SubscribeForm referral link pre-fill", () => {
+  function setSearch(search: string) {
+    Object.defineProperty(window, "location", {
+      writable: true,
+      value: { ...window.location, search },
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockServer.getAccount.mockResolvedValue({});
+    setSearch("");
+  });
+
+  afterEach(() => setSearch(""));
+
+  it("pre-fills the referrer and merchant from a valid link", () => {
+    setSearch(`?ref=${VALID_REFERRER}&merchant=${VALID_MERCHANT}`);
+    renderForm();
+
+    expect(screen.getByTestId("referrer-input")).toHaveValue(VALID_REFERRER);
+    expect(screen.getByTestId("merchant-input")).toHaveValue(VALID_MERCHANT);
+    expect(screen.getByTestId("referrer-from-link")).toHaveTextContent("Referred by");
+    expect(screen.queryByTestId("referral-link-notice")).not.toBeInTheDocument();
+  });
+
+  it("shows the referrer error and blocks submission for a self-referral link", async () => {
+    setSearch(`?ref=${VALID_USER}&merchant=${VALID_MERCHANT}`);
+    renderForm();
+
+    await userEvent.type(screen.getByTestId("amount-input"), "5");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("referrer-error")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /subscribe/i })).toBeDisabled();
+    });
+    expect(screen.getByTestId("referral-link-notice")).toHaveTextContent(
+      /cannot refer yourself/i
+    );
+  });
+
+  it("ignores invalid link addresses with a notice", () => {
+    setSearch("?ref=not-valid&merchant=not-valid");
+    renderForm();
+
+    expect(screen.getByTestId("referral-link-notice")).toHaveTextContent(
+      /ignored invalid referral address/i
+    );
+    expect(screen.getByTestId("referral-link-notice")).toHaveTextContent(
+      /ignored invalid merchant address/i
+    );
+    expect(screen.getByTestId("referrer-input")).toHaveValue("");
+    expect(screen.getByTestId("merchant-input")).toHaveValue("");
   });
 });

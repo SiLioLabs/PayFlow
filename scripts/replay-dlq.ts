@@ -20,11 +20,20 @@
  * ─────────────────────
  *   CONTRACT_ID          Required. Deployed FlowPay contract ID.
  *   KEEPER_SECRET        Required. Stellar secret key (S…).
+ *                       The key is never logged: every log line and every
+ *                       error string this script writes is scrubbed by
+ *                       `redactSecrets` (`logger.ts`) before it is emitted.
  *   RPC_URL              Soroban RPC endpoint (default: testnet).
  *   NETWORK_PASSPHRASE   Stellar network passphrase (default: testnet).
  *   KEEPER_MAX_RETRIES   Retry attempts per entry (default: 3).
  *   KEEPER_RETRY_BASE_MS Base delay in ms (default: 1000).
  *   DLQ_FILE             Path to the input JSONL file (default: dlq/failed-batches.jsonl).
+ *   DLQ_BACKEND          Storage backend: "file" (default) or "sqlite".
+ *                        "sqlite" stores entries in the indexer database
+ *                        (see DLQ_SQLITE_PATH / INDEXER_DB_PATH) so several
+ *                        instances can share one queue.
+ *   DLQ_SQLITE_PATH      Path to the SQLite database used when DLQ_BACKEND=sqlite
+ *                        (default: INDEXER_DB_PATH or indexer.db).
  *   LOG_LEVEL            debug | info | warn | error (default: info).
  *
  * Exit codes
@@ -43,7 +52,7 @@
  *   leaving one subscriber unpaid -- `ChargeResult::AllowanceInsufficient` --
  *   is not a DLQ entry at all.
  *
- *   See docs/charge-results.md for the full outcome encoding, including the
+ *   See docs/CHARGE-RESULTS.md for the full outcome encoding, including the
  *   `scvU32` discriminants this script's `parseChargeResults` is meant to read.
  */
 
@@ -57,22 +66,24 @@ import {
   xdr,
   Address,
 } from "@stellar/stellar-sdk";
-import { Server, assembleTransaction } from "@stellar/stellar-sdk/rpc";
-import {
-  existsSync,
-  readFileSync,
-  writeFileSync,
-  appendFileSync,
-  mkdirSync,
-} from "node:fs";
+import { assembleTransaction } from "@stellar/stellar-sdk/rpc";
+import { MultiEndpointServer } from "./rpc-client.js";
 import { dirname, resolve } from "node:path";
 import { isChargeDue } from "./batch-optimizer";
+import { decodeChargeResults } from "./lib/charge-results.js";
+import { redactSecrets, logger as rootLogger } from "./logger.js";
+import {
+  createDlq,
+  type DlqEntry,
+  type DlqStore,
+} from "./lib/dlq-store.js";
+
+const logger = rootLogger.child({ script: "replay-dlq" });
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 
 const CONTRACT_ID = process.env.CONTRACT_ID ?? "";
 const KEEPER_SECRET = process.env.KEEPER_SECRET ?? "";
-const RPC_URL = process.env.RPC_URL ?? "https://soroban-testnet.stellar.org";
 const NETWORK_PASSPHRASE = (process.env.NETWORK_PASSPHRASE ??
   Networks.TESTNET) as string;
 const KEEPER_MAX_RETRIES = parseInt(process.env.KEEPER_MAX_RETRIES ?? "3", 10);
@@ -81,8 +92,12 @@ const KEEPER_RETRY_BASE_MS = parseInt(
   10,
 );
 const DLQ_FILE = resolve(process.env.DLQ_FILE ?? "dlq/failed-batches.jsonl");
-const LOG_LEVEL = (process.env.LOG_LEVEL ?? "info") as
-  "debug" | "info" | "warn" | "error";
+const DLQ_BACKEND = (process.env.DLQ_BACKEND ?? "file").toLowerCase();
+const DLQ_SQLITE_PATH = resolve(
+  process.env.DLQ_SQLITE_PATH ??
+    process.env.INDEXER_DB_PATH ??
+    "indexer.db",
+);
 
 const DLQ_DIR = dirname(DLQ_FILE);
 const REPLAYED_FILE = resolve(DLQ_DIR, "replayed-batches.jsonl");
@@ -90,39 +105,17 @@ const DEAD_FILE = resolve(DLQ_DIR, "dead-batches.jsonl");
 
 // ── Logging ───────────────────────────────────────────────────────────────────
 
-const LEVEL_ORDER: Record<string, number> = {
-  debug: 0,
-  info: 1,
-  warn: 2,
-  error: 3,
-};
-const activeLevel = LEVEL_ORDER[LOG_LEVEL] ?? 1;
 
-function log(
-  level: "debug" | "info" | "warn" | "error",
-  msg: string,
-  meta?: Record<string, unknown>,
-): void {
-  if ((LEVEL_ORDER[level] ?? 0) < activeLevel) return;
-  const entry = { ts: new Date().toISOString(), level, msg, ...(meta ?? {}) };
-  (level === "error" || level === "warn"
-    ? process.stderr
-    : process.stdout
-  ).write(JSON.stringify(entry) + "\n");
-}
-
-// ── Types (mirror DlqEntry from keeper.ts) ────────────────────────────────────
-
-interface DlqEntry {
-  timestamp: string;
-  offset: number;
-  limit: number;
-  users?: string[]; // Make it optional for backward compatibility
-  error: string;
-  tx_xdr: string | null;
-  attempts: number;
-  ledger?: number;
-}
+/**
+ * JSON log sink.
+ *
+ * Every message and metadata value is passed through `redactSecrets` before
+ * it is written, so the keeper secret can never end up in the DLQ replay log
+ * or in an error string that came from the RPC layer.
+ */
+// ── Types ─────────────────────────────────────────────────────────────────────
+// `DlqEntry` and `DlqStore` are defined in lib/dlq-store.ts so the keeper and
+// this replay script share one interface across the file and SQLite backends.
 
 // ── Permanent-failure detection ───────────────────────────────────────────────
 
@@ -160,7 +153,7 @@ async function retryWithBackoff<T>(
       if (isPermanentError(lastError.message)) throw lastError;
       if (attempt < maxAttempts) {
         const delay = baseMs * Math.pow(2, attempt - 1);
-        log("warn", `${context} attempt ${attempt}/${maxAttempts} failed`, {
+        logger.warn(`${context} attempt ${attempt}/${maxAttempts} failed`, {
           error: lastError.message,
           retry_in_ms: delay,
         });
@@ -173,35 +166,29 @@ async function retryWithBackoff<T>(
 
 // ── RPC helpers ───────────────────────────────────────────────────────────────
 
+/**
+ * Tally the per-address outcomes of a replayed batch.
+ *
+ * `ChargeResult` travels as an `scvU32` discriminant inside an `scvVec`, so
+ * the decoder in `lib/charge-results.ts` is used here. The previous
+ * implementation branched on `scvVec`/`scvMap`, neither of which is ever
+ * reachable, so `charged` was always 0 and `skipped` always equalled the
+ * batch size. See docs/CHARGE-RESULTS.md.
+ */
 function parseChargeResults(retval: xdr.ScVal): {
   charged: number;
   skipped: number;
 } {
+  const names = decodeChargeResults(retval);
   let charged = 0;
-  let skipped = 0;
-  for (const item of retval.vec() ?? []) {
-    try {
-      const name = item.switch().name;
-      if (name === "scvVec") {
-        item.vec()?.[0]?.sym()?.toString() === "Charged"
-          ? charged++
-          : skipped++;
-      } else if (name === "scvMap") {
-        item.map()?.[0]?.key()?.sym()?.toString() === "Charged"
-          ? charged++
-          : skipped++;
-      } else {
-        skipped++;
-      }
-    } catch {
-      skipped++;
-    }
+  for (const name of names) {
+    if (name === "Charged") charged++;
   }
-  return { charged, skipped };
+  return { charged, skipped: names.length - charged };
 }
 
 async function replayEntry(
-  server: Server,
+  server: MultiEndpointServer,
   contract: Contract,
   keypair: Keypair,
   entry: DlqEntry,
@@ -220,13 +207,13 @@ async function replayEntry(
         dueUsers.push(user);
       }
     } catch (err) {
-      log("warn", `Precheck failed for user ${user}`, { error: String(err) });
+      logger.warn(`Precheck failed for user ${user}`, { error: String(err) });
       dueUsers.push(user); // Assume due on failure to not falsely skip
     }
   }
 
   if (dueUsers.length === 0) {
-    log("info", "All users in batch skipped by precheck (not due)");
+    logger.info("All users in batch skipped by precheck (not due)");
     return { charged: 0, skipped: entry.users.length };
   }
 
@@ -270,27 +257,32 @@ async function replayEntry(
   throw new Error(`Transaction ${sendResult.hash} not confirmed within 30 s`);
 }
 
-// ── DLQ file helpers ──────────────────────────────────────────────────────────
+// ── DLQ store selection ───────────────────────────────────────────────────────
 
-function parseDlqFile(filePath: string): DlqEntry[] {
-  if (!existsSync(filePath)) return [];
-  return readFileSync(filePath, "utf-8")
-    .split("\n")
-    .filter((l) => l.trim().length > 0)
-    .map((line, i) => {
-      try {
-        return JSON.parse(line) as DlqEntry;
-      } catch {
-        log("warn", `Skipping malformed DLQ line ${i + 1}`, { line });
-        return null;
-      }
-    })
-    .filter((e): e is DlqEntry => e !== null);
-}
-
-function appendToFile(filePath: string, entry: DlqEntry): void {
-  mkdirSync(dirname(filePath), { recursive: true });
-  appendFileSync(filePath, JSON.stringify(entry) + "\n", "utf-8");
+/**
+ * Build the DLQ store selected by DLQ_BACKEND.
+ *
+ * "file" (default) keeps the historical NDJSON behaviour; "sqlite" stores
+ * entries in the indexer database so multiple instances share one queue.
+ */
+function openDlqStore(): DlqStore {
+  if (DLQ_BACKEND === "sqlite") {
+    return createDlq({
+      backend: "sqlite",
+      sqlitePath: DLQ_SQLITE_PATH,
+    });
+  }
+  if (DLQ_BACKEND !== "file") {
+    logger.warn(`Unknown DLQ_BACKEND "${DLQ_BACKEND}" — falling back to file`, {
+      dlq_backend: DLQ_BACKEND,
+    });
+  }
+  return createDlq({
+    backend: "file",
+    filePath: DLQ_FILE,
+    replayedFile: REPLAYED_FILE,
+    deadFile: DEAD_FILE,
+  });
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
@@ -311,6 +303,7 @@ async function main(): Promise<void> {
         "Environment variables:",
         "  CONTRACT_ID, KEEPER_SECRET, RPC_URL, NETWORK_PASSPHRASE,",
         "  KEEPER_MAX_RETRIES, KEEPER_RETRY_BASE_MS, DLQ_FILE, LOG_LEVEL",
+        "  DLQ_BACKEND (file | sqlite), DLQ_SQLITE_PATH",
         "",
       ].join("\n"),
     );
@@ -318,11 +311,11 @@ async function main(): Promise<void> {
   }
 
   if (!CONTRACT_ID) {
-    console.error("FATAL: CONTRACT_ID is required.");
+    logger.error("FATAL: CONTRACT_ID is required.");
     process.exit(1);
   }
   if (!KEEPER_SECRET && !dryRun) {
-    console.error("FATAL: KEEPER_SECRET is required.");
+    logger.error("FATAL: KEEPER_SECRET is required.");
     process.exit(1);
   }
 
@@ -331,26 +324,31 @@ async function main(): Promise<void> {
     try {
       keypair = Keypair.fromSecret(KEEPER_SECRET);
     } catch {
-      console.error("FATAL: KEEPER_SECRET is not a valid Stellar secret key.");
+      logger.error("FATAL: KEEPER_SECRET is not a valid Stellar secret key.");
       process.exit(1);
     }
   }
 
-  const entries = parseDlqFile(DLQ_FILE);
+  const dlq = openDlqStore();
+  const entries = await dlq.list();
 
   if (entries.length === 0) {
-    log("info", "DLQ is empty — nothing to replay.", { dlq_file: DLQ_FILE });
+    logger.info("DLQ is empty — nothing to replay.", {
+      dlq_backend: DLQ_BACKEND,
+      dlq_file: DLQ_BACKEND === "sqlite" ? DLQ_SQLITE_PATH : DLQ_FILE,
+    });
     process.exit(0);
   }
 
-  log("info", `Found ${entries.length} DLQ entries.`, {
-    dlq_file: DLQ_FILE,
+  logger.info(`Found ${entries.length} DLQ entries.`, {
+    dlq_backend: DLQ_BACKEND,
+    dlq_file: DLQ_BACKEND === "sqlite" ? DLQ_SQLITE_PATH : DLQ_FILE,
     dry_run: dryRun,
   });
 
   if (dryRun) {
     for (const e of entries) {
-      log("info", "[dry-run] Would replay", {
+      logger.info("[dry-run] Would replay", {
         offset: e.offset,
         limit: e.limit,
         original_error: e.error,
@@ -360,30 +358,23 @@ async function main(): Promise<void> {
     process.exit(0);
   }
 
-  const server = new Server(RPC_URL);
+  const server = new MultiEndpointServer();
   const contract = new Contract(CONTRACT_ID);
 
   let replayed = 0;
   let permanent = 0;
   let stillFailed = 0;
 
-  // Remaining entries that were not successfully replayed.
-  const remaining: DlqEntry[] = [];
-
   for (const entry of entries) {
     const context = `DLQ entry offset=${entry.offset}`;
 
     // Skip entries whose original error was permanent — they won't succeed now.
     if (isPermanentError(entry.error)) {
-      log("warn", "Skipping permanent-error entry", {
+      logger.warn("Skipping permanent-error entry", {
         offset: entry.offset,
         error: entry.error,
       });
-      appendToFile(DEAD_FILE, {
-        ...entry,
-        error: `[permanent] ${entry.error}`,
-        timestamp: new Date().toISOString(),
-      });
+      await dlq.markHandled(entry, "dead", `[permanent] ${entry.error}`);
       permanent++;
       continue;
     }
@@ -396,43 +387,26 @@ async function main(): Promise<void> {
         context,
       );
 
-      log("info", "Entry replayed successfully", {
+      logger.info("Entry replayed successfully", {
         offset: entry.offset,
         limit: entry.limit,
         charged: result.charged,
         skipped: result.skipped,
       });
-      appendToFile(REPLAYED_FILE, {
-        ...entry,
-        timestamp: new Date().toISOString(),
-      });
+      await dlq.markHandled(entry, "replayed");
       replayed++;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      log("error", "Entry failed after retries — moving to dead-batches", {
+      logger.error("Entry failed after retries — moving to dead-batches", {
         offset: entry.offset,
         error: msg,
       });
-      appendToFile(DEAD_FILE, {
-        ...entry,
-        error: msg,
-        timestamp: new Date().toISOString(),
-      });
+      await dlq.markHandled(entry, "dead", msg);
       stillFailed++;
-      remaining.push(entry);
     }
   }
 
-  // Rewrite the DLQ to contain only entries that still need attention.
-  mkdirSync(DLQ_DIR, { recursive: true });
-  writeFileSync(
-    DLQ_FILE,
-    remaining.map((e) => JSON.stringify(e)).join("\n") +
-      (remaining.length ? "\n" : ""),
-    "utf-8",
-  );
-
-  log("info", "Replay complete", {
+  logger.info("Replay complete", {
     replayed,
     permanent,
     still_failed: stillFailed,
@@ -447,8 +421,11 @@ main().catch((err: unknown) => {
       ts: new Date().toISOString(),
       level: "error",
       msg: "Fatal unhandled error",
-      error: err instanceof Error ? err.message : String(err),
+      error: redactSecrets(err instanceof Error ? err.message : String(err)),
     }),
   );
+  logger.error("Fatal unhandled error", {
+    error: err instanceof Error ? err.message : String(err),
+  });
   process.exit(1);
 });

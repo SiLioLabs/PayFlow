@@ -1,15 +1,16 @@
 import React, { useState, useEffect, useMemo, forwardRef } from "react";
 import { StrKey } from "@stellar/stellar-sdk";
 import Spinner from "./Spinner";
-import { STROOPS_PER_XLM, CONTRACT_LIMITS } from "../constants";
-import { useDebounce } from "../hooks/useDebounce";
+import { CONTRACT_LIMITS } from "../constants";
 import { useAmountDisplay } from "../hooks/useAmountDisplay";
-import { type AmountUnit, stroopsToXlm } from "../utils/format";
+import { type AmountUnit, stroopsToXlm, formatInteger, parseAmount } from "../utils/format";
 import { dailyLimitProgress } from "../utils/format";
 import { validateStroopAmount } from "../utils/validation";
+import { friendlyError } from "../utils/errors";
+import { useI18n } from "../i18n";
 
 interface PayPerUseFormProps {
-  onPay: (amount: bigint, recipient?: string) => Promise<void>;
+  onPay: (amount: bigint, recipient?: string, nonce?: bigint) => Promise<void>;
   loading: boolean;
   isPaused?: boolean;
   disabled?: boolean;
@@ -42,13 +43,16 @@ export function validatePayPerUseInput(
  * `Address`. Federated names are intentionally rejected since they cannot be
  * encoded into an `Address` ScVal without a resolver round-trip.
  */
-function validateRecipient(raw: string): string | null {
+function validateRecipient(
+  raw: string,
+  t: (key: string, params?: Record<string, string | number>) => string
+): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   if (StrKey.isValidEd25519PublicKey(trimmed) || StrKey.isValidContract(trimmed)) {
     return null;
   }
-  return "Invalid recipient address.";
+  return t("validation.invalidRecipient");
 }
 
 const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
@@ -67,86 +71,63 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
     },
     ref
   ) => {
-    const { unit } = useAmountDisplay();
+    const { unit, displayCurrentAmount, decimals } = useAmountDisplay();
+    const { t } = useI18n();
+    const { unit, displayCurrentAmount } = useAmountDisplay();
     const [amount, setAmount] = useState("");
-    const [error, setError] = useState<string | null>(null);
     const [recipient, setRecipient] = useState("");
     const [recipientError, setRecipientError] = useState<string | null>(null);
-    const [lastValue, setLastValue] = useState(amount);
-    const debouncedValue = useDebounce(amount, 300);
-    const [convertedStroops, setConvertedStroops] = useState<bigint | null>(null);
-    const { displayCurrentAmount } = useAmountDisplay();
+    const [submitError, setSubmitError] = useState<string | null>(null);
+    // Nonce for the current intended payment. Generated once when the user
+    // initiates a payment and reused across retries of the same queued tx so
+    // the contract's idempotent `pay_per_use_with_nonce` can dedupe charges.
+    const pendingNonceRef = React.useRef<bigint | null>(null);
+
+    // Note (Issue #1263): Synchronous validation via useMemo is the single authoritative source of truth.
+    // The previous debounced error state and effect were deliberately removed to eliminate lag and prevent duplicate error rendering.
+    const validationResult = useMemo(() => {
+      return validatePayPerUseInput(amount, unit, CONTRACT_LIMITS.MAX_PAY_PER_USE_AMOUNT);
+    }, [amount, unit]);
+
+    const amountError = amount.trim() ? validationResult.error : null;
+    const convertedStroops = validationResult.stroops;
 
     // Keep input value in sync when the global unit preference changes
     useEffect(() => {
       if (convertedStroops !== null) {
         if (unit === "XLM") {
-          setAmount(stroopsToXlm(convertedStroops));
+          setAmount(stroopsToXlm(convertedStroops, decimals));
         } else {
           setAmount(convertedStroops.toString());
         }
       }
     }, [unit]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    useEffect(() => {
-      if (amount !== lastValue) {
-        setLastValue(amount);
-      }
-    }, [amount, lastValue]);
-
-    useEffect(() => {
-      const { stroops, error: err } = validatePayPerUseInput(
-        debouncedValue,
-        unit,
-        CONTRACT_LIMITS.MAX_PAY_PER_USE_AMOUNT
-      );
-      setConvertedStroops(stroops);
-      setError(err);
-    }, [debouncedValue, unit]);
-
-    function handleBlur() {
-      const { stroops, error: err } = validatePayPerUseInput(
-        amount,
-        unit,
-        CONTRACT_LIMITS.MAX_PAY_PER_USE_AMOUNT
-      );
-      setConvertedStroops(stroops);
-      setError(err);
-    }
-
     const formatAlternate = (stroops: bigint): string => {
       if (unit === "XLM") {
-        return `${stroops.toLocaleString("en-US")} STROOP`;
+        return `${formatInteger(stroops)} STROOP`;
       } else {
-        return `${stroopsToXlm(stroops)} XLM`;
+        return `${stroopsToXlm(stroops, decimals)} XLM`;
       }
     };
 
-    const isFormValid = convertedStroops !== null && !error && !recipientError;
-
-    const validationResult = useMemo(() => {
-      return validatePayPerUseInput(amount, unit, CONTRACT_LIMITS.MAX_PAY_PER_USE_AMOUNT);
-    }, [amount, unit]);
+    const isFormValid = convertedStroops !== null && !amountError && !recipientError;
 
     // Daily limit remaining logic — block submit when amount would exceed remaining budget
     const remaining = dailyLimit !== null && dailySpent !== null ? dailyLimit - dailySpent : null;
     const amountStroopsForLimit = useMemo(() => {
-      if (!amount) return null;
-      const parsed = parseFloat(amount);
-      if (Number.isNaN(parsed) || parsed <= 0) return null;
-      try {
-        return BigInt(Math.round(parsed * STROOPS_PER_XLM));
-      } catch {
-        return null;
-      }
-    }, [amount]);
+      if (convertedStroops !== null) return convertedStroops;
+      if (!amount.trim()) return null;
+      const parsed = parseAmount(amount, decimals);
+      return parsed !== null && parsed > 0n ? parsed : null;
+    }, [amount, convertedStroops, decimals]);
     const exceedsRemaining =
       remaining !== null && amountStroopsForLimit !== null && amountStroopsForLimit > remaining;
     const limitBlocked = remaining !== null && remaining <= 0n;
     const limitError = exceedsRemaining
-      ? `Exceeds remaining daily budget (${displayCurrentAmount(remaining!)} remaining).`
+      ? t("subscribe.limitExceedsRemaining", { remaining: displayCurrentAmount(remaining!) })
       : limitBlocked
-        ? "Daily limit reached — wait ~24h after first spend or raise limit."
+        ? t("subscribe.limitReached")
         : null;
 
     const payDisabled = loading || isPaused || disabled || exceedsRemaining || limitBlocked;
@@ -154,41 +135,63 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
     function handleRecipientChange(e: React.ChangeEvent<HTMLInputElement>) {
       const value = e.target.value;
       setRecipient(value);
-      setRecipientError(validateRecipient(value));
+      setRecipientError(validateRecipient(value, t));
+    }
+
+    function generateNonce(): bigint {
+      // 63-bit random nonce derived from crypto randomness, falling back to
+      // time-based randomness when unavailable.
+      const cryptoObj = typeof globalThis !== "undefined" ? globalThis.crypto : undefined;
+      if (cryptoObj && typeof cryptoObj.getRandomValues === "function") {
+        const buf = new Uint32Array(2);
+        cryptoObj.getRandomValues(buf);
+        const hi = BigInt(buf[0] & 0x7fffffff);
+        const lo = BigInt(buf[1]);
+        return (hi << 32n) | lo;
+      }
+      return BigInt(Date.now()) * 1000n + BigInt(Math.floor(Math.random() * 1000));
     }
 
     async function handleSubmit() {
-      if (validationResult.stroops === null || payDisabled || exceedsRemaining) return;
+      if (convertedStroops === null || payDisabled || exceedsRemaining) return;
       const trimmedRecipient = recipient.trim();
       if (trimmedRecipient) {
-        const recipientErr = validateRecipient(trimmedRecipient);
+        const recipientErr = validateRecipient(trimmedRecipient, t);
         if (recipientErr) {
           setRecipientError(recipientErr);
           return;
         }
       }
-      const stroops = BigInt(Math.round(parseFloat(amount) * STROOPS_PER_XLM));
-      // Extra guard: re-check before wallet prompt
+      const stroops = convertedStroops;
       if (remaining !== null && stroops > remaining) {
-        setError(
-          `Amount exceeds remaining daily budget. Remaining: ${displayCurrentAmount(remaining)}`
-        );
         return;
       }
-      if (trimmedRecipient) {
-        await onPay(stroops, trimmedRecipient);
-      } else {
-        await onPay(stroops);
+      setSubmitError(null);
+      // Reuse the pending nonce for retries of the same intended payment;
+      // only generate a fresh one once the previous payment succeeded.
+      if (pendingNonceRef.current === null) {
+        pendingNonceRef.current = generateNonce();
       }
-      setAmount("");
-      setError(null);
-      setConvertedStroops(null);
+      const nonce = pendingNonceRef.current;
+      try {
+        if (trimmedRecipient) {
+          await onPay(stroops, trimmedRecipient, nonce);
+        } else {
+          await onPay(stroops, undefined, nonce);
+        }
+        pendingNonceRef.current = null;
+        setAmount("");
+      } catch (err) {
+        const raw = err instanceof Error ? err.message : String(err);
+        const friendly = friendlyError(raw);
+        setSubmitError(friendly);
+      }
     }
 
     const payAriaLabel = disabled
-      ? "Pay now (unavailable — subscription is unhealthy)"
+      ? t("subscribe.payNowUnavailableUnhealthy")
       : isPaused
-        ? "Pay now (unavailable during maintenance)"
+        ? t("subscribe.payNowUnavailableMaintenance")
         : undefined;
 
     const progress =
@@ -196,7 +199,7 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
 
     return (
       <div className="card">
-        <h3 className="ppu-card__title">Pay-per-use</h3>
+        <h3 className="ppu-card__title">{t("subscribe.payPerUse")}</h3>
         {(dailyLimit !== null || isLimitLoading) && (
           <div
             style={{
@@ -208,7 +211,7 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
             }}
           >
             {isLimitLoading ? (
-              <span className="text-xs text-muted">Loading daily spending limit…</span>
+              <span className="text-xs text-muted">{t("subscribe.loadingDailyLimit")}</span>
             ) : (
               <>
                 <div
@@ -220,10 +223,10 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
                   }}
                 >
                   <span className="text-xs text-muted">
-                    Limit: {displayCurrentAmount(dailyLimit!)}
+                    {t("subscribe.limitLabel", { amount: displayCurrentAmount(dailyLimit!) })}
                   </span>
                   <span className="text-xs text-muted">
-                    Spent: {displayCurrentAmount(dailySpent!)}
+                    {t("subscribe.spentLabel", { amount: displayCurrentAmount(dailySpent!) })}
                   </span>
                   <span
                     className="text-xs"
@@ -235,7 +238,9 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
                           : "var(--color-success)",
                     }}
                   >
-                    Remaining: {remaining !== null ? displayCurrentAmount(remaining) : "—"}
+                    {t("subscribe.remainingLabel", {
+                      amount: remaining !== null ? displayCurrentAmount(remaining) : "—",
+                    })}
                   </span>
                 </div>
                 <div
@@ -258,9 +263,9 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
                 </div>
                 <p className="text-xs text-muted" style={{ marginTop: 6 }}>
                   {dayActive
-                    ? "Resets about 24 hours after your first spend today."
-                    : "Window starts on first pay-per-use."}{" "}
-                  {progress}% used.
+                    ? t("subscribe.resetsAfterFirstSpend")
+                    : t("subscribe.windowStartsOnFirstUse")}{" "}
+                  {t("subscribe.percentUsed", { percent: progress })}
                 </p>
               </>
             )}
@@ -268,20 +273,39 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
         )}
         <div className="ppu-card__row">
           <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+            <label htmlFor="ppu-amount-input" className="sr-only">
+              {t("subscribe.amountLabel", { unit })}
+            </label>
             <input
+              id="ppu-amount-input"
               ref={ref}
               type="number"
+              min={unit === "XLM" ? `0.${"0".repeat(Math.max(decimals - 1, 0))}1` : "1"}
+              step={unit === "XLM" ? `0.${"0".repeat(Math.max(decimals - 1, 0))}1` : "1"}
+              placeholder={`Amount in ${unit}`}
+              aria-label={`Amount in ${unit}`}
               min={unit === "XLM" ? "0.0000001" : "1"}
               step={unit === "XLM" ? "0.0000001" : "1"}
-              placeholder={`Amount in ${unit}`}
+              placeholder={t("subscribe.amountPlaceholder", { unit })}
+              aria-label={t("subscribe.amountPlaceholder", { unit })}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              onBlur={handleBlur}
               disabled={payDisabled}
               style={{ width: "100%" }}
+              aria-invalid={amountError ? true : undefined}
+              aria-describedby={amountError ? "ppu-amount-error" : undefined}
             />
-            {error && <span className="text-error">{error}</span>}
-            {convertedStroops !== null && !error && (
+            {amountError && (
+              <span
+                id="ppu-amount-error"
+                data-testid="ppu-amount-error"
+                className="text-error"
+                role="alert"
+              >
+                {amountError}
+              </span>
+            )}
+            {convertedStroops !== null && !amountError && (
               <span className="text-muted">= {formatAlternate(convertedStroops)}</span>
             )}
           </div>
@@ -291,22 +315,33 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
             className="btn-primary ppu-card__pay-btn"
             aria-label={payAriaLabel}
           >
-            {loading ? <Spinner size="sm" /> : "Pay now"}
+            {loading ? <Spinner size="sm" /> : t("subscribe.payNow")}
           </button>
         </div>
         <div className="ppu-card__recipient" style={{ marginTop: 8 }}>
+          <label htmlFor="ppu-recipient-input" className="sr-only">
+            {t("subscribe.recipientLabel")}
+          </label>
           <input
+            id="ppu-recipient-input"
             type="text"
-            placeholder="Recipient address (optional)"
-            aria-label="Recipient address (optional)"
+            placeholder={t("subscribe.recipientLabel")}
+            aria-label={t("subscribe.recipientLabel")}
             value={recipient}
             onChange={handleRecipientChange}
-            onBlur={() => setRecipientError(validateRecipient(recipient))}
+            onBlur={() => setRecipientError(validateRecipient(recipient, t))}
             disabled={payDisabled}
             style={{ width: "100%" }}
+            aria-invalid={recipientError ? true : undefined}
+            aria-describedby={recipientError ? "ppu-recipient-error" : undefined}
           />
           {recipientError && (
-            <span className="text-error" data-testid="ppu-recipient-error" role="alert">
+            <span
+              id="ppu-recipient-error"
+              className="text-error"
+              data-testid="ppu-recipient-error"
+              role="alert"
+            >
               {recipientError}
             </span>
           )}
@@ -326,7 +361,11 @@ const PayPerUseForm = forwardRef<HTMLInputElement, PayPerUseFormProps>(
             {limitError}
           </p>
         )}
-        {validationResult.error && <span className="text-error">{validationResult.error}</span>}
+        {submitError && (
+          <p className="text-error" data-testid="ppu-submit-error" role="alert">
+            {submitError}
+          </p>
+        )}
       </div>
     );
   }

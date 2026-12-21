@@ -1,6 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect, lazy, Suspense } from "react";
 import {
   buildPayPerUseTx,
+  buildPayPerUseSubscriptionTx,
   buildPayPerUseToTx,
   getDailyLimit,
   getDailySpent,
@@ -18,7 +19,9 @@ import SubscriptionCard from "./SubscriptionCard";
 import SubscriptionCardSkeleton from "./Skeleton";
 import ErrorBoundary from "./ErrorBoundary";
 import ErrorRecovery from "./ErrorRecovery";
+import NotificationCentre from "./NotificationCentre";
 import SubscriberRecoveryPanel from "./SubscriberRecoveryPanel";
+import SubscribeForm from "./SubscribeForm";
 
 // Lazy-load SubscriptionHistory so it is excluded from the main chunk (Issue #445).
 const SubscriptionHistory = lazy(() => import("./SubscriptionHistory"));
@@ -40,6 +43,7 @@ import { useRpcHealth } from "../hooks/useRpcHealth";
 import { useTransaction } from "../hooks/useTransaction";
 import { useResponsive } from "../hooks/useResponsive";
 import { useRegisterShortcuts } from "../context/ShortcutRegistry";
+import { useI18n } from "../i18n";
 
 interface Props {
   userKey: string;
@@ -63,6 +67,14 @@ export default function Dashboard({
   isPaused = false,
   isOffline = false,
 }: Props) {
+  const {
+    subscription: sub,
+    subscriptions,
+    loading,
+    error,
+    refresh,
+  } = useSubscriptionSync(userKey, refreshTrigger, true);
+  const { t } = useI18n();
   const { subscription: sub, loading, error, refresh } = useSubscriptionSync(userKey, refreshTrigger);
   const { toasts, addToast, removeToast, pauseToast, resumeToast } = useToast();
   const { status: rpcStatus, latencyMs: rpcLatency, error: rpcError } = useRpcHealth();
@@ -79,6 +91,7 @@ export default function Dashboard({
   const [dailySpent, setDailySpent] = useState<bigint | null>(null);
   const [dayStart, setDayStart] = useState<bigint | null>(null);
   const [dailyLimitLoading, setDailyLimitLoading] = useState(false);
+  const [showAdditionalForm, setShowAdditionalForm] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -119,7 +132,7 @@ export default function Dashboard({
       ? [
           {
             key: "p",
-            description: "Focus pay-per-use amount input",
+            description: t("dashboard.shortcuts.focusPayPerUse"),
             action: () => {
               ppuInputRef.current?.focus();
             },
@@ -129,29 +142,34 @@ export default function Dashboard({
   );
 
   const handlePayPerUse = useCallback(
-    async (stroops: bigint, recipient?: string) => {
+    async (stroops: bigint, recipient?: string, subscriptionId?: number) => {
       if (isOffline) {
-        announce("You're offline. Wallet actions are unavailable.");
+        announce(t("dashboard.offlineWalletActions"));
         return;
       }
-      announce("Transaction submitted");
+      announce(t("dashboard.transactionSubmitted"));
       try {
         const hash = await ppuTx.submit(async () => {
-          const xdr = recipient
-            ? await buildPayPerUseToTx(userKey, stroops, recipient)
-            : await buildPayPerUseTx(userKey, stroops);
+          const xdr =
+            subscriptionId && subscriptionId > 0
+              ? await buildPayPerUseSubscriptionTx(userKey, subscriptionId, stroops)
+              : recipient
+                ? await buildPayPerUseToTx(userKey, stroops, recipient)
+                : await buildPayPerUseTx(userKey, stroops);
           return onSign(xdr);
         });
-        addToast("Paid!", "success", hash);
-        announce("Transaction confirmed");
+        addToast(t("dashboard.paid"), "success", hash);
+        announce(t("dashboard.transactionConfirmed"));
         onPayPerUse?.(stroops);
       } catch (e: unknown) {
-        const msg = `Error: ${friendlyError(e instanceof Error ? e.message : String(e))}`;
+        const msg = t("common.errorWithMessage", {
+          message: friendlyError(e instanceof Error ? e.message : String(e)),
+        });
         addToast(msg, "error");
         announce(msg);
       }
     },
-    [userKey, onSign, announce, addToast, onPayPerUse, ppuTx, isOffline]
+    [userKey, onSign, announce, addToast, onPayPerUse, ppuTx, isOffline, t]
   );
 
   if (loading)
@@ -160,13 +178,13 @@ export default function Dashboard({
         {rpcStatus === "degraded" && (
           <div className="network-warning network-warning--degraded" role="alert">
             <span>⚠️</span>
-            <span>RPC connection degraded: Latency is high ({rpcLatency}ms)</span>
+            <span>{t("dashboard.rpcDegraded", { latency: rpcLatency })}</span>
           </div>
         )}
         {rpcStatus === "unreachable" && rpcError && (
           <div className="network-warning" role="alert">
             <span>⚠️</span>
-            <span>RPC endpoint unreachable: {rpcError}</span>
+            <span>{t("dashboard.rpcUnreachable", { error: rpcError })}</span>
           </div>
         )}
         <SubscriptionCardSkeleton />
@@ -179,7 +197,7 @@ export default function Dashboard({
     <div className={`dashboard${isMobile ? " dashboard--mobile" : ""}`}>
       <div className="flex-between mb-4">
         <div>
-          <h2 className="text-xl font-bold">Subscriber Dashboard</h2>
+          <h2 className="text-xl font-bold">{t("dashboard.title")}</h2>
         </div>
         <LastUpdated 
           timestamp={getCacheUpdatedAt(`getSubscription:${userKey}`)} 
@@ -190,18 +208,30 @@ export default function Dashboard({
       {rpcStatus === "degraded" && (
         <div className="network-warning network-warning--degraded" role="alert">
           <span>⚠️</span>
-          <span>RPC connection degraded: Latency is high ({rpcLatency}ms)</span>
+          <span>{t("dashboard.rpcDegraded", { latency: rpcLatency })}</span>
         </div>
       )}
       {rpcStatus === "unreachable" && rpcError && (
         <div className="network-warning" role="alert">
           <span>⚠️</span>
-          <span>RPC endpoint unreachable: {rpcError}</span>
+          <span>{t("dashboard.rpcUnreachable", { error: rpcError })}</span>
         </div>
       )}
-      {!sub ? (
+      {showAdditionalForm ? (
+        <SubscribeForm
+          userKey={userKey}
+          onSign={onSign}
+          onSuccess={() => {
+            setShowAdditionalForm(false);
+            refresh();
+          }}
+          announce={announce}
+          additional
+          isPaused={isPaused}
+          isOffline={isOffline}
+        />
+      ) : subscriptions.length === 0 ? (
         <>
-          {/* Show recovery panel if subscription is archived */}
           {error && isArchivedError(error) ? (
             <SubscriberRecoveryPanel
               userKey={userKey}
@@ -217,30 +247,83 @@ export default function Dashboard({
               style={{ borderColor: "var(--color-danger)" }}
             >
               <p className="text-sm text-error mb-2">
-                Couldn&apos;t load your subscription: {friendlyError(error)}
+                {t("dashboard.loadError", { message: friendlyError(error) })}
               </p>
               <button type="button" className="btn-secondary" onClick={() => void refresh()}>
-                Retry
+                {t("common.retry")}
               </button>
             </div>
           ) : (
             <div className="card">
-              <p className="no-sub-text">No active subscription found.</p>
+              <p className="no-sub-text">{t("dashboard.noSubscription")}</p>
             </div>
           )}
         </>
-      ) : (
+      ) : subscriptions.length > 1 || subscriptions.some((item) => (item.id ?? 0) > 0) ? (
         <>
-          <SubscriptionCard
-            subscription={sub}
-            userKey={userKey}
-            onSign={onSign}
-            onRefresh={refresh}
-            onCancelled={onCancelled}
-            showSimulateCharge={sub.active}
-            onHealthChange={setSubHealth}
-            onSimulateResult={setSimResult}
-          />
+          <div className="flex-between mb-4">
+            <h3 className="text-lg font-semibold">Your Subscriptions</h3>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setShowAdditionalForm(true)}
+            >
+              Create additional
+            </button>
+          </div>
+          {subscriptions.map((subscription) => {
+            const id = subscription.id ?? 0;
+            return (
+              <div key={id} data-testid={`subscription-${id}`}>
+                <SubscriptionCard
+                  subscription={subscription}
+                  userKey={userKey}
+                  onSign={onSign}
+                  onRefresh={refresh}
+                  onCancelled={onCancelled}
+                  showSimulateCharge={false}
+                  subscriptionId={id}
+                  isAdditional={id > 0}
+                />
+                {subscription.active && (
+                  <PayPerUseForm
+                    onPay={(stroops, recipient) =>
+                      handlePayPerUse(stroops, recipient, id)
+                    }
+                    loading={ppuPending}
+                    isPaused={isPaused}
+                    disabled={isOffline}
+                    disabledReason={
+                      isOffline ? "You're offline. Wallet actions are unavailable." : undefined
+                    }
+                  />
+                )}
+              </div>
+            );
+          })}
+        </>
+      ) : sub ? (
+        <>
+          <ErrorBoundary section="Subscription Card">
+            <SubscriptionCard
+              subscription={sub}
+              userKey={userKey}
+              onSign={onSign}
+              onRefresh={refresh}
+              onCancelled={onCancelled}
+              showSimulateCharge={sub.active}
+              onHealthChange={setSubHealth}
+              onSimulateResult={setSimResult}
+            />
+          </ErrorBoundary>
+
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setShowAdditionalForm(true)}
+          >
+            Create additional subscription
+          </button>
 
           {sub.active && (
             <>
@@ -252,7 +335,7 @@ export default function Dashboard({
                     refreshTrigger={allowanceRefresh}
                   />
                   <button className="btn-secondary" onClick={() => setShowIncreaseAllowance(true)}>
-                    Increase Allowance
+                    {t("dashboard.increaseAllowance")}
                   </button>
                 </div>
                 <DailyLimitCard
@@ -262,7 +345,7 @@ export default function Dashboard({
                 />
               </div>
 
-              <ErrorBoundary>
+              <ErrorBoundary section="Subscription History">
                 <Suspense fallback={<SubscriptionCardSkeleton />}>
                   <SubscriptionHistory userKey={userKey} />
                 </Suspense>
@@ -272,18 +355,30 @@ export default function Dashboard({
               <EventFeed
                 address={userKey}
                 eventName="charged"
-                title="My Recent Charges"
+                title={t("dashboard.recentCharges")}
                 maxEvents={25}
               />
+              <ErrorBoundary section="Event Feed">
+                <EventFeed
+                  address={userKey}
+                  eventName="charged"
+                  title="My Recent Charges"
+                  maxEvents={25}
+                />
+              </ErrorBoundary>
+
+              <ErrorBoundary section="Notification Centre">
+                <NotificationCentre userKey={userKey} />
+              </ErrorBoundary>
 
               {/* Subscription export (Issue #48) */}
               {sub && (
                 <div className="card">
                   <div className="flex-between mb-4">
                     <div>
-                      <h3 className="text-lg font-semibold">Export Subscription Data</h3>
+                      <h3 className="text-lg font-semibold">{t("dashboard.exportTitle")}</h3>
                       <p className="text-sm text-muted">
-                        Download your subscription details for accounting or reporting.
+                        {t("dashboard.exportDescription")}
                       </p>
                     </div>
                   </div>
@@ -302,7 +397,7 @@ export default function Dashboard({
                       },
                     ]}
                     filename={`subscription-${userKey.slice(0, 8)}`}
-                    label="Export Subscription"
+                    label={t("dashboard.exportButton")}
                   />
                 </div>
               )}
@@ -319,7 +414,7 @@ export default function Dashboard({
                 }
                 disabledReason={
                   isOffline
-                    ? "You're offline. Wallet actions are unavailable."
+                    ? t("dashboard.offlineWalletActions")
                     : (payBlockedReason(subHealth, simResult) ?? undefined)
                 }
                 warningReason={payWarningReason(subHealth, simResult) ?? undefined}
@@ -329,7 +424,7 @@ export default function Dashboard({
                 isLimitLoading={dailyLimitLoading}
               />
               {ppuPending && (
-                <p className="status-text status-text--pending">Confirming payment…</p>
+                <p className="status-text status-text--pending">{t("dashboard.confirmingPayment")}</p>
               )}
               <ErrorRecovery
                 error={ppuTx.error}
@@ -339,11 +434,13 @@ export default function Dashboard({
                 health={subHealth}
                 simulateResult={simResult}
               />
-              <ReferralPanel publicKey={userKey} />
+              <ErrorBoundary section="Merchant Subscriber Table">
+                <ReferralPanel publicKey={userKey} merchant={sub.merchant} />
+              </ErrorBoundary>
             </>
           )}
         </>
-      )}
+      ) : null}
 
       <ToastContainer
         toasts={toasts}

@@ -10,8 +10,8 @@
  * audited here render as 12–13px text (badges, inline error/success text), so
  * they are treated as normal text.
  *
- * Exits 0 when every pair passes and 1 when any pair fails (so CI and the
- * root `audit:contrast` script fail on regressions).
+ * Exits 0 when every pair passes and 1 when any pair fails (so the
+ * root `audit:contrast` script fails on regressions).
  */
 
 import { readFileSync } from "node:fs";

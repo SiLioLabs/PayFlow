@@ -2,7 +2,7 @@
  * smoke-config.ts — Smoke test for configuration loading against .env.example.
  *
  * Loads and validates configuration from .env.example to ensure the scripts'
- * config system is properly initialized. Useful for CI pipelines to verify
+ * config system is properly initialized. Useful for verifying
  * that environment setup is ready.
  *
  * Usage:
@@ -18,7 +18,7 @@ import { resolve, dirname } from "path";
 import { fileURLToPath } from "url";
 
 import { ConfigSchema, formatConfigErrors } from "./config.js";
-import { logger } from "./logger.js";
+import { logger, SECRET_MASK } from "./logger.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -90,7 +90,7 @@ function main(): void {
     logger.info("Configuration values:");
     logger.info("  CONTRACT_ID .........", result.data.CONTRACT_ID);
     logger.info("  RPC_URL .............", result.data.RPC_URL);
-    logger.info("  SECRET_KEY ..........", "********** (present)");
+    logger.info("  SECRET_KEY ..........", `${SECRET_MASK} (present)`);
     logger.info("  BATCH_SIZE ..........", result.data.BATCH_SIZE);
     logger.info("  INTERVAL_SECONDS ....", result.data.INTERVAL_SECONDS);
 

@@ -1,6 +1,10 @@
+---
+verified_against: 0.1.0
+---
+
 # Subscriber Lifecycle Guide
 
-A narrative walkthrough of everything that can happen to a PayFlow subscription, from the first `subscribe()` call to a final `cancel()`. This guide is written for developers integrating PayFlow who want the story in plain language, with concrete timestamps and stroop amounts. For the formal state-transition rules this guide is based on, see [`docs/spec/lifecycle_spec.md`](./spec/lifecycle_spec.md) — that document is the technical reference; this one is the tour.
+A narrative walkthrough of everything that can happen to a PayFlow subscription, from the first `subscribe()` call to a final `cancel()`. This guide is written for developers integrating PayFlow who want the story in plain language, with concrete timestamps and stroop amounts. For the formal state-transition rules this guide is based on, see [`docs/spec/LIFECYCLE-SPEC.md`](./spec/LIFECYCLE-SPEC.md) — that document is the technical reference; this one is the tour. Mermaid state diagram: [`spec/LIFECYCLE-SPEC.md`](./spec/LIFECYCLE-SPEC.md#state-transition-diagram); charge sequence: [`ARCHITECTURE.md`](./ARCHITECTURE.md#recurring-charge). Subscriber/merchant Q&A: [`FAQ.md`](./FAQ.md).
 
 ---
 
@@ -23,6 +27,31 @@ A narrative walkthrough of everything that can happen to a PayFlow subscription,
 ---
 
 ## State Machine at a Glance
+
+```mermaid
+stateDiagram-v2
+    [*] --> Nonexistent
+    Nonexistent --> ActiveStandard : subscribe(), no trial
+    Nonexistent --> ActiveTrial : subscribe(), trial_period set
+    ActiveTrial --> ActiveStandard : trial ends
+    ActiveStandard --> Chargeable : now >= last_charged + interval
+    Chargeable --> ActiveStandard : charge() / batch_charge()
+    Chargeable --> GraceExpired : grace_period > 0 and now > next + grace
+    ActiveStandard --> Paused : pause() / pause_until()
+    Chargeable --> Paused : pause() / pause_until()
+    GraceExpired --> Paused : pause() / pause_until()
+    Paused --> ActiveStandard : resume() / auto-resume on charge
+    ActiveStandard --> Cancelled : cancel() / cancel_and_refund_prorated()
+    Chargeable --> Cancelled : cancel() / cancel_and_refund_prorated()
+    GraceExpired --> Cancelled : cancel()
+    Paused --> Cancelled : cancel()
+    Cancelled --> ActiveStandard : subscribe() again
+```
+
+How pause, bounded pause and auto-resume move between these states is drawn in detail in [Pause Lifecycle](architecture/PAUSE-LIFECYCLE.md#state-transition-diagram). The normative version of this diagram is in the [lifecycle spec](spec/LIFECYCLE-SPEC.md#state-transition-diagram).
+
+<details>
+<summary>ASCII version</summary>
 
 ```text
                                 ┌─────────────┐
@@ -84,6 +113,8 @@ A narrative walkthrough of everything that can happen to a PayFlow subscription,
                                  └───────────────┘
 ```
 
+</details>
+
 Every state below is defined purely by the two flags on the `Subscription` record (`active`, `paused`) plus the current ledger timestamp compared against `last_charged`, `interval`, and the global `grace_period`. There is no separate "status" enum stored anywhere — a subscription's state is always _derived_, never stored directly, which is why every state description below starts from the stored fields.
 
 ```rust
@@ -110,6 +141,40 @@ pub struct Subscription {
 **How to enter it:** This is the default — nothing to do. A subscriber only reaches this state before their first `subscribe()` call.
 
 **How to exit it:** `subscribe()` or `subscribe_with_metadata()`.
+
+**Subscribing with an allowance.** `subscribe` moves no funds. It checks that the subscriber has already approved the contract to pull at least one charge (`amount`) from the token, and later charges use `transfer_from` against that allowance. The frontend reads the allowance first and asks for an `approve` only when it is too low.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Subscriber (Freighter)
+    participant F as Frontend<br/>SubscribeForm
+    participant T as SAC token
+    participant C as FlowPay contract
+    participant E as Events
+
+    F->>T: allowance(user, FlowPay)
+    T-->>F: current allowance
+    opt allowance < amount
+        F->>U: sign approve tx<br/>(IncreaseAllowanceModal)
+        U->>T: approve(user, FlowPay, amount, expiration_ledger)
+    end
+    F->>U: sign subscribe tx
+    U->>C: subscribe(user, merchant, amount, interval, token, trial_period, referrer)
+    C->>C: user.require_auth()
+    C->>C: schema version, whitelist, frozen merchant,<br/>contract pause, amount and interval checks
+    C->>T: allowance(user, FlowPay)
+    alt allowance < amount
+        C-->>U: panic InsufficientAllowance (8)
+    else allowance covers amount
+        C->>C: store Subscription(user)<br/>last_charged = now + trial_period
+        C->>C: update active count, subscriber index,<br/>merchant count, referral
+        C->>E: emit subscribed
+        C-->>U: ok (no funds moved)
+    end
+```
+
+The first charge is due once `last_charged + interval` has passed. Keep the allowance above `amount` for as long as the subscription should keep charging: a charge with too little allowance is skipped as `AllowanceInsufficient`, not retried, so the subscription can drift into its grace period.
 
 **Operations blocked:** everything — `charge()`, `pay_per_use()`, `pause()`, `resume()`, `cancel()` all panic with `ContractError::NoSubscriptionFound`.
 
@@ -257,7 +322,7 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- \
 
 ## Grace Period, In Depth
 
-The grace period is a single contract-wide setting (`DataKey::GracePeriod`, default `0`), not a per-subscription value, changed via the [two-step propose/commit flow](./architecture/two-step-auth.md) (`propose_grace_period` → `commit_grace_period`).
+The grace period is a single contract-wide setting (`DataKey::GracePeriod`, default `0`), not a per-subscription value, changed via the [two-step propose/commit flow](./architecture/TWO-STEP-AUTH.md) (`propose_grace_period` → `commit_grace_period`).
 
 With `grace_period == 0` (the default), there is effectively no grace window: `charge()` succeeds any time `now >= last_charged + interval`, forever, until someone calls it — a late keeper never causes a hard failure, only a late charge.
 
@@ -285,7 +350,7 @@ Grace period changes are **not retroactive** — each `charge()` call evaluates 
 
 ## Pause and Resume, In Depth
 
-There are two ways to pause, and they share the same `paused: true` flag but differ in how they end.
+There are two ways to pause, and they share the same `paused: true` flag but differ in how they end. The state diagram for both is in [Pause Lifecycle](architecture/PAUSE-LIFECYCLE.md#state-transition-diagram).
 
 ### Indefinite pause — `pause()`
 
@@ -349,6 +414,41 @@ soroban contract invoke --id <CONTRACT_ID> --source <USER_KEY> --network testnet
 
 ## Cancellation and Prorated Refund
 
+There are two merchant-funded refund paths. `cancel_and_refund_prorated` refunds the unused part of the current period and ends the subscription; `refund_last_charge` reverses the most recent charge and keeps the subscription active. PayFlow holds no escrow in either case: the tokens move from the merchant's own balance.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Subscriber
+    actor M as Merchant
+    participant C as FlowPay contract
+    participant T as SAC token
+    participant E as Events
+
+    alt prorated refund and cancel
+        U->>C: cancel_and_refund_prorated(user, merchant)<br/>signed by user AND merchant
+        C->>C: require_auth(user), require_auth(merchant)
+        C->>C: load Subscription(user)<br/>reject if cancelled (5), paused (17)<br/>or another merchant (38)
+        C->>C: refund = amount × remaining / interval
+        C->>T: balance(merchant)
+        C->>C: refund must be > 0 (39)<br/>and <= merchant balance (40)
+        C->>C: cancel_inner(user): active = false, counts updated
+        C->>E: emit cancelled_with_refund(refund)
+        C->>T: transfer(merchant → user, refund)
+    else refund last charge, keep subscription
+        M->>C: refund_last_charge(user, merchant)
+        C->>C: require_auth(merchant)
+        C->>C: load Subscription(user) and LastCharge(user)<br/>reject other merchant (38) or no charge (50)
+        C->>T: balance(merchant)
+        C->>C: amount must be <= merchant balance (40)
+        C->>C: reverse merchant revenue (net)<br/>and protocol fees (fee), clear LastCharge
+        C->>E: emit refunded(amount, fee, net, charged_at)
+        C->>T: transfer(merchant → user, amount)
+    end
+```
+
+State is written and the event emitted before the token transfer (checks-effects-interactions). If the transfer fails, the whole transaction reverts. Because `LastCharge` is cleared, a second `refund_last_charge` for the same charge fails with `NoLastChargeToRefund` (50).
+
 ### Plain cancellation — `cancel()`
 
 ```rust
@@ -395,6 +495,8 @@ soroban contract invoke --id <CONTRACT_ID> --source <USER_KEY> --network testnet
 
 Both the user's and the merchant's signing keys must be present in the transaction for this call to succeed on-chain, since both addresses call `require_auth()`.
 
+**Frontend entry point.** `MerchantSubscriberTable` (`frontend/src/components/MerchantSubscriberTable.tsx`) adds a row action that previews the prorated amount with `calculateProratedRefund`, requires the connected wallet to match the subscription's merchant, and calls `buildCancelAndRefundTx(merchant, user)`. It blocks zero refunds before signing and surfaces errors 38 (wrong merchant), 39 (nothing to refund), and 40 (underfunded merchant) with friendly messages. A successful refund marks the row `Refunded` and notifies the parent via `onRefunded`.
+
 ---
 
 ## Walkthrough: A Subscriber's Full Life
@@ -429,4 +531,4 @@ A single numbered example tying every section above together. Dana subscribes to
 
 ---
 
-For the exact storage keys, TTLs, and validation-constraint tables behind every rule above, see [`docs/spec/lifecycle_spec.md`](./spec/lifecycle_spec.md).
+For the exact storage keys, TTLs, and validation-constraint tables behind every rule above, see [`docs/spec/LIFECYCLE-SPEC.md`](./spec/LIFECYCLE-SPEC.md).

@@ -19,7 +19,7 @@
 
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { Server } from "@stellar/stellar-sdk/rpc";
+import { MultiEndpointServer } from "./rpc-client.js";
 import {
   appendJsonLine,
   addressToScVal,
@@ -55,7 +55,13 @@ interface MerchantOutcome {
   message: string;
 }
 
-const LOG_PATH = projectPath("data", "merchants.jsonl");
+/**
+ * Onboarding log location. MERCHANT_LOG_PATH overrides the default so tests
+ * (and operators) never have to write into the tracked scripts/data/ directory.
+ */
+function merchantLogPath(): string {
+  return process.env.MERCHANT_LOG_PATH ?? projectPath("data", "merchants.jsonl");
+}
 
 export function parseArgs(argv: string[]): CliArgs {
   let address: string | undefined;
@@ -101,7 +107,7 @@ async function loadBatchAddresses(csvPath: string): Promise<string[]> {
     .filter((value) => value.toLowerCase() !== "address");
 }
 
-async function isMerchantFrozen(config: SorobanConfig, server: Server, address: string): Promise<boolean> {
+async function isMerchantFrozen(config: SorobanConfig, server: MultiEndpointServer, address: string): Promise<boolean> {
   return readContractValue<boolean>(
     config,
     server,
@@ -111,7 +117,7 @@ async function isMerchantFrozen(config: SorobanConfig, server: Server, address: 
   );
 }
 
-async function isMerchantWhitelisted(config: SorobanConfig, server: Server, address: string): Promise<boolean> {
+async function isMerchantWhitelisted(config: SorobanConfig, server: MultiEndpointServer, address: string): Promise<boolean> {
   return readContractValue<boolean>(
     config,
     server,
@@ -151,7 +157,7 @@ async function logMerchant(
   address: string,
   txHash: string | null,
 ): Promise<void> {
-  await appendJsonLine(LOG_PATH, {
+  await appendJsonLine(merchantLogPath(), {
     address,
     onboarded_at: new Date().toISOString(),
     tx_hash: txHash,
@@ -173,7 +179,7 @@ export function buildWhitelistBatchArgs(address: string) {
 
 export async function onboardMerchant(
   config: SorobanConfig,
-  server: Server,
+  server: MultiEndpointServer,
   address: string,
   options: OnboardOptions = {},
 ): Promise<MerchantOutcome> {
@@ -251,7 +257,7 @@ async function main(): Promise<void> {
 
   const manifestResult = ManifestSchema.safeParse(rawManifest);
   if (!manifestResult.success) {
-    throw new Error(`Deployment manifest is invalid: ${manifestResult.error.errors[0].message}`);
+    throw new Error(`Deployment manifest is invalid: ${manifestResult.error.issues[0].message}`);
   }
   const manifest = manifestResult.data;
 
@@ -308,10 +314,7 @@ async function main(): Promise<void> {
   }
 }
 
-const isEntry = process.argv[1] && (
-  process.argv[1] === fileURLToPath(import.meta.url) ||
-  process.argv[1].replace(/\\/g, "/").endsWith("scripts/onboard-merchant.ts")
-);
+const isEntry = process.argv[1] && process.argv[1] === fileURLToPath(import.meta.url);
 
 if (isEntry) {
   main().catch((error) => {

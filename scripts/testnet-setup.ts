@@ -1,19 +1,13 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { Keypair, Networks } from "@stellar/stellar-sdk";
-import { Server } from "@stellar/stellar-sdk/rpc";
+import { join } from "node:path";
+import { Keypair } from "@stellar/stellar-sdk";
+import { MultiEndpointServer } from "./rpc-client.js";
 import { logger } from "./logger";
 import { projectPath, readJsonFile } from "./soroban-admin.js";
 import { ManifestSchema } from "./config.js";
 
 // ── Configuration ────────────────────────────────────────────────────────────
 
-const RPC_URL = process.env.RPC_URL || "https://soroban-testnet.stellar.org";
-const FRIENDBOT_URL =
-  process.env.FRIENDBOT_URL || "https://friendbot.stellar.org";
-
-const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
 // ── Configuration ────────────────────────────────────────────────────────────
 
@@ -24,13 +18,11 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
 // ── Deterministic identity derivation ────────────────────────────────────────
 
-interface Identity {
-  role: "user" | "merchant";
-  index: number;
-}
-const NETWORK_PASSPHRASE = process.env.NETWORK_PASSPHRASE || process.env.VITE_NETWORK_PASSPHRASE || Networks.TESTNET;
-const DEFAULT_TOKEN = process.env.VITE_DEFAULT_TOKEN || "CB64D3BV7P25CBZ76AEGY2FJD2N2Z35TXTLA2HO7DS4SYYBZWAZZTACC"; // Native XLM SAC on Testnet
 
+// IMPORTANT: Account secrets are generated locally and stored in data/testnet-accounts.json
+// This file is .gitignored and must NEVER be committed to version control.
+// The file will be created automatically on first run with randomly generated keypairs.
+// See testnet-accounts.example.json for the expected structure.
 const MANIFEST_PATH = join(process.cwd(), "data", "testnet-accounts.json");
 const BACKUP_MANIFEST_PATH = join(process.cwd(), "data", "testnet-accounts.json.bak");
 
@@ -93,7 +85,7 @@ function generateAccount(role: "admin" | "merchant" | "subscriber", name: string
   };
 }
 
-async function isAccountFunded(server: Server, publicKey: string): Promise<boolean> {
+async function isAccountFunded(server: MultiEndpointServer, publicKey: string): Promise<boolean> {
   try {
     await server.getAccount(publicKey);
     return true;
@@ -121,7 +113,7 @@ async function main(): Promise<void> {
   }
   const deploymentManifestResult = ManifestSchema.safeParse(rawDeploymentManifest);
   if (!deploymentManifestResult.success) {
-    throw new Error(`Deployment manifest is invalid: ${deploymentManifestResult.error.errors[0].message}`);
+    throw new Error(`Deployment manifest is invalid: ${deploymentManifestResult.error.issues[0].message}`);
   }
   const deploymentManifest = deploymentManifestResult.data;
 
@@ -203,7 +195,7 @@ async function main(): Promise<void> {
     manifest.network = activeNetworkPassphrase;
   }
 
-  const server = new Server(activeRpcUrl);
+  const server = new MultiEndpointServer(activeRpcUrl);
 
   // 1. Fund Accounts via Friendbot
   logger.info(`Step 1: Funding test accounts via Friendbot...`);

@@ -4,10 +4,9 @@ use crate::charge_exec::{self, ChargeSimResult};
 use crate::events;
 use crate::events::BatchChargeSkipsEventData;
 use crate::grace;
+use crate::storage;
 use crate::validation;
-use crate::{DataKey, Subscription};
-
-pub use crate::caps::DEFAULT_BATCH_SIZE as MAX_BATCH_SIZE;
+use crate::Subscription;
 
 // ─────────────────────────────────────────────────────────────
 // Decode-compatibility note
@@ -26,7 +25,7 @@ pub use crate::caps::DEFAULT_BATCH_SIZE as MAX_BATCH_SIZE;
 //   GracePeriodElapsed  = 5
 //   AllowanceInsufficient = 6
 //
-// The full wire-format description lives in `docs/charge-results.md`.
+// The full wire-format description lives in `docs/CHARGE-RESULTS.md`.
 //
 // When adding new variants ALWAYS append at the end so existing
 // off-chain parsers continue to recognise the original codes.
@@ -45,12 +44,7 @@ pub use crate::caps::DEFAULT_BATCH_SIZE as MAX_BATCH_SIZE;
 /// **APPEND-ONLY INVARIANT:** New variants must always be appended at the end
 /// so existing off-chain parsers that know 0-2 continue to work.
 /// Renaming or reordering discriminants is a breaking change for all consumers.
-/// See `docs/cancel-results.md` for the complete wire encoding specification.
-/// Variants are returned in-order, one per input address. Off-chain consumers
-/// (keepers, indexers) decode this enum from its u32 discriminant. When adding
-/// new variants ALWAYS append at the end so existing parsers continue to
-/// recognise the original codes (0–2). Renaming or reordering is a breaking
-/// change. See the ChargeResult comment above for the full rationale.
+/// See `docs/CANCEL-RESULTS.md` for the complete wire encoding specification.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub enum CancelResult {
@@ -60,11 +54,10 @@ pub enum CancelResult {
     NoSubscription,
     /// Subscription was already cancelled.
     AlreadyCancelled,
+    /// A paused subscription was cancelled; cancel succeeded but state was unusual.
     /// A paused (but active) subscription was cancelled.
     PausedCancelled,
     /// Subscription belongs to a frozen merchant and was cancelled.
-    /// Subscription was paused; cancel succeeded but state was unusual.
-    PausedCancelled,
     /// Subscription's merchant was frozen; cancel succeeded but state was unusual.
     MerchantFrozen,
 }
@@ -154,7 +147,7 @@ pub fn batch_charge(env: &Env, users: Vec<Address>) -> Vec<ChargeResult> {
     let mut allowance_insufficient = 0u32;
 
     for user in users.iter() {
-        let key = DataKey::Subscription(user.clone());
+        let key = storage::subscription_key(env, &user);
 
         let sub_opt: Option<Subscription> = env.storage().persistent().get(&key);
 
@@ -164,7 +157,12 @@ pub fn batch_charge(env: &Env, users: Vec<Address>) -> Vec<ChargeResult> {
                 if sub.paused {
                     charge_exec::try_auto_resume(env, &user, &mut sub, now);
                 }
-                match charge_exec::precheck_charge(&sub, now, grace_period) {
+                match charge_exec::precheck_charge(
+                    &sub,
+                    storage::get_subscription_terms(env, &user).as_ref(),
+                    now,
+                    grace_period,
+                ) {
                     Err(skip) => skip,
                     Ok(()) => {
                         // Pre-check allowance against the gross subscription
@@ -174,7 +172,7 @@ pub fn batch_charge(env: &Env, users: Vec<Address>) -> Vec<ChargeResult> {
                         // here we convert that condition into a per-user result
                         // so the rest of the batch continues unaffected.
                         //
-                        // `fee::transfer_subscription_charge` asserts the same
+                        // `fee::plan_subscription_charge` asserts the same
                         // `allowance >= gross` invariant again before its two
                         // transfer legs. That re-read is deliberate: the helper
                         // is also reached from single `charge()` and from
@@ -185,7 +183,7 @@ pub fn batch_charge(env: &Env, users: Vec<Address>) -> Vec<ChargeResult> {
                         {
                             ChargeResult::AllowanceInsufficient
                         } else {
-                            charge_exec::execute_charge(env, &user, &key, &mut sub, now);
+                            charge_exec::execute_charge(env, &user, &key, &mut sub, now, None);
                             ChargeResult::Charged
                         }
                     }
@@ -231,11 +229,78 @@ pub fn batch_charge(env: &Env, users: Vec<Address>) -> Vec<ChargeResult> {
     results
 }
 
+/// Bumps TTL for all provided subscriptions in one call.
+/// Panics with BatchTooLarge if `users` exceeds max batch size.
+/// Skips addresses without a subscription entry.
+/// Returns a Vec<Address> of addresses that were extended.
+pub fn batch_extend_subscription_ttl(env: &Env, users: Vec<Address>) -> Vec<Address> {
+    let max_size = get_max_batch_size(env);
+    if users.len() > max_size {
+        env.panic_with_error(crate::errors::ContractError::BatchTooLarge);
+    }
+
+    let mut extended: Vec<Address> = Vec::new(env);
+    for user in users.iter() {
+        let key = storage::subscription_key(env, &user);
+        if env.storage().persistent().has(&key) {
+            crate::storage::extend_subscription_ttl(env, &user);
+            extended.push_back(user.clone());
+        }
+    }
+    extended
+}
+
+pub fn batch_cancel(env: &Env, users: Vec<Address>) -> Vec<CancelResult> {
+    if users.len() > crate::MAX_BATCH_PAUSE_SUBSCRIPTIONS {
+        env.panic_with_error(crate::errors::ContractError::BatchTooLarge);
+    }
+
+    let mut results: Vec<CancelResult> = Vec::new(env);
+
+    for user in users.iter() {
+        let key = storage::subscription_key(env, &user);
+        let sub_opt: Option<Subscription> = env.storage().persistent().get(&key);
+
+        let result = match sub_opt {
+            None => CancelResult::NoSubscription,
+            Some(sub) => {
+                if !sub.active {
+                    // sub.active required here: paused subscriptions must not be charged/acted upon —
+                    // detecting already-cancelled subscriptions uses sub.active, not is_cancelled,
+                    // because legacy `paused && !active` rows are also considered already-cancelled
+                    // for the purpose of this batch guard.
+                    CancelResult::AlreadyCancelled
+                } else {
+                    // Check for unusual states before cancelling
+                    let was_paused = sub.paused;
+                    let merchant_frozen = crate::whitelist::is_frozen(env, &sub.merchant);
+
+                    // Cancel regardless of state, exactly once.
+                    crate::cancel_inner(env, &user);
+                    crate::events::publish_cancelled(env, &user);
+
+                    if merchant_frozen {
+                        CancelResult::MerchantFrozen
+                    } else if was_paused {
+                        CancelResult::PausedCancelled
+                    } else {
+                        CancelResult::Cancelled
+                    }
+                }
+            }
+        };
+
+        results.push_back(result);
+    }
+
+    results
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::events::BatchChargeSkipsEventData;
-    use soroban_sdk::testutils::{Address as _, Ledger as _};
+    use soroban_sdk::testutils::Ledger as _;
     use soroban_sdk::{Address, Env, Vec};
 
     /// Enumerates every `ChargeResult` variant so that adding a new one forces
@@ -388,13 +453,13 @@ mod tests {
         let env = Env::default();
         // Instance storage is only readable from inside a contract frame, so
         // the delegation is asserted under `as_contract`.
-        let contract_id = env.register_contract(None, crate::FlowPay);
+        let contract_id = env.register(crate::FlowPay, ());
         env.as_contract(&contract_id, || {
             assert_eq!(
                 get_max_batch_size(&env),
                 crate::caps::get_max_batch_size(&env)
             );
-            assert_eq!(get_max_batch_size(&env), MAX_BATCH_SIZE);
+            assert_eq!(get_max_batch_size(&env), crate::MAX_BATCH_SIZE);
         });
     }
 
@@ -406,86 +471,4 @@ mod tests {
         assert_eq!(all_charge_result_variants().len(), 7);
     }
 
-    // Silence unused-import warnings in configurations where the test bodies
-    // above are trimmed.
-    #[allow(dead_code)]
-    fn _touch(_: &Address) {}
 }
-
-/// Bumps TTL for all provided subscriptions in one call.
-/// Panics with BatchTooLarge if `users` exceeds max batch size.
-/// Skips addresses without a subscription entry.
-/// Returns a Vec<Address> of addresses that were extended.
-pub fn batch_extend_subscription_ttl(env: &Env, users: Vec<Address>) -> Vec<Address> {
-    let max_size = get_max_batch_size(env);
-    if users.len() > max_size {
-        env.panic_with_error(crate::errors::ContractError::BatchTooLarge);
-    }
-
-    let mut extended: Vec<Address> = Vec::new(env);
-    for user in users.iter() {
-        let key = DataKey::Subscription(user.clone());
-        if env.storage().persistent().has(&key) {
-            crate::storage::extend_subscription_ttl(env, &user);
-            extended.push_back(user.clone());
-        }
-    }
-    extended
-}
-
-pub fn batch_cancel(env: &Env, users: Vec<Address>) -> Vec<CancelResult> {
-    if users.len() > crate::MAX_BATCH_PAUSE_SUBSCRIPTIONS {
-        env.panic_with_error(crate::errors::ContractError::BatchTooLarge);
-    }
-
-    let mut results: Vec<CancelResult> = Vec::new(env);
-
-    for user in users.iter() {
-        let key = DataKey::Subscription(user.clone());
-        let sub_opt: Option<Subscription> = env.storage().persistent().get(&key);
-
-        let result = match sub_opt {
-            None => CancelResult::NoSubscription,
-            Some(sub) => {
-                if !sub.active {
-                    // sub.active required here: paused subscriptions must not be charged/acted upon —
-                    // detecting already-cancelled subscriptions uses sub.active, not is_cancelled,
-                    // because legacy `paused && !active` rows are also considered already-cancelled
-                    // for the purpose of this batch guard.
-                    CancelResult::AlreadyCancelled
-                } else {
-                    // Check for unusual states before cancelling
-                    let merchant_frozen = crate::whitelist::is_merchant_frozen(env, &sub.merchant);
-                    
-                    // Cancel regardless of state
-                    crate::cancel_inner(env, &user);
-                    crate::events::publish_cancelled(env, &user);
-                    
-                    // Return appropriate result based on the state we observed
-                    if merchant_frozen {
-                        CancelResult::MerchantFrozen
-                    } else if sub.paused {
-                    let was_paused = sub.paused;
-                    let merchant_frozen = crate::whitelist::is_frozen(env, &sub.merchant);
-
-                    crate::cancel_inner(env, &user);
-                    crate::events::publish_cancelled(env, &user);
-
-                    // Return distinct result codes for unusual state cancellations
-                    if merchant_frozen {
-                        CancelResult::MerchantFrozen
-                    } else if was_paused {
-                        CancelResult::PausedCancelled
-                    } else {
-                        CancelResult::Cancelled
-                    }
-                }
-            }
-        };
-
-        results.push_back(result);
-    }
-
-    results
-}
-
