@@ -9,10 +9,21 @@
  * saved. Quota errors (`QuotaExceededError`) and other storage failures are
  * surfaced through the boolean return.
  *
- * @template T
+ * @template T - Type of the stored value (must be JSON-serializable)
  * @param {string} key - localStorage key under which the value is stored
  * @param {T} initialValue - Default value used when no stored value exists
- * @returns {[T, (value: T) => boolean]} State tuple mirroring `useState`
+ * @returns {[T, (value: T) => boolean]} State tuple mirroring `useState`:
+ *   the current value and a setter that returns `true` when the value was
+ *   serialized and persisted, or `false` otherwise.
+ *
+ * @remarks
+ * Side effects:
+ * - Reads `window.localStorage.getItem(key)` once on mount (lazy initializer)
+ *   and JSON-parses it; falls back to `initialValue` on missing/invalid data.
+ * - On each setter call, JSON-serializes the value and writes it to
+ *   `window.localStorage.setItem(key, ...)` before updating React state.
+ * - Never throws: serialization and storage errors are reported via the
+ *   setter's boolean return value.
  *
  * @example
  * const [theme, setTheme] = useLocalStorage<"dark" | "light">("flowpay_theme", "dark");
@@ -24,32 +35,18 @@
  * );
  */
 import { useState } from "react";
+import { storage } from "../services/storage";
 
 export function useLocalStorage<T>(key: string, initialValue: T) {
-  const [storedValue, setStoredValue] = useState<T>(() => {
-    try {
-      const item = window.localStorage.getItem(key);
-      return item ? (JSON.parse(item) as T) : initialValue;
-    } catch {
-      return initialValue;
-    }
-  });
+  const [storedValue, setStoredValue] = useState<T>(() =>
+    storage.get<T>(key, initialValue),
+  );
 
   const setValue = (value: T): boolean => {
-    // Serialize first — if this throws we haven't touched storage or state.
-    let serialized: string;
-    try {
-      serialized = JSON.stringify(value);
-    } catch {
-      return false;
-    }
-
     // Write to storage BEFORE updating React state. If storage rejects the
-    // write (quota exceeded, private mode, etc.) we bail out without lying
-    // to the UI about what was persisted.
-    try {
-      window.localStorage.setItem(key, serialized);
-    } catch {
+    // write (quota exceeded, private mode, unavailable storage, etc.) we bail
+    // out without lying to the UI about what was persisted.
+    if (!storage.set<T>(key, value)) {
       return false;
     }
 

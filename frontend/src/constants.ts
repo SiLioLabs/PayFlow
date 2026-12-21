@@ -29,11 +29,16 @@ export const SECONDS_PER_MONTH = 2_592_000;
 // Contract actions also enforce the lower caps below, mirrored from contract/src/lib.rs.
 export const MAX_STROOPS = 9_000_000_000_000_000n;
 
+/**
+ * Billing interval options. `labelKey` is an i18n catalog key (see
+ * `src/i18n/en.ts`); `label` is retained for non-React callers and mirrors the
+ * English catalog text exactly.
+ */
 export const BILLING_INTERVALS = [
-  { label: "Daily", value: SECONDS_PER_DAY },
-  { label: "Weekly", value: SECONDS_PER_WEEK },
-  { label: "Monthly (~30d)", value: SECONDS_PER_MONTH },
-] satisfies { label: string; value: number }[];
+  { label: "Daily", labelKey: "common.intervals.daily", value: SECONDS_PER_DAY },
+  { label: "Weekly", labelKey: "common.intervals.weekly", value: SECONDS_PER_WEEK },
+  { label: "Monthly (~30d)", labelKey: "common.intervals.monthly", value: SECONDS_PER_MONTH },
+] satisfies { label: string; labelKey: string; value: number }[];
 
 export const DEFAULT_EXPIRATION_LEDGER = 30;
 
