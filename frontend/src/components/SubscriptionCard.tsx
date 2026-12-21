@@ -32,6 +32,8 @@ interface SubscriptionCardProps {
   showSimulateCharge?: boolean;
   onHealthChange?: (health: SubscriptionHealth | null) => void;
   onSimulateResult?: (result: ChargeSimResult | null) => void;
+  subscriptionId?: number;
+  isAdditional?: boolean;
 }
 
 function formatInterval(secs: number): string {
@@ -70,6 +72,8 @@ export default function SubscriptionCard({
   showSimulateCharge = false,
   onHealthChange,
   onSimulateResult,
+  subscriptionId,
+  isAdditional = false,
 }: SubscriptionCardProps) {
   const { merchant, amount, interval, last_charged, active, paused } = subscription;
   const { isMobile } = useResponsive();
@@ -85,6 +89,7 @@ export default function SubscriptionCard({
     onRefresh,
     onCancelled,
     onHealthChange,
+    subscriptionId,
   });
 
   const pauseFailed = cardState.hasPauseError;
@@ -96,6 +101,9 @@ export default function SubscriptionCard({
     <div className={`card${isMobile ? " card--mobile" : ""}`}>
       <div className="subscription-card__header">
         <div>
+          <h2 className="subscription-card__title">
+            {isAdditional ? `Subscription #${subscriptionId}` : "Your Subscription"}
+          </h2>
           <h2 className="subscription-card__title">{t("cards.title")}</h2>
           {subscription.label && <p className="subscription-card__label">{subscription.label}</p>}
         </div>
@@ -138,6 +146,28 @@ export default function SubscriptionCard({
           value={displayCurrentAmount(amount)}
           isMobile={isMobile}
         />
+        <StackedRow label="Interval" value={formatInterval(interval)} isMobile={isMobile} />
+        {subscription.terms?.max_cycles !== undefined &&
+          subscription.terms?.max_cycles !== null && (
+            <StackedRow
+              label="Remaining cycles"
+              value={String(
+                Math.max(
+                  0,
+                  subscription.terms.max_cycles - subscription.terms.charges_made
+                )
+              )}
+              isMobile={isMobile}
+            />
+          )}
+        {subscription.terms?.end_at !== undefined &&
+          subscription.terms?.end_at !== null && (
+            <StackedRow
+              label="End date"
+              value={formatDateTime(new Date(subscription.terms.end_at * 1000))}
+              isMobile={isMobile}
+            />
+          )}
         <StackedRow label={t("cards.interval")} value={formatInterval(interval)} isMobile={isMobile} />
         <div className={`subscription-row${isMobile ? " subscription-row--stacked" : ""}`}>
           <span className="subscription-row__label">
@@ -197,9 +227,10 @@ export default function SubscriptionCard({
         onResume={cardState.handleResume}
         onCancel={cardState.handleCancel}
         onTransfer={() => setShowTransferModal(true)}
+        showLegacyActions={!isAdditional}
       />
 
-      <SubscriptionCardModals
+      {!isAdditional && <SubscriptionCardModals
         userKey={userKey}
         amount={BigInt(amount)}
         onSign={onSign}
@@ -216,9 +247,9 @@ export default function SubscriptionCard({
           addToast(t("cards.transferSuccess"), "success");
           onRefresh();
         }}
-      />
+      />}
 
-      {active && (
+      {active && !isAdditional && (
         <SubscriptionHealthWidget
           userKey={userKey}
           showSimulateCharge={showSimulateCharge}

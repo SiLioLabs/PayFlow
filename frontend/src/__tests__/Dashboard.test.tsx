@@ -38,6 +38,8 @@ vi.mock("../stellar", async (importOriginal) => {
     getAllowance: vi.fn(() => Promise.resolve(0n)),
     getTrialEnd: vi.fn(() => Promise.resolve(null)),
     getSubscription: vi.fn(() => Promise.resolve(null)),
+    getSubscriptionIds: vi.fn(() => Promise.resolve([])),
+    getSubscriptionById: vi.fn(() => Promise.resolve(null)),
     getDailyLimit: vi.fn(() => Promise.resolve(null)),
     getDailySpent: vi.fn(() => Promise.resolve(0n)),
     getSubscriptionHealth: vi.fn(() =>
@@ -135,11 +137,36 @@ describe("Dashboard", () => {
     } as ReturnType<typeof useRpcHealth>);
     toast.error.mockClear();
     toast.success.mockClear();
+    vi.mocked(stellar.getSubscriptionIds).mockResolvedValue([]);
+    vi.mocked(stellar.getSubscriptionById).mockResolvedValue(null);
   });
 
   it("shows no-subscription message when sub is null", async () => {
     setup(null);
     await waitFor(() => expect(screen.getByText(/No active subscription found/)).toBeTruthy());
+  });
+
+  it("lists and details multiple subscriptions by id", async () => {
+    vi.mocked(stellar.getSubscriptionIds).mockResolvedValue([1, 2]);
+    vi.mocked(stellar.getSubscriptionById).mockImplementation((_user, id) =>
+      Promise.resolve({
+        id,
+        merchant: `GMERCHANT${id}`,
+        amount: "10000000",
+        interval: 2592000,
+        last_charged: 0,
+        active: true,
+        paused: false,
+      })
+    );
+    setup();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("subscription-1")).toBeTruthy();
+      expect(screen.getByTestId("subscription-2")).toBeTruthy();
+    });
+    expect(screen.getByText("Subscription #1")).toBeTruthy();
+    expect(screen.getByText("Subscription #2")).toBeTruthy();
   });
 
   it("shows a distinct retryable error state when getSubscription fails", async () => {

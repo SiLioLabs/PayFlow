@@ -1,4 +1,5 @@
 export interface Subscription {
+  id?: number;
   merchant: string;
   amount: string;
   interval: number;
@@ -7,6 +8,13 @@ export interface Subscription {
   paused: boolean;
   trial_duration?: number;
   label?: string;
+  terms?: SubscriptionTerms | null;
+}
+
+export interface SubscriptionTerms {
+  max_cycles: number | null;
+  end_at: number | null;
+  charges_made: number;
 }
 
 export interface ChargeEvent {
