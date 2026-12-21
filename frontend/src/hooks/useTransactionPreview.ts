@@ -15,10 +15,41 @@ export interface UseTransactionPreviewResult {
 export type TransactionPreviewState = UseTransactionPreviewResult;
 
 /**
- * Simulates a mutation when a confirmation UI opens.
+ * Simulates a transaction before it is signed, typically when a confirmation
+ * UI opens, and exposes the simulation result plus an override flag so the
+ * user can proceed past a safe failure.
  *
  * `buildXdr` should be memoized (e.g. with `useCallback`) so the simulation
  * only re-runs when the operation's inputs actually change.
+ *
+ * @param buildXdr - Nullable memoized builder that resolves to the transaction
+ *   XDR to simulate. When `null`, no simulation is performed and the hook
+ *   returns an idle state.
+ * @param enabled - Whether simulation should run. Defaults to `true`; when
+ *   `false` the hook resets to an idle state without calling `buildXdr`.
+ * @returns An object containing `preview` (the latest `TxSimulationPreview` or
+ *   `null`), `loading` (whether a simulation is in flight), `error` (the RPC or
+ *   thrown error message, or `null`), `override` and `setOverride` (user
+ *   override state for safe failures), `blocked` (`true` while signing must be
+ *   blocked because the preview blocks signing and no override is set), and
+ *   `refresh` (a stable callback that re-runs the simulation).
+ *
+ * @remarks
+ * Side effects: performs a network call via `simulateTransactionPreview`,
+ * updates React state (`preview`, `loading`, `error`, `override`), and
+ * cancels in-flight simulations when the component unmounts or when
+ * `buildXdr`, `enabled`, or the refresh nonce changes.
+ *
+ * @example
+ * ```tsx
+ * const buildXdr = useCallback(() => buildPaymentXdr(amount, destination), [amount, destination]);
+ * const { preview, loading, error, blocked, override, setOverride, refresh } =
+ *   useTransactionPreview(buildXdr, isConfirmOpen);
+ *
+ * if (blocked) {
+ *   return <button onClick={() => setOverride(true)}>Override warning</button>;
+ * }
+ * ```
  */
 export function useTransactionPreview(
   buildXdr: (() => Promise<string>) | null,

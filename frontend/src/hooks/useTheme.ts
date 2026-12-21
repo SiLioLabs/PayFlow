@@ -8,6 +8,10 @@
  * @returns {"dark"|"light"} returns.theme - Current active theme
  * @returns {Function} returns.toggle - Switches between "dark" and "light"
  *
+ * @sideEffects
+ * - Persists the theme to localStorage under the key "flowpay_theme" via `useLocalStorage`.
+ * - Sets the `data-theme` attribute on `document.documentElement` whenever the theme changes.
+ *
  * @example
  * const { theme, toggle } = useTheme();
  *
@@ -19,11 +23,12 @@
  */
 import { useEffect } from "react";
 import { useLocalStorage } from "./useLocalStorage";
+import { STORAGE_KEYS } from "../services/storage";
 
 type Theme = "dark" | "light";
 
 export function useTheme() {
-  const [theme, setTheme] = useLocalStorage<Theme>("flowpay_theme", "dark");
+  const [theme, setTheme] = useLocalStorage<Theme>(STORAGE_KEYS.THEME, "dark");
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);

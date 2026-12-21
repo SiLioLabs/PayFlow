@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { BILLING_INTERVALS, SECONDS_PER_DAY } from "../constants";
+import { useI18n } from "../i18n";
 
 const CUSTOM_VALUE = -1;
 
@@ -16,6 +17,7 @@ export default function IntervalSelector({
   id = "billing-interval-select",
   onBlur,
 }: Props) {
+  const { t } = useI18n();
   const isPreset = BILLING_INTERVALS.some((i) => i.value === value);
   const [isCustom, setIsCustom] = useState(!isPreset);
   const [customDays, setCustomDays] = useState(
@@ -44,7 +46,7 @@ export default function IntervalSelector({
   return (
     <div className="form-group">
       <label htmlFor={id} className="form-label">
-        Billing interval
+        {t("subscribe.interval.label")}
       </label>
       <select
         id={id}
@@ -59,12 +61,12 @@ export default function IntervalSelector({
             {i.label}
           </option>
         ))}
-        <option value={CUSTOM_VALUE}>Custom</option>
+        <option value={CUSTOM_VALUE}>{t("subscribe.interval.custom")}</option>
       </select>
       {isCustom && (
         <div className="mt-2">
           <label htmlFor={customDaysId} className="form-label text-sm">
-            Custom interval in days
+            {t("subscribe.interval.customDaysLabel")}
           </label>
           <input
             id={customDaysId}
@@ -73,11 +75,11 @@ export default function IntervalSelector({
             type="number"
             min="1"
             step="1"
-            placeholder="Number of days"
+            placeholder={t("subscribe.interval.customDaysPlaceholder")}
             value={customDays}
             onChange={handleCustomChange}
             onBlur={onBlur}
-            aria-label="Custom interval in days"
+            aria-label={t("subscribe.interval.customDaysLabel")}
           />
         </div>
       )}
