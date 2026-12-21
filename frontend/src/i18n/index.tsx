@@ -16,8 +16,9 @@
  *   2. Add the entry to CATALOGS below.
  *   3. The LanguageSwitcher component will automatically surface the new locale.
  */
-import React, { createContext, useCallback, useContext, useState } from "react";
+import React, { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { en } from "./en";
+import { STORAGE_KEYS, storage } from "../services/storage";
 
 // ── Catalog registry ──────────────────────────────────────────────────────────
 
@@ -28,6 +29,19 @@ const CATALOGS: Record<string, Catalog> = {
 };
 
 export type LocaleCode = keyof typeof CATALOGS;
+
+/** Every valid translation key, derived from the English catalog. */
+export type TranslationKey = keyof typeof en & string;
+
+/** Interpolation variables, e.g. `{ name: "Ada" }` for `"Hello {name}"`. */
+export type TranslationVars = Record<string, string | number>;
+
+/**
+ * Options accepted as the second argument of `t()`.
+ * - `count` enables plural selection (`key_one` / `key_other`).
+ * - Any other entries are used as `{placeholder}` interpolation variables.
+ */
+export type TranslationOptions = TranslationVars & { count?: number };
 
 export const SUPPORTED_LOCALES: { code: LocaleCode; label: string }[] = [
   { code: "en", label: "English" },
@@ -57,16 +71,30 @@ function missingKey(key: string, locale: string): string {
 /**
  * Resolve `key` from `catalog`, interpolating any `{placeholder}` tokens.
  * Throws in dev/test when a key is absent.
+ *
+ * Plural support: when `vars.count` is provided, the catalog is probed for
+ * `key_one` (count === 1) or `key_other` (any other count) before falling back
+ * to the bare `key`. The `count` variable is also available for interpolation.
  */
 export function translateWith(
   catalog: Catalog,
   locale: string,
   key: string,
-  vars?: Record<string, string>,
+  vars?: TranslationVars,
 ): string {
-  const template = key in catalog ? catalog[key] : missingKey(key, locale);
+  let resolvedKey = key;
+  if (vars && typeof vars.count === "number") {
+    const pluralKey = vars.count === 1 ? `${key}_one` : `${key}_other`;
+    if (pluralKey in catalog) resolvedKey = pluralKey;
+  }
+
+  const template =
+    resolvedKey in catalog ? catalog[resolvedKey] : missingKey(key, locale);
   if (!vars) return template;
-  return template.replace(/\{(\w+)\}/g, (_, name) => vars[name] ?? `{${name}}`);
+  return template.replace(/\{(\w+)\}/g, (_, name) => {
+    const value = vars[name];
+    return value === undefined ? `{${name}}` : String(value);
+  });
 }
 
 // ── Context ───────────────────────────────────────────────────────────────────
@@ -74,7 +102,7 @@ export function translateWith(
 interface I18nContextValue {
   locale: LocaleCode;
   setLocale: (locale: LocaleCode) => void;
-  t: (key: string, vars?: Record<string, string>) => string;
+  t: (key: TranslationKey, vars?: TranslationOptions) => string;
 }
 
 const I18nContext = createContext<I18nContextValue | null>(null);
@@ -88,22 +116,65 @@ interface I18nProviderProps {
 }
 
 export function I18nProvider({ children, initialLocale = "en" }: I18nProviderProps) {
-  const [locale, setLocale] = useState<LocaleCode>(initialLocale);
+  const [locale, setLocaleState] = useState<LocaleCode>(() => {
+    const stored = storage.get<LocaleCode>(STORAGE_KEYS.LOCALE);
+    return stored && stored in CATALOGS ? stored : initialLocale;
+  });
+
+  const setLocale = useCallback((next: LocaleCode) => {
+    setLocaleState(next);
+    storage.set(STORAGE_KEYS.LOCALE, next);
+  }, []);
 
   const t = useCallback(
-    (key: string, vars?: Record<string, string>) => {
+    (key: TranslationKey, vars?: TranslationOptions) => {
       const catalog = CATALOGS[locale] ?? CATALOGS["en"];
       return translateWith(catalog, locale, key, vars);
     },
     [locale],
   );
 
-  return (
-    <I18nContext.Provider value={{ locale, setLocale, t }}>
-      {children}
-    </I18nContext.Provider>
-  );
+  const value = useMemo(() => ({ locale, setLocale, t }), [locale, t]);
+
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
+>>>> End of Search
+
+<<<<<<< SEARCH
+export function useTranslation(): I18nContextValue {
+  const ctx = useContext(I18nContext);
+  if (!ctx) {
+    // Fallback when used outside a provider (e.g. in tests that render
+    // components without I18nProvider). Returns the English catalog directly
+    // so individual component tests don't need to wrap with I18nProvider.
+    const fallbackT = (key: string, vars?: Record<string, string>) =>
+      translateWith(en, "en", key, vars);
+    return {
+      locale: "en",
+      setLocale: () => {},
+      t: fallbackT,
+    };
+  }
+  return ctx;
+}
+=======
+const FALLBACK_VALUE: I18nContextValue = {
+  locale: "en",
+  setLocale: () => {},
+  t: (key: TranslationKey, vars?: TranslationOptions) =>
+    translateWith(en, "en", key, vars),
+};
+
+export function useTranslation(): I18nContextValue {
+  const ctx = useContext(I18nContext);
+  // Fallback when used outside a provider (e.g. in tests that render
+  // components without I18nProvider). Returns the English catalog directly
+  // so individual component tests don't need to wrap with I18nProvider.
+  return ctx ?? FALLBACK_VALUE;
+}
+
+/** Alias for `useTranslation` — preferred name in newer components. */
+export const useI18n = useTranslation;
 
 // ── Hook ──────────────────────────────────────────────────────────────────────
 

@@ -1,6 +1,7 @@
 import React, { useCallback, useRef, useState } from "react";
 import { useRegisterShortcuts } from "../context/ShortcutRegistry";
 import { useFocusTrap } from "../hooks/useFocusTrap";
+import { useI18n } from "../i18n";
 import { friendlyError } from "../utils/errors";
 import {
   CancelSubscriptionDialog,
@@ -39,6 +40,7 @@ export default function SubscriptionActions({
   const [pauseMode, setPauseMode] = useState<"indefinite" | "until">("indefinite");
   const [pauseUntilInput, setPauseUntilInput] = useState("");
   const [pauseValidationError, setPauseValidationError] = useState<string | null>(null);
+  const { t } = useI18n();
   const pauseDialogRef = useRef<HTMLDivElement>(null);
   const cancelDialogRef = useRef<HTMLDivElement>(null);
   const pauseTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -71,7 +73,7 @@ export default function SubscriptionActions({
       ? [
           {
             key: "x",
-            description: "Cancel active subscription",
+            description: t("cards.actions.cancelShortcutDescription"),
             action: () => openCancelDialog(null),
           },
         ]
@@ -85,7 +87,7 @@ export default function SubscriptionActions({
     let expirySeconds: number | null = null;
     if (pauseMode === "until") {
       if (!pauseUntilInput) {
-        setPauseValidationError("Choose a resume date and time.");
+        setPauseValidationError(t("cards.actions.chooseResumeDate"));
         return;
       }
       expirySeconds = Math.floor(new Date(pauseUntilInput).getTime() / 1000);
@@ -111,18 +113,18 @@ export default function SubscriptionActions({
             <button
               onClick={(event) => openPauseDialog(event.currentTarget)}
               className="btn-secondary pause-btn"
-              aria-label="Pause subscription"
-              title={healthUnhealthy ? "Subscription needs attention" : undefined}
+              aria-label={t("cards.actions.pauseAriaLabel")}
+              title={healthUnhealthy ? t("cards.actions.needsAttention") : undefined}
             >
-              Pause
+              {t("cards.actions.pause")}
             </button>
             <button
               onClick={(event) => openCancelDialog(event.currentTarget)}
               className="btn-danger cancel-btn"
-              aria-label="Cancel subscription"
-              title={healthUnhealthy ? "Subscription needs attention" : undefined}
+              aria-label={t("cards.actions.cancelAriaLabel")}
+              title={healthUnhealthy ? t("cards.actions.needsAttention") : undefined}
             >
-              Cancel
+              {t("cards.actions.cancel")}
             </button>
             <TransferButton onClick={onTransfer} />
           </>
@@ -134,14 +136,14 @@ export default function SubscriptionActions({
               disabled={resumePending}
               className="btn-primary resume-btn"
             >
-              {resumePending ? "Resuming…" : "Resume"}
+              {resumePending ? t("cards.actions.resuming") : t("cards.actions.resume")}
             </button>
             <button
               onClick={(event) => openCancelDialog(event.currentTarget)}
               className="btn-danger cancel-btn"
-              aria-label="Cancel subscription"
+              aria-label={t("cards.actions.cancelAriaLabel")}
             >
-              Cancel
+              {t("cards.actions.cancel")}
             </button>
             <TransferButton onClick={onTransfer} />
           </>
@@ -181,14 +183,15 @@ export default function SubscriptionActions({
 }
 
 function TransferButton({ onClick }: { onClick: () => void }) {
+  const { t } = useI18n();
   return (
     <button
       onClick={onClick}
       className="btn-secondary transfer-btn"
-      aria-label="Transfer subscription ownership"
+      aria-label={t("cards.actions.transferAriaLabel")}
       data-testid="transfer-subscription-button"
     >
-      Transfer
+      {t("cards.actions.transfer")}
     </button>
   );
 }
