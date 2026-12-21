@@ -6,7 +6,7 @@
  *
  * Issue #658
  */
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   addListener,
   setPanelOpen,
@@ -204,6 +204,8 @@ export default function TxQueuePanel() {
   const { t } = useI18n();
   const [entries, setEntries] = useState<TxEntry[]>([]);
   const [open, setOpen] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const prevStatusesRef = useRef<Map<string, TxEntry["status"]>>(new Map());
 
   useEffect(() => {
     // Subscribe to queue; returns unsubscribe fn
@@ -213,6 +215,29 @@ export default function TxQueuePanel() {
     });
     return unsub;
   }, []);
+
+  // Announce status transitions exactly once per change
+  useEffect(() => {
+    const prevStatuses = prevStatusesRef.current;
+    const nextStatuses = new Map<string, TxEntry["status"]>();
+    const messages: string[] = [];
+
+    for (const entry of entries) {
+      nextStatuses.set(entry.id, entry.status);
+      const prevStatus = prevStatuses.get(entry.id);
+      if (prevStatus !== entry.status) {
+        messages.push(
+          `${entry.operation} transaction ${STATUS_LABEL[entry.status].toLowerCase()}`
+        );
+      }
+    }
+
+    prevStatusesRef.current = nextStatuses;
+
+    if (messages.length > 0) {
+      setAnnouncement(messages.join(". "));
+    }
+  }, [entries]);
 
   const handleToggle = useCallback(() => {
     setPanelOpen(!open);
@@ -236,9 +261,29 @@ export default function TxQueuePanel() {
   return (
     <section
       className={`tx-queue-panel${open ? " tx-queue-panel--open" : ""}`}
+      aria-label="Transaction queue"
       aria-label={t("tx.queue.panel.ariaLabel")}
       aria-expanded={open}
     >
+      <div
+        className="tx-queue-panel__live-region"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        style={{
+          position: "absolute",
+          width: 1,
+          height: 1,
+          padding: 0,
+          margin: -1,
+          overflow: "hidden",
+          clip: "rect(0, 0, 0, 0)",
+          whiteSpace: "nowrap",
+          border: 0,
+        }}
+      >
+        {announcement}
+      </div>
       {/* Header / toggle bar */}
       <button
         className="tx-queue-panel__toggle"
@@ -270,7 +315,7 @@ export default function TxQueuePanel() {
         <div className="tx-queue-panel__body">
           <div className="tx-queue-panel__actions" style={{ display: "flex", gap: 8 }}>
             <button
-              className="btn-secondary tx-queue-panel__close"
+              className="btn-secondary tx-queue-panel__clear-all"
               onClick={handleClearAll}
               aria-label={t("tx.queue.panel.clearAllAriaLabel")}
             >
