@@ -599,16 +599,25 @@ Events related to admin operations.
 
 ### contract_paused
 
-- **Trigger**: Admin pauses the contract globally
-- **Topic keys**: `["contract_paused"]`
-- **Payload schema**: `()`
+- **Trigger**: Admin/operator pauses the contract globally via `pause_contract` or `set_contract_paused_as(..., paused = true)`
+- **Topic keys**: `["contract_paused", "v2"]` (the version marker is unchanged)
+- **Payload schema**: `ContractPauseInfo { reason: Option<String>, actor: Address, paused_at: u64 }`
+  - `reason`: optional operator reason (≤ 128 bytes), or `null`
+  - `actor`: admin for `pause_contract`, named actor for `set_contract_paused_as`
+  - `paused_at`: ledger timestamp when the pause was applied
 - **JSON example**:
   ```json
   {
-    "topic": ["contract_paused"],
-    "data": []
+    "topic": ["contract_paused", "v2"],
+    "data": {
+      "reason": "suspected exploit in charge path",
+      "actor": "G...ADMIN",
+      "paused_at": 1730000000
+    }
   }
   ```
+
+> **Payload change:** older WASM published a unit `()` payload under the same topics. Consumers decoding that shape must read `ContractPauseInfo` for new events; topic filters are unchanged.
 
 ### contract_unpaused
 

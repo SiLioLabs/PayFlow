@@ -1,7 +1,10 @@
 use soroban_sdk::{token, Address, Env};
 
 use crate::validation;
-use crate::{errors::ContractError, DataKey, Subscription, SUBSCRIPTION_TTL_LEDGERS};
+use crate::{
+    caps::PENDING_PROPOSAL_TTL_LEDGERS, errors::ContractError, DataKey, Subscription,
+    SUBSCRIPTION_TTL_LEDGERS,
+};
 
 /// Retrieves the fee collector address from instance storage.
 pub fn get_fee_collector(env: &Env) -> Option<Address> {
@@ -97,6 +100,12 @@ pub fn clear_merchant_fee_recipient(env: &Env, merchant: &Address) {
 }
 
 /// Proposes a new fee collector and basis points.
+///
+/// The proposal lives in **temporary** storage for
+/// [`PENDING_PROPOSAL_TTL_LEDGERS`] ledgers (~24 h at 5 s/ledger). An instance
+/// marker (`DataKey::PendingFeeExpiresAt`) records the ledger sequence at which
+/// it expires, so `commit_fee` can distinguish an expired proposal from a
+/// missing one when the temporary entry is gone.
 pub fn propose_fee(env: &Env, collector: Address, bps: u32) {
     if bps > 10_000 {
         env.panic_with_error(ContractError::InvalidFeeBps);
@@ -109,9 +118,17 @@ pub fn propose_fee(env: &Env, collector: Address, bps: u32) {
     env.storage()
         .temporary()
         .set(&DataKey::PendingFee, &pending);
-    env.storage()
-        .temporary()
-        .extend_ttl(&DataKey::PendingFee, 17280, 17280);
+    env.storage().temporary().extend_ttl(
+        &DataKey::PendingFee,
+        PENDING_PROPOSAL_TTL_LEDGERS,
+        PENDING_PROPOSAL_TTL_LEDGERS,
+    );
+    env.storage().instance().set(
+        &DataKey::PendingFeeExpiresAt,
+        &env.ledger()
+            .sequence()
+            .saturating_add(PENDING_PROPOSAL_TTL_LEDGERS),
+    );
     crate::events::publish_fee_proposed(env, &collector, bps);
 }
 
@@ -121,12 +138,27 @@ pub fn propose_fee(env: &Env, collector: Address, bps: u32) {
 /// (MinFeeBps / MaxFeeBps) before committing. If the admin tightened
 /// or widened bounds between propose and commit, the commit is rejected
 /// rather than silently applying an out-of-range value.
+///
+/// If the temporary `PendingFee` entry is absent, the instance expiry marker
+/// decides which error to return: once `PendingFeeExpiresAt` has been reached
+/// the proposal has **expired** (`PendingProposalExpired`, 63); otherwise no
+/// proposal was staged (`NoPendingProposal`, 23). Soroban cannot read the TTL
+/// of a temporary entry on-chain, so the marker is required for that distinction.
 pub fn commit_fee(env: &Env) {
     let pending: (Address, u32) = env
         .storage()
         .temporary()
         .get(&DataKey::PendingFee)
-        .unwrap_or_else(|| env.panic_with_error(ContractError::NoPendingProposal));
+        .unwrap_or_else(|| {
+            let expires_at: Option<u32> = env
+                .storage()
+                .instance()
+                .get(&DataKey::PendingFeeExpiresAt);
+            if expires_at.is_some_and(|ledger| ledger <= env.ledger().sequence()) {
+                env.panic_with_error(crate::errors::ContractErrorExt::PendingProposalExpired);
+            }
+            env.panic_with_error(ContractError::NoPendingProposal);
+        });
 
     let min_bps: u32 = env
         .storage()
@@ -144,6 +176,9 @@ pub fn commit_fee(env: &Env) {
     }
 
     env.storage().temporary().remove(&DataKey::PendingFee);
+    env.storage()
+        .instance()
+        .remove(&DataKey::PendingFeeExpiresAt);
     env.storage()
         .instance()
         .set(&DataKey::FeeCollector, &pending.0);

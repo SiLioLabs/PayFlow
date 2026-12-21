@@ -41,6 +41,9 @@ This document tracks the current public contract surface in [contract/src/lib.rs
   - [transfer\_admin](#transfer_admin)
   - [accept\_admin](#accept_admin)
   - [is\_contract\_paused](#is_contract_paused)
+  - [pause\_contract](#pause_contract)
+  - [unpause\_contract](#unpause_contract)
+  - [get\_pause\_reason](#get_pause_reason)
   - [get\_admin](#get_admin)
   - [get\_token](#get_token)
   - [propose_upgrade](#propose_upgrade)
@@ -1823,7 +1826,7 @@ Auth: admin only.
 
 Returns: `()`.
 
-Errors: `ContractError::InvalidFeeBps`.
+Errors: `ContractError::InvalidFeeBps`. The proposal lives in temporary storage for `PENDING_PROPOSAL_TTL_LEDGERS` = 17,280 ledgers (~24 h); `propose_fee` also records an instance expiry marker so `commit_fee` can tell an expired proposal from a missing one.
 
 CLI example:
 
@@ -1843,7 +1846,7 @@ Auth: admin only.
 
 Returns: `()`.
 
-Errors: `ContractError::NoPendingProposal` (23), `ContractError::FeeOutOfBoundsAtCommit` (35) if pending bps is outside [`get_fee_bounds`](#get_fee_bounds).
+Errors: `ContractError::NoPendingProposal` (23) when no proposal was staged, `PendingProposalExpired` (63) when the proposal's ~24-hour TTL has elapsed, and `ContractError::FeeOutOfBoundsAtCommit` (35) if pending bps is outside [`get_fee_bounds`](#get_fee_bounds).
 
 CLI example:
 
@@ -2613,14 +2616,31 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_protocol_sta
 pause_contract(env: Env)
 ```
 
-Auth: admin only.
+Auth: admin only. Returns: `()`.
 
-Returns: `()`.
+Pauses without recording a reason. Use `pause_contract_with_reason` when an explanation is available.
 
 CLI example:
 
 ```bash
 soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testnet -- pause_contract
+```
+
+### `pause_contract_with_reason`
+
+```
+pause_contract_with_reason(env: Env, reason: Option<String>)
+```
+
+Auth: admin only. Returns: `()`.
+
+`reason` is optional (`null` to omit) and must be at most 128 bytes; longer values fail with `PauseReasonTooLong` (62). On success the reason, acting admin, and ledger timestamp are stored as instance state, returned by [`get_pause_reason`](#get_pause_reason), and included in the `contract_paused` event payload.
+
+CLI example:
+
+```bash
+soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testnet -- \
+  pause_contract_with_reason --reason "suspected exploit in charge path"
 ```
 
 ### `unpause_contract`
@@ -2633,12 +2653,26 @@ unpause_contract(env: Env)
 
 Auth: admin only.
 
-Returns: `()`.
+Returns: `()`. Clears the pause reason, actor, and timestamp recorded by the last pause.
 
 CLI example:
 
 ```bash
 soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testnet -- unpause_contract
+```
+
+### `get_pause_reason`
+
+```
+get_pause_reason(env: Env) -> Option<String>
+```
+
+Returns the optional reason recorded for the **current** pause, or `null` when the contract is unpaused or no reason was supplied. No auth required; the actor and timestamp are available in the `contract_paused` event payload.
+
+CLI example:
+
+```bash
+soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_pause_reason
 ```
 
 ### `set_initial_admin`
@@ -3333,7 +3367,15 @@ Withdraws accrued referral rewards for the supplied SAC token.
 set_contract_paused_as(env: Env, actor: Address, paused: bool)
 ```
 
-See the contract source for behavior.
+Pauses or unpauses as the named operator/admin without recording a reason. Unauthorized actors fail with `Unauthorized` (57).
+
+### `set_paused_as_with_reason`
+
+```
+set_paused_as_with_reason(env: Env, actor: Address, paused: bool, reason: Option<String>)
+```
+
+Pauses or unpauses as the named operator/admin. When `paused` is `true`, `reason` follows the same 128-byte cap and provenance rules as [`pause_contract_with_reason`](#pause_contract_with_reason); when `paused` is `false`, any supplied reason is ignored and existing provenance is cleared.
 
 ### `set_operator`
 

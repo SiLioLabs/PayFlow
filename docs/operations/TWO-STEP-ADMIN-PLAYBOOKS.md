@@ -1,6 +1,6 @@
 # Two-Step Admin Operator Playbooks
 
-Step-by-step runbooks for **contract WASM upgrade** and **protocol fee rotation** ceremonies. These flows use temporary storage with a **17,280-ledger TTL** (~24 hours at ~5 s/ledger). If step 2 is not submitted before the TTL expires, the pending proposal disappears and `commit_*` panics with `NoPendingProposal` (23).
+Step-by-step runbooks for **contract WASM upgrade** and **protocol fee rotation** ceremonies. These flows use temporary storage with a **17,280-ledger TTL** (`PENDING_PROPOSAL_TTL_LEDGERS`, ~24 hours at ~5 s/ledger). If step 2 is not submitted before the TTL expires, the pending proposal disappears. `commit_fee` reports the distinct `PendingProposalExpired` (63) using its `PendingFeeExpiresAt` instance marker; `commit_upgrade` reports `NoPendingProposal` (23).
 
 For security rationale and state diagrams, see [`architecture/TWO-STEP-AUTH.md`](../architecture/TWO-STEP-AUTH.md). Implementation references: [`contract/src/upgrade.rs`](../../contract/src/upgrade.rs), [`contract/src/fee.rs`](../../contract/src/fee.rs), [`scripts/soroban-admin.ts`](../../scripts/soroban-admin.ts), [`scripts/rotate-fee-collector.ts`](../../scripts/rotate-fee-collector.ts), [`scripts/pre-upgrade-check.ts`](../../scripts/pre-upgrade-check.ts).
 
@@ -14,8 +14,10 @@ The two-step `transfer_admin(new_admin)` → `accept_admin()` flow only accepts 
 
 | Constant | Value | Wall-clock estimate |
 | --- | --- | --- |
-| `PENDING_UPGRADE_TTL_LEDGERS` | 17,280 | ~24 h |
+| `PENDING_PROPOSAL_TTL_LEDGERS` (`PENDING_UPGRADE_TTL_LEDGERS` alias) | 17,280 | ~24 h |
 | `PendingFee` TTL (same on every `propose_fee`) | 17,280 | ~24 h |
+
+All propose/commit TTLs come from the single `PENDING_PROPOSAL_TTL_LEDGERS` constant in [`caps.rs`](../../contract/src/caps.rs); do not hard-code a different window in scripts or runbooks.
 
 **Operator rule:** complete propose → verify → commit within **one working day**. Budget time as:
 
@@ -123,7 +125,7 @@ Restart keepers; drain any DLQ per [`KEEPER-RUNBOOK.md`](KEEPER-RUNBOOK.md).
 | Wrong hash proposed | `cancel_pending_upgrade()` (admin) — clears pending without swapping WASM |
 | Verification failed | Do **not** call `commit_upgrade`; use `cancel_pending_upgrade()` or wait for TTL expiry |
 | TTL expired | `get_pending_upgrade` returns `null`; `commit_upgrade` → `NoPendingProposal`. Re-run step 1 |
-| Emergency | Admin: `pause_contract()` → investigate → `cancel_pending_upgrade()` or commit fix → `unpause_contract()` |
+| Emergency | Admin: `pause_contract_with_reason(reason)` → investigate → `cancel_pending_upgrade()` or commit fix → `unpause_contract()` |
 
 ```bash
 soroban contract invoke \
@@ -191,8 +193,8 @@ tsx rotate-fee-collector.ts --new-collector <NEW_COLLECTOR>
 
 | Situation | Action |
 | --- | --- |
-| Wrong collector or bps proposed | Call `propose_fee` again with corrected values (overwrites `PendingFee` and **resets TTL** to 17,280 ledgers) |
-| Decided not to change | Wait for TTL expiry (~24 h) — committed `get_fee` unchanged; `commit_fee` after expiry fails with `NoPendingProposal` |
+| Wrong collector or bps proposed | Call `propose_fee` again with corrected values (overwrites `PendingFee`, resets `PendingFeeExpiresAt`, and **resets TTL** to 17,280 ledgers) |
+| Decided not to change | Wait for TTL expiry (~24 h) — committed `get_fee` unchanged; `commit_fee` after expiry fails with `PendingProposalExpired` (63), not `NoPendingProposal` (23) |
 | Bounds tightened after propose | `commit_fee` → `FeeOutOfBoundsAtCommit` (35). Re-propose with in-range bps or adjust bounds (admin) |
 | Emergency stop | Do not call `commit_fee`; overwrite or let TTL expire. No dedicated `cancel_pending_fee` entrypoint |
 

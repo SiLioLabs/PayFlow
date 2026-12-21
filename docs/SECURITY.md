@@ -117,7 +117,7 @@ See [Security specification and threat matrix](security/THREAT-MATRIX.md) for ro
 | `set_min_interval()` | admin |
 | `add_merchant()`, `remove_merchant()` | admin |
 | `set_whitelist_enabled()` | admin |
-| `freeze_merchant()`, `unfreeze_merchant()`, `pause_contract()`, `unpause_contract()` | admin or configured operator |
+| `freeze_merchant()`, `unfreeze_merchant()`, `pause_contract_with_reason(reason)`, `unpause_contract()` | admin or configured operator |
 | `clear_fee()`, `propose_fee()`, `commit_fee()` | admin |
 | `propose_grace_period()`, `commit_grace_period()` | admin |
 | `clear_charge_history()`, `prune_charge_history()` | admin |

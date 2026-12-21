@@ -2582,27 +2582,64 @@ impl FlowPay {
     // ─────────────────────────────────────────────────────────────
 
     /// Pauses the contract. Only the admin can call this.
+    ///
+    /// Use [`Self::pause_contract_with_reason`] to record why the pause happened.
     pub fn pause_contract(env: Env) {
         admin::require_admin(&env);
-        storage::set_contract_paused(&env, true);
-        events::publish_contract_paused(&env);
+        pause_contract_inner(&env, storage::get_admin(&env), None);
+    }
+
+    /// Pauses the contract with an optional reason, capped at
+    /// `MAX_PAUSE_REASON_BYTES` bytes. The reason is recorded with the acting
+    /// admin and ledger timestamp, returned by `get_pause_reason`, and included
+    /// in the `contract_paused` event payload.
+    pub fn pause_contract_with_reason(env: Env, reason: Option<String>) {
+        admin::require_admin(&env);
+        pause_contract_inner(&env, storage::get_admin(&env), reason);
     }
 
     /// Unpauses the contract. Only the admin can call this.
+    ///
+    /// Clears the pause reason, actor, and timestamp recorded by the last pause.
     pub fn unpause_contract(env: Env) {
         admin::require_admin(&env);
-        storage::set_contract_paused(&env, false);
-        events::publish_contract_unpaused(&env);
+        unpause_contract_inner(&env);
     }
 
+    /// Pauses or unpauses as the named operator/admin.
+    ///
+    /// Use [`Self::set_paused_as_with_reason`] to record a reason when pausing.
     pub fn set_contract_paused_as(env: Env, actor: Address, paused: bool) {
         admin::require_operator_or_admin(&env, &actor);
-        storage::set_contract_paused(&env, paused);
         if paused {
-            events::publish_contract_paused(&env);
+            pause_contract_inner(&env, actor, None);
         } else {
-            events::publish_contract_unpaused(&env);
+            unpause_contract_inner(&env);
         }
+    }
+
+    /// Pauses or unpauses as the named operator/admin, with an optional reason
+    /// used only when `paused` is `true`.
+    pub fn set_paused_as_with_reason(
+        env: Env,
+        actor: Address,
+        paused: bool,
+        reason: Option<String>,
+    ) {
+        admin::require_operator_or_admin(&env, &actor);
+        if paused {
+            pause_contract_inner(&env, actor, reason);
+        } else {
+            unpause_contract_inner(&env);
+        }
+    }
+
+    /// Returns the reason supplied for the current contract pause, or `None`
+    /// when the contract is unpaused or the pause had no reason.
+    ///
+    /// No auth required — pause provenance is public operational state.
+    pub fn get_pause_reason(env: Env) -> Option<String> {
+        storage::get_pause_reason(&env)
     }
 
     /// Admin assigns or clears the emergency operator role.
@@ -3271,6 +3308,30 @@ fn is_contract_paused(env: &Env) -> bool {
         .instance()
         .get(&DataKey::ContractPaused)
         .unwrap_or(false)
+}
+
+/// Shared pause implementation for both admin pause entrypoints (issue #1616).
+fn pause_contract_inner(env: &Env, actor: Address, reason: Option<String>) {
+    if let Some(ref r) = reason {
+        if r.len() > caps::MAX_PAUSE_REASON_BYTES {
+            env.panic_with_error(crate::errors::ContractErrorExt::PauseReasonTooLong);
+        }
+    }
+    let info = ContractPauseInfo {
+        reason,
+        actor,
+        paused_at: env.ledger().timestamp(),
+    };
+    storage::set_contract_paused(env, true);
+    storage::set_contract_pause_info(env, &info);
+    events::publish_contract_paused(env, &info);
+}
+
+/// Shared unpause implementation; pause provenance is intentionally discarded.
+fn unpause_contract_inner(env: &Env) {
+    storage::set_contract_paused(env, false);
+    storage::clear_contract_pause_info(env);
+    events::publish_contract_unpaused(env);
 }
 
 /// Shared body of `charge` and `charge_with_tip`. `keeper` is `None` for a plain
