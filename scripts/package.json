@@ -33,6 +33,7 @@
     "subscriber-health": "tsx subscriber-health-dashboard.ts",
     "topup-allowance": "tsx topup-allowance.ts",
     "validate-config": "tsx validate-config.ts",
+    "doctor": "tsx doctor.ts",
     "alerts:validate": "promtool check rules alerts.yml"
   },
   "dependencies": {

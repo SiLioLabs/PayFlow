@@ -1,7 +1,7 @@
 # Authorisation Matrix
 
 This table lists every state-changing public entrypoint of `FlowPay` and the
-address that must authorise it. It mirrors `contract/src/test_auth_matrix.rs`.
+address that must authorise it. It mirrors `contract/src/test/test_auth_matrix.rs`.
 
 The matrix test runs each row with:
 
@@ -127,3 +127,8 @@ when a new entrypoint is missing from the matrix or the explicit read-only list.
 | `set_global_volume_cap` | `Admin` |
 | `set_max_pause_seconds` | `Admin` |
 | `set_fee_bounds` | `Admin` |
+| `subscribe_with_params` | `User` |
+| `set_min_amount` | `Admin` |
+| `set_merchant_profile` | `Merchant` |
+| `pause_contract_with_reason` | `Admin` |
+| `set_paused_as_with_reason` | `Operator or Admin` |

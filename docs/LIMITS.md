@@ -42,7 +42,13 @@ deployed contract.  The authoritative values live in:
 |---|---|---|
 | `MAX_AMOUNT` | 100000000000 | Maximum single pay-per-use amount |
 | `MAX_SUBSCRIPTION_AMOUNT` | 100000000000000 | Maximum subscription charge amount |
+| `DEFAULT_MIN_AMOUNT` | 1 | Default contract-wide minimum recurring and pay-per-use amount |
 | `GLOBAL_MAX_VOLUME_PER_HOUR` | 50000000000000 | Global max volume per hour (all merchants) |
+
+`set_min_amount` can raise the minimum at runtime up to `MAX_AMOUNT`. It is
+measured in each token's base units and applies uniformly across supported
+tokens; the contract does not convert decimals or support per-token floors.
+Existing subscription amounts remain chargeable after the floor is raised.
 
 ## Token decimals
 
@@ -357,6 +363,58 @@ soroban contract invoke \
 ### Note on this wave
 
 `effective_global_volume_cap` was introduced to wire the override into charge enforcement. Earlier versions of this doc (and `docs/MULTI-TOKEN.md`) noted that the override was "stored but not enforced" — that was true before this change. The override now takes full effect in the charge path.
+
+---
+
+## Fee Rounding and Dust
+
+All protocol fees, merchant fee overrides, keeper tips, and referral rewards are expressed in **basis points** (`1 bps = 0.01%`, denominator `10_000`) and computed with integer division in Rust.
+
+### Rounding rule
+
+- **Direction:** Integer division in Rust truncates toward zero. For all non-negative inputs (`amount >= 0`, `bps >= 0`), every fee calculation **floors** (`floor(amount * bps / 10_000)`).
+- **Overflow:** Multiplication uses `checked_mul` and panics with `ArithmeticOverflow` (code `36`) rather than wrapping or string-panicking.
+- **Zero / non-positive guard:** `calculate_fee_amount(env, amount, bps)` returns `0` immediately when `bps == 0` or `amount <= 0`.
+
+### Formulae and remainder recipients
+
+There are only two division-by-`10_000` sites in the contract:
+
+| Calculation | Formula | Location | Remainder recipient |
+| ----------- | ------- | -------- | ------------------- |
+| Protocol fee (global or merchant override) | `fee = floor(amount * bps / 10_000)` | `contract/src/fee.rs` (`calculate_fee_amount`) | Merchant (`net = amount - fee`) |
+| Keeper tip (when `keeper` is supplied) | `tip = floor(fee * keeper_tip_bps / 10_000)` | `contract/src/fee.rs` (`calculate_fee_amount`) | Fee collector / referral pool (`fee - tip`) |
+| Referral reward (when eligible) | `reward = floor((fee - tip) * referral_reward_bps / 10_000)` | `contract/src/referral.rs` (`accrue_charge_reward`) | Fee collector (`fee - tip - reward`) |
+
+### Dust behavior (`amount * bps < 10_000`)
+
+- **Protocol fee dust:** When `amount * bps < 10_000`, `fee` truncates to `0`. No fee transfer leg is executed, `TotalProtocolFees` is unchanged, and the merchant receives the full gross `amount`. The allowance preflight still requires the full gross `amount`.
+- **Merchant fee overrides:** `set_merchant_fee_bps` validates `bps` against `[MinFeeBps, MaxFeeBps]` (default `[0, 10_000]`). Overrides flow through the exact same `effective_fee_bps` → `calculate_fee_amount` path, so dust rounds to `0` and goes to the merchant identically to the global rate.
+- **Keeper tip dust:** Tips are carved solely from `fee` (never from the merchant's `net`), capped at `MAX_KEEPER_TIP_BPS = 5_000` (50% of `fee`). When `fee == 0` or `fee * keeper_tip_bps < 10_000`, `tip` truncates to `0`, no tip transfer leg runs, and the protocol keeps the entire `fee`.
+- **Referral reward dust:** Rewards are carved from `fee - tip` (capped at `MAX_REFERRAL_REWARD_BPS = 5_000`). When `(fee - tip) * referral_reward_bps < 10_000`, `reward` truncates to `0`, no reward is credited, and the fee collector keeps the remainder. Note that `ReferralRewardChargeCount` is incremented *before* computing `reward` whenever `fee - tip > 0`, so a dust charge that floors the reward to `0` still consumes one of the `max_charges` slots.
+
+### Conservation invariants
+
+Every charge and `pay_per_use` payment satisfies exact conservation with zero dust lost or created:
+
+```text
+fee + net == amount
+to_collector + tip + reward == fee
+to_collector + tip + reward + net == amount
+```
+
+- `net` is always computed by subtraction (`amount - fee`), never by multiplying by `(10_000 - bps) / 10_000`.
+- `to_collector` is always computed by subtraction (`fee - tip - reward`).
+- `TotalProtocolFees` is incremented by `to_collector + reward` (`= fee - tip`), matching the portion retained by the protocol (collector share plus accrued referral rewards).
+
+### Boundary values
+
+| `bps` | Result for positive `amount` |
+| ----: | ---------------------------- |
+| `0` | `fee = 0`, `net = amount` |
+| `1` | `fee = 0` for `amount < 10_000`; `fee = 1` at `amount = 10_000` |
+| `9_999` | `fee = amount - ceil(amount / 10_000)` (for `amount = 1`, `fee = 0`, `net = 1`) |
+| `10_000` | `fee = amount`, `net = 0` |
 
 ---
 

@@ -1325,6 +1325,106 @@ fn matrix() -> std::vec::Vec<Row> {
                 FlowPayClient::new(&w.env, &w.contract_id).try_set_fee_bounds(&100u32, &500u32)
             )
         ),
+        row!(
+            "subscribe_with_params",
+            Signer::User,
+            r,
+            no_prepare,
+            |w| {
+                let params = SubscribeParams {
+                    merchant: w.merchant.clone(),
+                    amount: AMOUNT,
+                    interval: INTERVAL,
+                    token: w.token_addr.clone(),
+                    trial_period: None,
+                    referrer: None,
+                    max_cycles: None,
+                    end_at: None,
+                    label: None,
+                };
+                (w.user.clone(), params).into_val(&w.env)
+            },
+            |w| {
+                let params = SubscribeParams {
+                    merchant: w.merchant.clone(),
+                    amount: AMOUNT,
+                    interval: INTERVAL,
+                    token: w.token_addr.clone(),
+                    trial_period: None,
+                    referrer: None,
+                    max_cycles: None,
+                    end_at: None,
+                    label: None,
+                };
+                classify(
+                    FlowPayClient::new(&w.env, &w.contract_id)
+                        .try_subscribe_with_params(&w.user, &params)
+                )
+            }
+        ),
+        row!(
+            "set_min_amount",
+            Signer::Admin,
+            r,
+            no_prepare,
+            |w| (1i128,).into_val(&w.env),
+            |w| classify(
+                FlowPayClient::new(&w.env, &w.contract_id).try_set_min_amount(&1i128)
+            )
+        ),
+        row!(
+            "set_merchant_profile",
+            Signer::Merchant,
+            r,
+            no_prepare,
+            |w| {
+                (
+                    w.merchant.clone(),
+                    String::from_str(&w.env, "Shop"),
+                    String::from_str(&w.env, "metadata-hash"),
+                )
+                    .into_val(&w.env)
+            },
+            |w| classify(
+                FlowPayClient::new(&w.env, &w.contract_id).try_set_merchant_profile(
+                    &w.merchant,
+                    &String::from_str(&w.env, "Shop"),
+                    &String::from_str(&w.env, "metadata-hash"),
+                )
+            )
+        ),
+        row!(
+            "pause_contract_with_reason",
+            Signer::Admin,
+            r,
+            no_prepare,
+            |w| (Some(String::from_str(&w.env, "maintenance")),).into_val(&w.env),
+            |w| classify(
+                FlowPayClient::new(&w.env, &w.contract_id)
+                    .try_pause_contract_with_reason(&Some(String::from_str(&w.env, "maintenance")))
+            )
+        ),
+        row!(
+            "set_paused_as_with_reason",
+            Signer::Actor,
+            r,
+            no_prepare,
+            |w| {
+                (
+                    w.operator.clone(),
+                    true,
+                    Some(String::from_str(&w.env, "maintenance")),
+                )
+                    .into_val(&w.env)
+            },
+            |w| classify(
+                FlowPayClient::new(&w.env, &w.contract_id).try_set_paused_as_with_reason(
+                    &w.operator,
+                    &true,
+                    &Some(String::from_str(&w.env, "maintenance")),
+                )
+            )
+        ),
     ]
 }
 
@@ -1362,6 +1462,9 @@ const READ_ONLY: &[&str] = &[
     "get_trial_end",
     "get_grace_period",
     "get_min_interval",
+    "get_min_amount",
+    "get_merchant_profile",
+    "get_pause_reason",
     "get_whitelist_enabled",
     "is_whitelist_enabled",
     "is_merchant_whitelisted",
@@ -1422,7 +1525,7 @@ const READ_ONLY: &[&str] = &[
 
 /// Extract the public contract entrypoints from the contract spec source.
 fn contract_entrypoints() -> std::vec::Vec<&'static str> {
-    let source = include_str!("lib.rs");
+    let source = include_str!("../lib.rs");
     let start = source
         .find("#[contractimpl]")
         .expect("lib.rs must contain a #[contractimpl] block");
@@ -1622,6 +1725,23 @@ fn test_operator_or_admin_actor_accepts_admin() {
                 let result = classify(
                     FlowPayClient::new(&w.env, &w.contract_id)
                         .try_unfreeze_merchant_as(&w.admin, &w.merchant),
+                );
+                assert_eq!(result, Outcome::Ok, "{} as admin must succeed", row.function);
+            }
+            "set_paused_as_with_reason" => {
+                let reason = Some(String::from_str(&w.env, "maintenance"));
+                w.env.mock_auths(&[MockAuth {
+                    address: &w.admin,
+                    invoke: &MockAuthInvoke {
+                        contract: &w.contract_id,
+                        fn_name: row.function,
+                        args: (w.admin.clone(), true, reason.clone()).into_val(&w.env),
+                        sub_invokes: &[],
+                    },
+                }]);
+                let result = classify(
+                    FlowPayClient::new(&w.env, &w.contract_id)
+                        .try_set_paused_as_with_reason(&w.admin, &true, &reason),
                 );
                 assert_eq!(result, Outcome::Ok, "{} as admin must succeed", row.function);
             }

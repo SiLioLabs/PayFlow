@@ -174,4 +174,12 @@ pub enum ContractErrorExt {
     /// Returned by `subscribe_with_end_conditions` when `max_cycles` is
     /// `Some(0)` or `end_at` is not in the future.
     InvalidEndCondition = 61,
+    /// Returned when a recurring or pay-per-use amount is below the configured floor.
+    AmountBelowMinimum = 62,
+    /// Returned when a contract-pause reason exceeds `MAX_PAUSE_REASON_BYTES`.
+    PauseReasonTooLong = 62,
+    /// Returned by `commit_fee` when the temporary fee proposal has expired.
+    /// Distinct from `NoPendingProposal` (23), which means no proposal was ever
+    /// staged (or the proposal was explicitly overwritten/removed).
+    PendingProposalExpired = 63,
 }

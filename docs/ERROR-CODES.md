@@ -81,8 +81,22 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 59   | `InvalidOperatorAddress`    | Validation   | Operator cannot be the contract itself |
 | 60   | `PauseExceedsMaxDuration`   | Limit / timing | `pause_until` expiry is more than `max_pause_seconds` away |
 | 61   | `InvalidEndCondition`       | Validation   | `subscribe_with_end_conditions` with `max_cycles = 0` or `end_at` not in the future |
+| 62   | `AmountBelowMinimum`        | Validation   | Recurring or pay-per-use amount below the configured floor |
+| 62   | `PauseReasonTooLong`        | Validation   | Contract pause reason > 128 bytes |
+| 63   | `PendingProposalExpired`    | State        | `commit_fee` after the pending fee proposal's TTL elapsed |
 
-> **Two enums, one catalog:** Soroban limits an exported error enum to 50 cases. Codes 1–50 and 54 are `ContractError`; codes 51–53 and 55+ are `ContractErrorExt`. Both are in the contract spec, and codes are unique across them. Earlier branches reused several of these numbers for different errors; the table above is the single resolved assignment and matches `contract/src/errors.rs`. See [ADR 0004](adr/0004-SPLIT-THE-ERROR-ENUM-AT-50-CASES.md).
+## ContractError / ContractErrorExt split
+
+Soroban SDK 30 caps an exported error enum at 50 cases, so the catalog is split across two exported enums in [`contract/src/errors.rs`](../contract/src/errors.rs). The numeric code is the wire value; which enum declares it is an implementation detail of the contract.
+
+| Enum | Codes | Notes |
+| ---- | ----- | ----- |
+| `ContractError` | 1–50, plus **54** | Base enum. `InvalidAdminAddress = 54` is the explicit exception in the base enum, not an `Ext` code. |
+| `ContractErrorExt` | 51–53, 55+ | Overflow enum, raised with `env.panic_with_error` exactly like the base enum. |
+
+Codes are unique across both enums and continue a single numbering; only the enum boundary is at 50, not the code sequence. Earlier branches reused several of these numbers for different errors; the quick-reference table above is the single resolved assignment and matches `contract/src/errors.rs`. See [ADR 0004](adr/0004-SPLIT-THE-ERROR-ENUM-AT-50-CASES.md).
+
+**Client compatibility:** a generated client built from only one enum will not recognise codes from the other. A client that knows only `ContractError` sees codes 51–53 and 55+ as an unknown contract error, and a client that knows only `ContractErrorExt` will not resolve 1–50 or 54. Decode by the numeric code (`error(contract, #N)`), or generate types from both enums, and keep this table and the frontend error maps (`frontend/src/utils/errors.ts`, `frontend/src/i18n/en.ts`) updated together. New codes go into `ContractErrorExt` at the next free number; never move an existing code between enums, because that changes which spec a client must load.
 
 > **Compatibility:** code 18 (`ContractPaused`) is the sole canonical contract-paused error and is emitted by every pause guard. `ContractPausedError` remains a deprecated Rust enum variant at code 30 only for source/wire compatibility with clients that published that value; it is never emitted by current WASM. Codes 31 and 37 have deprecated `Reserved31` / `Reserved37` Rust enum variants that claim the reserved wire-map slots; neither is emitted by contract logic. The numeric sequence has **no undeclared gaps**: `scripts/check-error-codes.mjs` fails if a code between 1 and the highest code is missing from `errors.rs`, and fails if any deprecated variant is referenced outside `errors.rs`. New errors must use the next free code and update this table, frontend handling, and mapping tests together. Removal timeline for 30 and 31: [Deprecation schedule](#deprecation-schedule). Source of truth: [`contract/src/errors.rs`](../contract/src/errors.rs).
 
@@ -1052,6 +1066,49 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 1. Use `max_cycles >= 1` and an `end_at` later than the current ledger time.
 2. Call `subscribe_with_end_conditions` again.
 
+### 62 — `PauseReasonTooLong`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `pause_contract_with_reason` or `set_paused_as_with_reason(..., paused = true)` receives a `Some(reason)` longer than `MAX_PAUSE_REASON_BYTES` (128 bytes). |
+| **Immediate cause** | The optional operator reason would exceed the same byte length cap as a merchant freeze reason. |
+
+**Recovery steps**
+
+1. Shorten the reason to at most 128 bytes (UTF-8 byte length, not character count).
+2. Resubmit the pause call, or pass `null` to omit the reason.
+
+**Prevention:** Keep incident notes in the incident record and pass only a short summary on-chain; `get_pause_reason` returns the stored reason.
+
+### 63 — `PendingProposalExpired`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `commit_fee` is called after the temporary `PendingFee` entry expired (`PENDING_PROPOSAL_TTL_LEDGERS` = 17,280 ledgers after `propose_fee`). |
+| **Immediate cause** | The instance marker `PendingFeeExpiresAt` records that the proposal's commit window has passed. Distinct from `NoPendingProposal` (23), which means no proposal was staged. |
+
+**Recovery steps**
+
+1. Confirm with `get_fee` that the live fee is still the old value.
+2. Re-run `propose_fee` with the intended collector and bps, then `commit_fee` promptly.
+3. Budget the propose → verify → commit ceremony inside one ~24-hour window; see [two-step admin playbooks](operations/TWO-STEP-ADMIN-PLAYBOOKS.md).
+
+**Prevention:** Do not stage a fee proposal until the collector, bps, and bounds review are ready. Re-proposing overwrites the marker and restarts the TTL window.
+
+---
+
+### 62 — `AmountBelowMinimum`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | A recurring amount or pay-per-use payment is below the configured `get_min_amount()` floor. |
+| **Immediate cause** | The amount is lower than the administrator-configured contract-wide minimum (default: 1 token base unit). |
+
+**Recovery steps**
+
+1. Read `get_min_amount()` and submit an amount at least that large.
+2. For an existing subscription, ask the admin to update its recurring amount if it should meet a newly raised floor.
+
 ---
 
 ## Error Categories
@@ -1059,8 +1116,8 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 | Category       | Codes                                                        | Typical owners                |
 | -------------- | ------------------------------------------------------------ | ----------------------------- |
 | Auth / access  | 8, 10, 22, 57                                                | User + admin                  |
-| State          | 1, 4, 5, 7, 16, 17, 18, 21, 23, 24, 30, 36, 41, 42, 44, 45, 50, 51, 52, 56, 58 | Deployer, user, admin, keeper |
-| Validation     | 2, 3, 11, 12, 13, 14, 19, 26, 27, 29, 32, 33, 34, 35, 38, 39, 46, 47, 48, 53, 54, 55, 59, 61 | Client / admin tooling   |
+| State          | 1, 4, 5, 7, 16, 17, 18, 21, 23, 24, 30, 36, 41, 42, 44, 45, 50, 51, 52, 56, 58, 63 | Deployer, user, admin, keeper |
+| Validation     | 2, 3, 11, 12, 13, 14, 19, 26, 27, 29, 32, 33, 34, 35, 38, 39, 46, 47, 48, 53, 54, 55, 59, 61, 62 | Client / admin tooling   |
 | Limit / timing | 6, 9, 15, 20, 25, 28, 40, 49, 60                             | Keeper + user                 |
 
 ---
@@ -1139,11 +1196,11 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 | 48           | “Trial extension exceeds the maximum allowed duration.”       |
 | 49           | “You can only skip one billing cycle per interval.”           |
 | 50           | “There is no charge available to refund.”                     |
-| 48           | “Storage migration is not finished yet; process every account first.” |
-| 49           | “Keeper tip must be at most 5000 bps (half of the protocol fee).” |
-| 52           | “Choose an admin address different from the current admin and contract.” |
-| 50           | “Merchant fee must be within the configured protocol fee bounds.” |
-| 51           | “Operator cannot be the contract address.” |
+| 52           | “Storage migration is not finished yet; process every account first.” |
+| 53           | “Keeper tip must be at most 5000 bps (half of the protocol fee).” |
+| 54           | “Choose an admin address different from the current admin and contract.” |
+| 55           | “Merchant fee must be within the configured protocol fee bounds.” |
+| 59           | “Operator cannot be the contract address.” |
 | 17           | “Resume your subscription to continue.”                       |
 | 22           | “This merchant is temporarily unavailable.”                   |
 | 24           | “Destination already has an active subscription.”             |

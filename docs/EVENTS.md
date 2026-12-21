@@ -4,11 +4,13 @@ This document provides a complete reference for all events emitted by the FlowPa
 
 > **Building on these events?** This file is the payload/schema reference. For polling Soroban RPC, deduplication, reaction patterns (keeper / analytics / notifications / reconciliation), ordering, and reliability, see the companion cookbook: [`docs/EVENT-DRIVEN-GUIDE.md`](EVENT-DRIVEN-GUIDE.md). For delivering events over signed HTTP webhooks with retries and dead-letter queues, see [`docs/WEBHOOKS.md`](WEBHOOKS.md). Reference scripts: [`scripts/watch-events.ts`](../scripts/watch-events.ts), [`scripts/replay-events.ts`](../scripts/replay-events.ts).
 
-> **Catalog version:** Synchronized with `contract/src/events.rs` as of 2026-11-22. Every event emitted by the contract is documented below.
+> **Catalog version:** Synchronized with `contract/src/events.rs` and `contract/src/multi_subscription.rs` as of 2026-12-20. Every event emitted by the contract is documented below.
+>
+> **Schema version markers:** Most `events.rs` helpers call `publish_versioned()`, which appends a trailing `"v2"` topic. `charged` appends `"v3"`. Five legacy/unversioned helpers (`refunded`, `charge_skipped`, `keeper_tip_bps_set`, `keeper_tip`, and `migration_progress`) append no marker. Events in `multi_subscription.rs` (`sub_id_created`, `sub_id_cancelled`, `sub_id_paid`) use Soroban `#[contractevent]` encoding.
 
 ## Permanent abbreviated topics
 
-These four topic strings are **intentional and permanent**. They are the public wire names. Do **not** expand or rename them during cleanup. Consumers must not assume a longer sibling name will be emitted instead; any rename requires a coordinated dual-emission migration.
+These topic strings are **intentional and permanent**. They are the public wire names. Do **not** expand or rename them during cleanup. Consumers must not assume a longer sibling name will be emitted instead; any rename requires a coordinated dual-emission migration.
 
 | Emitted topic | Event | Permanent? | Rationale |
 | --- | --- | --- | --- |
@@ -16,6 +18,8 @@ These four topic strings are **intentional and permanent**. They are the public 
 | `merch_hist_cleared` | Merchant revenue history cleared (`publish_merchant_history_cleared`) | Yes | Abbreviation shipped on the original helper; sibling prose names are documentation only. |
 | `upg_proposed` | WASM upgrade proposed (`publish_upgrade_proposed`) | Yes | Short topic used by watchers and playbooks; expanding it would break those filters. |
 | `upg_cancelled` | Pending WASM upgrade cancelled (`publish_upgrade_cancelled`) | Yes | Pair of `upg_proposed`; same abbreviated prefix is the on-chain name. |
+| `sub_completed` | Fixed-term subscription completed (`publish_subscription_completed`) | Yes | Abbreviated on-chain topic emitted when `max_cycles` or `end_at` is reached. |
+| `max_pause_set` | Max pause duration cap changed (`publish_max_pause_seconds_set`) | Yes | Abbreviated on-chain topic for `set_max_pause_seconds()`. |
 
 ---
 
@@ -261,6 +265,67 @@ Events related to subscription lifecycle transitions.
   }
   ```
 
+### sub_completed
+
+- **Compatibility**: topic spelling is **permanent** (see [Permanent abbreviated topics](#permanent-abbreviated-topics)).
+- **Trigger**: `charge()` / `charge_with_tip()` / `batch_charge()` when a fixed-term subscription reaches `max_cycles` or `end_at` and is automatically deactivated
+- **Topic keys**: `["sub_completed", user_address, "v2"]`
+- **Payload schema**: `total_charges: u32`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["sub_completed", "GABC...XYZ", "v2"],
+    "data": 12
+  }
+  ```
+
+### sub_id_created
+
+- **Trigger**: `subscribe_additional()` (`#[contractevent]` in `contract/src/multi_subscription.rs`)
+- **Topic keys**: `["sub_id_created", user, id]`
+- **Payload schema**:
+  ```rust
+  pub struct AdditionalSubscriptionCreated {
+      #[topic]
+      pub user: Address,
+      #[topic]
+      pub id: u64,
+      pub merchant: Address,
+      pub token: Address,
+  }
+  ```
+- **JSON example**:
+  ```json
+  {
+    "topic": ["sub_id_created", "GABC...XYZ", 1],
+    "data": {
+      "merchant": "GDEF...ABC",
+      "token": "CDLZ...TOKEN"
+    }
+  }
+  ```
+
+### sub_id_cancelled
+
+- **Trigger**: `cancel_subscription()` (`#[contractevent]` in `contract/src/multi_subscription.rs`)
+- **Topic keys**: `["sub_id_cancelled", user, id]`
+- **Payload schema**:
+  ```rust
+  pub struct AdditionalSubscriptionCancelled {
+      #[topic]
+      pub user: Address,
+      #[topic]
+      pub id: u64,
+  }
+  ```
+- **JSON example**:
+  ```json
+  {
+    "topic": ["sub_id_cancelled", "GABC...XYZ", 1],
+    "data": null
+  }
+  ```
+
 ---
 
 ## Charge & Payment Events
@@ -386,6 +451,38 @@ Events related to charges and payments.
   }
   ```
 
+### sub_id_paid
+
+- **Trigger**: `charge_subscription()` / `pay_per_use_subscription()` (`#[contractevent]` in `contract/src/multi_subscription.rs`)
+- **Topic keys**: `["sub_id_paid", user, id]`
+- **Payload schema**:
+  ```rust
+  pub struct AdditionalSubscriptionPaid {
+      #[topic]
+      pub user: Address,
+      #[topic]
+      pub id: u64,
+      pub merchant: Address,
+      pub token: Address,
+      pub amount: i128,
+      pub fee: i128,
+      pub pay_per_use: bool,
+  }
+  ```
+- **JSON example**:
+  ```json
+  {
+    "topic": ["sub_id_paid", "GABC...XYZ", 1],
+    "data": {
+      "merchant": "GDEF...ABC",
+      "token": "CDLZ...TOKEN",
+      "amount": 10000000,
+      "fee": 500000,
+      "pay_per_use": false
+    }
+  }
+  ```
+
 ---
 
 ## Subscription Config Events
@@ -502,16 +599,25 @@ Events related to admin operations.
 
 ### contract_paused
 
-- **Trigger**: Admin pauses the contract globally
-- **Topic keys**: `["contract_paused"]`
-- **Payload schema**: `()`
+- **Trigger**: Admin/operator pauses the contract globally via `pause_contract` or `set_contract_paused_as(..., paused = true)`
+- **Topic keys**: `["contract_paused", "v2"]` (the version marker is unchanged)
+- **Payload schema**: `ContractPauseInfo { reason: Option<String>, actor: Address, paused_at: u64 }`
+  - `reason`: optional operator reason (≤ 128 bytes), or `null`
+  - `actor`: admin for `pause_contract`, named actor for `set_contract_paused_as`
+  - `paused_at`: ledger timestamp when the pause was applied
 - **JSON example**:
   ```json
   {
-    "topic": ["contract_paused"],
-    "data": []
+    "topic": ["contract_paused", "v2"],
+    "data": {
+      "reason": "suspected exploit in charge path",
+      "actor": "G...ADMIN",
+      "paused_at": 1730000000
+    }
   }
   ```
+
+> **Payload change:** older WASM published a unit `()` payload under the same topics. Consumers decoding that shape must read `ContractPauseInfo` for new events; topic filters are unchanged.
 
 ### contract_unpaused
 
@@ -564,13 +670,13 @@ Events related to admin operations.
 ### upgrade
 
 - **Trigger**: Contract WASM upgraded (`commit_upgrade()`)
-- **Topic keys**: `["upgrade"]`
-- **Payload schema**: `()` — note: the `new_wasm_hash` parameter is accepted but **not** emitted in the event data
+- **Topic keys**: `["upgrade", "v2"]`
+- **Payload schema**: `new_wasm_hash: BytesN<32>`
 - **JSON example**:
   ```json
   {
-    "topic": ["upgrade"],
-    "data": []
+    "topic": ["upgrade", "v2"],
+    "data": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
   }
   ```
 
@@ -623,6 +729,20 @@ Events related to admin operations.
     }
   }
   ```
+
+### min_amount_set
+
+- **Trigger**: `set_min_amount()`
+- **Topic keys**: `["min_amount_set"]`
+- **Payload schema**:
+  ```rust
+  {
+    old: i128,
+    new: i128
+  }
+  ```
+- **Meaning**: The admin changed the contract-wide minimum payment amount in
+  token base units.
 
 ### merch_hist_cleared
 
@@ -684,6 +804,33 @@ Events related to admin operations.
   {
     "topic": ["whitelist_enabled"],
     "data": true
+  }
+  ```
+
+### operator_changed
+
+- **Trigger**: `set_operator()` (admin)
+- **Topic keys**: `["operator_changed", "v2"]`
+- **Payload schema**: `operator: Option<Address>`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["operator_changed", "v2"],
+    "data": "GOPS...ADDR"
+  }
+  ```
+
+### max_pause_set
+
+- **Compatibility**: topic spelling is **permanent** (see [Permanent abbreviated topics](#permanent-abbreviated-topics)).
+- **Trigger**: `set_max_pause_seconds()` (admin)
+- **Topic keys**: `["max_pause_set", "v2"]`
+- **Payload schema**: `(old: u64, new: u64)`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["max_pause_set", "v2"],
+    "data": [0, 2592000]
   }
   ```
 
@@ -781,6 +928,19 @@ Events related to protocol fee configuration.
   {
     "topic": ["global_volume_cap_set"],
     "data": [50000000000000, 25000000000000]
+  }
+  ```
+
+### merchant_fee_bps_set
+
+- **Trigger**: `set_merchant_fee_bps()` (admin)
+- **Topic keys**: `["merchant_fee_bps_set", merchant_address, "v2"]`
+- **Payload schema**: `bps: Option<u32>` (`null` when the override is cleared to inherit the global fee rate)
+- **JSON example**:
+  ```json
+  {
+    "topic": ["merchant_fee_bps_set", "GDEF...ABC", "v2"],
+    "data": 250
   }
   ```
 
@@ -901,6 +1061,19 @@ Events related to merchant management.
   }
   ```
 
+### merchant_max_per_use_set
+
+- **Trigger**: `set_merchant_max_per_use()` (merchant)
+- **Topic keys**: `["merchant_max_per_use_set", merchant_address, "v2"]`
+- **Payload schema**: `max_amount: i128`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["merchant_max_per_use_set", "GDEF...ABC", "v2"],
+    "data": 50000000
+  }
+  ```
+
 ---
 
 ## Daily Limit Events
@@ -986,6 +1159,45 @@ Events related to referral tracking.
 
 See the canonical referral guide: [`REFERRALS.md`](./REFERRALS.md#referred-event).
 
+### referral_reward_accrued
+
+- **Trigger**: `charge()` / `charge_with_tip()` / `batch_charge()` (when a referrer accrues a non-zero share of `fee - tip`)
+- **Topic keys**: `["referral_reward_accrued", user_address, "v2"]`
+- **Payload schema**: `(referrer: Address, amount: i128)`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["referral_reward_accrued", "GABC...XYZ", "v2"],
+    "data": ["GDEF...REF", 50000]
+  }
+  ```
+
+### referral_reward_withdrawn
+
+- **Trigger**: `withdraw_referral_rewards()` (referrer)
+- **Topic keys**: `["referral_reward_withdrawn", referrer_address, "v2"]`
+- **Payload schema**: `amount: i128`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["referral_reward_withdrawn", "GDEF...REF", "v2"],
+    "data": 50000
+  }
+  ```
+
+### referral_reward_policy
+
+- **Trigger**: `set_referral_reward_policy()` (admin)
+- **Topic keys**: `["referral_reward_policy", "v2"]`
+- **Payload schema**: `(bps: u32, max_charges: u32)`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["referral_reward_policy", "v2"],
+    "data": [1000, 12]
+  }
+  ```
+
 ---
 
 ## Migration & Infrastructure Events
@@ -1066,6 +1278,19 @@ Events related to contract migration and infrastructure operations.
   {
     "topic": ["subscriber_index_cleared", "GABC...XYZ"],
     "data": 42
+  }
+  ```
+
+### merchant_state_ttl_extended
+
+- **Trigger**: `extend_merchant_state_ttl()` (admin TTL refresh)
+- **Topic keys**: `["merchant_state_ttl_extended", "v2"]`
+- **Payload schema**: `count: u64`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["merchant_state_ttl_extended", "v2"],
+    "data": 25
   }
   ```
 

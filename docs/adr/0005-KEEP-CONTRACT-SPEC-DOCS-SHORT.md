@@ -10,8 +10,8 @@ Soroban rejects contract uploads larger than 128 KiB (131,072 bytes), and `flowp
 ## Decision
 
 - On exported items, keep `///` to a short summary: what the function does, who must authorize it, and what it returns.
-- Put longer explanations (rationale, examples, edge cases) in `//` comments, which are not exported, or in `docs/` (mainly [API.md](../API.md)).
-- Check the WASM size after `stellar contract build` before deploying.
+- Put published long-form explanations (rationale, examples, edge cases) in [API.md](../API.md), the single source of truth; plain `//` comments in the source are local implementation notes and are not published. `scripts/check-contract-api.mjs` guards the API entry and its first-paragraph summary.
+- Check the WASM size after `stellar contract build` before deploying (`node contract/scripts/check-wasm-size.mjs`).
 
 ## Consequences
 

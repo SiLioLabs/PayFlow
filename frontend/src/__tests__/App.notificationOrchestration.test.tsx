@@ -1,5 +1,6 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import NotificationCenter from "../components/NotificationCenter";
 import type { Notification } from "../hooks/useToast";
@@ -132,6 +133,14 @@ function mockPaused(isPaused: boolean) {
   });
 }
 
+function renderApp(initialEntries: string[] = ["/"]) {
+  return render(
+    <MemoryRouter initialEntries={initialEntries}>
+      <App />
+    </MemoryRouter>
+  );
+}
+
 describe("App — notification priority orchestration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -141,7 +150,7 @@ describe("App — notification priority orchestration", () => {
 
   it("renders the contract pause banner when the contract is paused", () => {
     mockPaused(true);
-    render(<App />);
+    renderApp();
     const banner = screen.getByTestId("contract-pause-banner");
     expect(banner).toBeInTheDocument();
     expect(banner).toHaveAttribute("role", "alert");
@@ -149,14 +158,14 @@ describe("App — notification priority orchestration", () => {
 
   it("does not render the contract pause banner when the contract is not paused", () => {
     mockPaused(false);
-    render(<App />);
+    renderApp();
     expect(screen.queryByTestId("contract-pause-banner")).not.toBeInTheDocument();
   });
 
   it("renders the pause banner before any other app content in the DOM", () => {
     mockPaused(true);
     mockWallet("GABCDEF1234567890");
-    render(<App />);
+    renderApp();
     const banner = screen.getByTestId("contract-pause-banner");
     const walletBar = screen.getByTestId("wallet-bar");
     // compareDocumentPosition: banner precedes walletBar in document order.
@@ -167,7 +176,7 @@ describe("App — notification priority orchestration", () => {
   it("threads gatePassed state down to Dashboard as isPaused", () => {
     mockPaused(false);
     mockWallet("GABCDEF1234567890");
-    render(<App />);
+    renderApp();
     // Dashboard receives isPaused={!gatePassed}. With valid contractId and matching network,
     // gatePassed=true so Dashboard gets isPaused=false.
     expect(screen.getByTestId("dashboard")).toHaveAttribute("data-is-paused", "false");
@@ -176,8 +185,8 @@ describe("App — notification priority orchestration", () => {
   it("threads isPaused down to MerchantDashboard", async () => {
     mockPaused(true);
     mockWallet("GABCDEF1234567890");
-    render(<App />);
-    // Dashboard is the default tab; switch to Merchant to render MerchantDashboard.
+    renderApp();
+    // Dashboard is the default route; navigate to Merchant to render MerchantDashboard.
     fireEvent.click(screen.getByRole("tab", { name: "Merchant" }));
     await waitFor(() => {
       expect(screen.getByTestId("merchant-dashboard")).toHaveAttribute("data-is-paused", "true");
@@ -186,23 +195,27 @@ describe("App — notification priority orchestration", () => {
 
   it("mounts NotificationCenter (bell trigger) once a wallet is connected", () => {
     mockWallet("GABCDEF1234567890");
-    render(<App />);
+    renderApp();
     expect(screen.getByTestId("notification-bell")).toBeInTheDocument();
   });
 
   it("does not render NotificationCenter before a wallet is connected", () => {
     mockWallet(null);
-    render(<App />);
+    renderApp();
     expect(screen.queryByTestId("notification-bell")).not.toBeInTheDocument();
   });
 
   it("passes a switched wallet account to the dashboard without a page refresh", () => {
     mockWallet("GACCOUNT_ONE");
-    const { rerender } = render(<App />);
+    const { rerender } = renderApp();
     expect(screen.getByTestId("dashboard")).toHaveAttribute("data-user-key", "GACCOUNT_ONE");
 
     mockWallet("GACCOUNT_TWO");
-    rerender(<App />);
+    rerender(
+      <MemoryRouter initialEntries={["/"]}>
+        <App />
+      </MemoryRouter>
+    );
     expect(screen.getByTestId("dashboard")).toHaveAttribute("data-user-key", "GACCOUNT_TWO");
   });
 });

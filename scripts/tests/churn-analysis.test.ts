@@ -4,6 +4,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { it } from "vitest";
+import { applyMigrations } from "../db/migrations.js";
+import { rebuildMaterialisedState } from "../db/rebuild.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURES_PATH = resolve(__dirname, "fixtures/churn-analysis-fixtures.json");
@@ -550,6 +552,113 @@ function runDatabaseAndRpcFallbackTests() {
   db.close();
 }
 
+function runMaterialisedStateTests() {
+  console.log("\n--- Materialised State (DB-backed) Tests ---");
+
+  const REF_TIME = 1781481600;
+
+  const events = [
+    { eventName: "subscribed", user: "user1", merchant: "merchA", timestamp: 1768003200 },
+    { eventName: "subscribed", user: "user2", merchant: "merchA", timestamp: 1768435200 },
+    { eventName: "cancelled", user: "user2", timestamp: 1768867200 },
+    { eventName: "subscribed", user: "user3", merchant: "merchB", timestamp: 1768867200 },
+    { eventName: "cancelled", user: "user3", timestamp: 1773532800 },
+    { eventName: "subscribed", user: "user5", merchant: "merchC", timestamp: 1767571200 },
+    { eventName: "cancelled", user: "user5", timestamp: 1768435200 },
+    { eventName: "subscribed", user: "user5", merchant: "merchC", timestamp: 1769300000 },
+    { eventName: "cancelled", user: "user5", timestamp: 1772236800 },
+    { eventName: "subscribed", user: "user4", merchant: "merchB", timestamp: 1775433600 },
+  ];
+
+  // Fresh event replay (in-memory, no DB)
+  const replayReport = calculateChurnAnalysis(events, "new", REF_TIME);
+
+  // Migrated SQLite DB with events ingested, then materialised state rebuilt
+  const db = new DatabaseSync(":memory:");
+  applyMigrations(db);
+
+  const insertEvent = db.prepare(
+    "INSERT INTO events (event_name, data, timestamp) VALUES (?, ?, ?)",
+  );
+  for (const e of events) {
+    const data: Record<string, unknown> = { user: e.user };
+    if (e.merchant !== undefined) data.merchant = e.merchant;
+    insertEvent.run(e.eventName, JSON.stringify(data), e.timestamp);
+  }
+
+  rebuildMaterialisedState(db);
+
+  // Report computed from materialised tables
+  const dbReport = calculateChurnAnalysis([], "new", REF_TIME, db);
+
+  assertEquals(
+    dbReport.cohorts.length,
+    replayReport.cohorts.length,
+    "DB-backed report has same number of cohorts as replay",
+  );
+
+  for (const expCohort of replayReport.cohorts) {
+    const actCohort = dbReport.cohorts.find((c) => c.cohort === expCohort.cohort);
+    assertEquals(
+      actCohort?.initial_size,
+      expCohort.initial_size,
+      `DB-backed cohort ${expCohort.cohort} initial_size matches replay`,
+    );
+    assertEquals(
+      actCohort?.active_30_days,
+      expCohort.active_30_days,
+      `DB-backed cohort ${expCohort.cohort} active_30_days matches replay`,
+    );
+    assertEquals(
+      actCohort?.active_90_days,
+      expCohort.active_90_days,
+      `DB-backed cohort ${expCohort.cohort} active_90_days matches replay`,
+    );
+    assertEquals(
+      actCohort?.retention_rate_30d,
+      expCohort.retention_rate_30d,
+      `DB-backed cohort ${expCohort.cohort} retention_rate_30d matches replay`,
+    );
+    assertEquals(
+      actCohort?.retention_rate_90d,
+      expCohort.retention_rate_90d,
+      `DB-backed cohort ${expCohort.cohort} retention_rate_90d matches replay`,
+    );
+  }
+
+  assertEquals(
+    dbReport.projection.average_monthly_churn_rate,
+    replayReport.projection.average_monthly_churn_rate,
+    "DB-backed projection avg monthly churn rate matches replay",
+  );
+  assertEquals(
+    dbReport.projection.current_active_subscribers,
+    replayReport.projection.current_active_subscribers,
+    "DB-backed projection current active subscribers matches replay",
+  );
+  assertEquals(
+    dbReport.projection.projected_churn_count,
+    replayReport.projection.projected_churn_count,
+    "DB-backed projection projected churn count matches replay",
+  );
+
+  assertEquals(
+    dbReport.top_merchants_churn.length,
+    replayReport.top_merchants_churn.length,
+    "DB-backed top merchants churn count matches replay",
+  );
+  for (let i = 0; i < replayReport.top_merchants_churn.length; i++) {
+    const exp = replayReport.top_merchants_churn[i];
+    const act = dbReport.top_merchants_churn[i];
+    assertEquals(act?.merchant_id, exp.merchant_id, `DB-backed merchant ${i} id matches replay`);
+    assertEquals(act?.subscribers, exp.subscribers, `DB-backed merchant ${i} subscribers matches replay`);
+    assertEquals(act?.cancellations, exp.cancellations, `DB-backed merchant ${i} cancellations matches replay`);
+    assertEquals(act?.churn_rate, exp.churn_rate, `DB-backed merchant ${i} churn rate matches replay`);
+  }
+
+  db.close();
+}
+
 function runAllTests() {
   console.log("==========================================");
   console.log("   PAYFLOW CHURN ANALYSIS TEST SUITE      ");
@@ -560,6 +669,7 @@ function runAllTests() {
   testMerchantChurnBreakdown();
   runAdditionalTests();
   runDatabaseAndRpcFallbackTests();
+  runMaterialisedStateTests();
 
   console.log("\n==========================================");
   console.log("   ALL TESTS COMPLETED SUCCESSFULLY!      ");
