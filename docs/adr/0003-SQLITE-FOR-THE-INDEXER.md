@@ -21,7 +21,7 @@ PostgreSQL remains available behind the same `IndexerStore` interface (`scripts/
 
 - One command starts indexing; backups are a hot `VACUUM INTO` snapshot taken while the indexer keeps running (`backup-indexer-db.ts`).
 - A single writer process per database file. Running several indexers, or readers on other hosts, needs the PostgreSQL backend.
-- Requires a Node version that ships `node:sqlite` (the root `package.json` pins `node >= 22.5.0`).
+- Requires Node.js 22.13.0 or newer, where `node:sqlite` no longer needs an experimental flag (the root `package.json` enforces this minimum).
 - Both backends must keep the same schema and upsert semantics; the migration and round-trip tests in `scripts/db/` guard that.
 
 Related: [Indexer HTTP API](../INDEXER-API.md).

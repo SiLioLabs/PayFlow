@@ -421,7 +421,7 @@
   "time": { "from": "now-3h", "to": "now" },
   "timepicker": {},
   "timezone": "browser",
-  "title": "PayFlow Keeper",
+  "title": "PayFlow Keeper Fees & Alerts",
   "uid": "payflow-keeper-v1",
   "version": 1
 }

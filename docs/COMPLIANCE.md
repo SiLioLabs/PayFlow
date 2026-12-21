@@ -51,7 +51,7 @@ See [architecture/STORAGE-AND-TTL.md](./architecture/STORAGE-AND-TTL.md) for sto
 
 ### Prerequisites
 
-1. Node.js 18+ and dependencies under `scripts/` (`cd scripts && npm install`).
+1. Node.js 22.13.0+ and dependencies under `scripts/` (`cd scripts && npm install`).
 2. Environment (Testnet defaults shown):
 
 | Variable                            | Purpose                                  |
