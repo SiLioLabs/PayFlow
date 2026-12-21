@@ -16,6 +16,7 @@
  */
 
 import { STROOPS_PER_XLM_BIGINT } from "../constants";
+import { t } from "../i18n";
 
 /**
  * Truncates a Stellar address or transaction hash for display, keeping the
@@ -211,11 +212,11 @@ export function displayAmount(stroops: string | number | bigint, unit: AmountUni
     const intPart = xlmStr.slice(0, dotIdx);
     const fracPart = xlmStr.slice(dotIdx + 1);
     const formattedInt = formatInteger(BigInt(intPart));
-    return `${formattedInt}.${fracPart} XLM`;
+    return t("common.format.xlmAmount", { amount: `${formattedInt}.${fracPart}` });
   }
 
   // STROOP: raw integer with comma separators
-  return `${formatInteger(n)} STROOP`;
+  return t("common.format.stroopAmount", { amount: formatInteger(n) });
 }
 
 /**
@@ -225,7 +226,7 @@ export function displayAmount(stroops: string | number | bigint, unit: AmountUni
  */
 export function formatXlm(stroops: string | bigint): string {
   const n = typeof stroops === "bigint" ? stroops : BigInt(stroops);
-  return `${stroopsToXlm(n)} XLM`;
+  return t("common.format.xlmAmount", { amount: stroopsToXlm(n) });
 }
 
 /**
