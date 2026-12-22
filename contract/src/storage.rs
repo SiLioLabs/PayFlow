@@ -13,7 +13,7 @@ use crate::{
 /// per-user `DataKey` without extending the footprint (and this count) fails
 /// the suite. Update `docs/architecture/STORAGE-AND-TTL.md` in the same change.
 #[cfg(test)]
-pub const PER_USER_STORAGE_KEY_COUNT: u32 = 12;
+pub const PER_USER_STORAGE_KEY_COUNT: u32 = 13;
 
 /// Resolves ID zero across deployments that are partway through migration.
 pub(crate) fn subscription_key(env: &Env, user: &Address) -> DataKey {
@@ -91,6 +91,16 @@ pub fn extend_subscription_ttl(env: &Env, user: &Address) {
             SUBSCRIPTION_TTL_LEDGERS,
         );
     }
+    // The plan binding is cached metadata for the subscription; keep it alive
+    // alongside the subscription it describes.
+    let binding_key = DataKey::SubscriptionPlanRef(user.clone());
+    if env.storage().persistent().has(&binding_key) {
+        env.storage().persistent().extend_ttl(
+            &binding_key,
+            SUBSCRIPTION_TTL_LEDGERS / 2,
+            SUBSCRIPTION_TTL_LEDGERS,
+        );
+    }
 }
 
 /// Returns the fixed-term end conditions for `user`, or `None` for an
@@ -114,6 +124,47 @@ pub fn remove_subscription_terms(env: &Env, user: &Address) {
     env.storage()
         .persistent()
         .remove(&DataKey::SubscriptionTerms(user.clone()));
+}
+
+/// Returns terms scoped to one subscription ID. ID zero preserves the legacy
+/// terms key so existing deployments keep their stored data readable.
+pub fn get_subscription_terms_by_id(
+    env: &Env,
+    user: &Address,
+    id: u64,
+) -> Option<SubscriptionTerms> {
+    if id == 0 {
+        get_subscription_terms(env, user)
+    } else {
+        env.storage()
+            .persistent()
+            .get(&DataKey::SubscriptionTermsById(user.clone(), id))
+    }
+}
+
+pub fn set_subscription_terms_by_id(
+    env: &Env,
+    user: &Address,
+    id: u64,
+    terms: &SubscriptionTerms,
+) {
+    if id == 0 {
+        set_subscription_terms(env, user, terms);
+    } else {
+        env.storage()
+            .persistent()
+            .set(&DataKey::SubscriptionTermsById(user.clone(), id), terms);
+    }
+}
+
+pub fn remove_subscription_terms_by_id(env: &Env, user: &Address, id: u64) {
+    if id == 0 {
+        remove_subscription_terms(env, user);
+    } else {
+        env.storage()
+            .persistent()
+            .remove(&DataKey::SubscriptionTermsById(user.clone(), id));
+    }
 }
 
 #[cfg(test)]
@@ -347,7 +398,7 @@ fn temporary_ttl(_env: &Env, _key: &DataKey) -> u32 {
 pub fn get_storage_footprint(env: &Env, user: &Address) -> StorageFootprint {
     let mut entries = Vec::new(env);
 
-    let mut push_persistent = |name: &str, key: DataKey| {
+    fn push_persistent(env: &Env, entries: &mut Vec<StorageEntryFootprint>, name: &str, key: DataKey) {
         entries.push_back(StorageEntryFootprint {
             key: Symbol::new(env, name),
             present: env.storage().persistent().has(&key),
@@ -361,6 +412,30 @@ pub fn get_storage_footprint(env: &Env, user: &Address) -> StorageFootprint {
     push_persistent("index_slot", DataKey::SubscriberIndexSlot(user.clone()));
     push_persistent("pause_expiry", DataKey::PauseExpiry(user.clone()));
     push_persistent("terms", DataKey::SubscriptionTerms(user.clone()));
+    push_persistent("plan_binding", DataKey::SubscriptionPlanRef(user.clone()));
+    }
+    push_persistent(env, &mut entries, "subscription", subscription_key(env, user));
+    push_persistent(env, &mut entries, "referral", DataKey::Referral(user.clone()));
+    push_persistent(env, &mut entries, "metadata", DataKey::SubscriptionMeta(user.clone()));
+
+    // Charge history has two on-chain shapes during the v4 -> v5 transition:
+    // legacy `ChargeHistory` (Vec<u64>) and `ChargeHistoryV2`
+    // (Vec<ChargeRecord>). Report them as one logical per-user entry.
+    let legacy_history = DataKey::ChargeHistory(user.clone());
+    let detailed_history = DataKey::ChargeHistoryV2(user.clone());
+    let has_detailed = env.storage().persistent().has(&detailed_history);
+    entries.push_back(StorageEntryFootprint {
+        key: Symbol::new(env, "charge_history"),
+        present: has_detailed || env.storage().persistent().has(&legacy_history),
+        ttl_ledgers: if has_detailed {
+            persistent_ttl(env, &detailed_history)
+        } else {
+            persistent_ttl(env, &legacy_history)
+        },
+    });
+    push_persistent(env, &mut entries, "index_slot", DataKey::SubscriberIndexSlot(user.clone()));
+    push_persistent(env, &mut entries, "pause_expiry", DataKey::PauseExpiry(user.clone()));
+    push_persistent(env, &mut entries, "terms", DataKey::SubscriptionTerms(user.clone()));
 
     // `last_charge` and `last_skip` share one underlying `BillingState` key, so
     // their presence flags read the inner options while reporting that key's

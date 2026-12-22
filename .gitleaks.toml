@@ -39,6 +39,7 @@ keywords = [
 description = "Global Allowlist"
 paths = [
     '''\.example\.json$''',
+    '''\.env\.example$''',
     '''\.md$''',
     '''\.sample$''',
     '''\.template$''',

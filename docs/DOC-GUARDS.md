@@ -8,7 +8,8 @@ PayFlow includes automated guard scripts to validate documentation links, error 
 
 | Guard | File | Purpose |
 |-------|------|---------|
-| **check-doc-links** | `scripts/check-doc-links.mjs` | Validates that all markdown links point to existing files and valid anchors |
+| **check-doc-links** | `check-doc-links.mjs` | Validates Markdown links, anchors, and documentation filenames |
+| **lint-duplicates** | `scripts/lint-duplicates.ts` | Parses scripts and checks duplicate declarations, object keys, JSON keys, and imports |
 | **check-error-codes** | `scripts/check-error-codes.mjs` | Ensures error codes in docs match contract definitions |
 | **check-quicklinks** | `scripts/check-quicklinks.mjs` | Verifies core documentation files exist and common references are valid |
 | **test-limits-claims** | `scripts/test-limits-claims.mjs` | Checks that documented limits match contract constants |
@@ -28,6 +29,12 @@ npm run docs:check-all
 This runs the link checker, the events documentation guard, and then the freshness check. If the link checker or events guard fails, the command exits with code 1. Freshness findings are warnings only.
 
 ### Run Individual Guards
+
+Run the documentation link guard from the repository root with
+`npm run docs:check-links`; its canonical implementation is
+`check-doc-links.mjs`. Run the scripts duplicate guard with
+`cd scripts && npm run lint:duplicates`; it is the single implementation for
+duplicate checks.
 
 ```bash
 # Check for broken documentation links

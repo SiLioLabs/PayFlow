@@ -22,7 +22,7 @@ From zero to a charged subscription on Stellar Testnet using the real repo scrip
 | Rust | 1.78+ | `curl https://sh.rustup.rs -sSf \| sh` |
 | WASM target | — | `rustup target add wasm32v1-none` |
 | Stellar/Soroban CLI | current | `cargo install --locked soroban-cli` |
-| Node.js | 18+ (20 recommended) | [nodejs.org](https://nodejs.org/) |
+| Node.js | 22.13.0+ | [nodejs.org](https://nodejs.org/) |
 
 Verify:
 

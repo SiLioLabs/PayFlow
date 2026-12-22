@@ -498,6 +498,92 @@ fn test_migration_v1_blob_converted_once_and_rerun_is_safe() {
     assert_eq!(client.get_schema_version(), CURRENT_VERSION);
 }
 
+/// v4 -> v5: legacy timestamp-only charge history is converted to detailed
+/// records with `amount = 0, fee = 0`, and the legacy key is removed.
+#[test]
+fn test_migration_v4_to_v5_converts_legacy_charge_history() {
+    let (env, contract_id, _token_addr, _admin, user, _merchant) = migration_setup();
+    set_version_directly(&env, &contract_id, 4);
+
+    env.as_contract(&contract_id, || {
+        let mut legacy: Vec<u64> = Vec::new(&env);
+        legacy.push_back(100);
+        legacy.push_back(200);
+        env.storage()
+            .persistent()
+            .set(&DataKey::ChargeHistory(user.clone()), &legacy);
+    });
+
+    let client = FlowPayClient::new(&env, &contract_id);
+    // Before migration the detailed getter falls back to legacy timestamps.
+    let before = client.get_charge_history_detailed(&user);
+    assert_eq!(before.len(), 2);
+    assert_eq!(before.get(0).unwrap().amount, 0);
+
+    let mut users: Vec<Address> = Vec::new(&env);
+    users.push_back(user.clone());
+    client.migrate(&users);
+    // Version only advances on finalize.
+    assert_eq!(client.get_schema_version(), 4);
+    client.finalize_migration(&1u64);
+    assert_eq!(client.get_schema_version(), CURRENT_VERSION);
+
+    let detailed = client.get_charge_history_detailed(&user);
+    assert_eq!(detailed.len(), 2);
+    let first = detailed.get(0).unwrap();
+    assert_eq!(first.timestamp, 100);
+    assert_eq!(first.amount, 0);
+    assert_eq!(first.fee, 0);
+    let second = detailed.get(1).unwrap();
+    assert_eq!(second.timestamp, 200);
+    assert_eq!(second.amount, 0);
+    assert_eq!(second.fee, 0);
+
+    let timestamps = client.get_charge_history(&user);
+    assert_eq!(timestamps.len(), 2);
+    assert_eq!(timestamps.get(0).unwrap(), 100);
+    assert_eq!(timestamps.get(1).unwrap(), 200);
+
+    env.as_contract(&contract_id, || {
+        assert!(!env
+            .storage()
+            .persistent()
+            .has(&DataKey::ChargeHistory(user.clone())));
+        assert!(env
+            .storage()
+            .persistent()
+            .has(&DataKey::ChargeHistoryV2(user.clone())));
+    });
+}
+
+/// A v4 contract (with existing v4 migration markers) can still migrate to v5.
+#[test]
+fn test_migration_v4_marker_does_not_block_v5_charge_history() {
+    let (env, contract_id, _token_addr, _admin, user, _merchant) = migration_setup();
+    set_version_directly(&env, &contract_id, 4);
+
+    env.as_contract(&contract_id, || {
+        env.storage()
+            .persistent()
+            .set(&DataKey::MigratedToV4(user.clone()), &true);
+        let mut legacy: Vec<u64> = Vec::new(&env);
+        legacy.push_back(42);
+        env.storage()
+            .persistent()
+            .set(&DataKey::ChargeHistory(user.clone()), &legacy);
+    });
+
+    let client = FlowPayClient::new(&env, &contract_id);
+    let users = Vec::from_array(&env, [user.clone()]);
+    client.migrate(&users);
+    client.finalize_migration(&1u64);
+
+    assert_eq!(client.get_schema_version(), CURRENT_VERSION);
+    let detailed = client.get_charge_history_detailed(&user);
+    assert_eq!(detailed.len(), 1);
+    assert_eq!(detailed.get(0).unwrap().timestamp, 42);
+}
+
 /// The progress getter reports the target version and a zeroed count on a fresh
 /// contract that never needed migration.
 #[test]

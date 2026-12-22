@@ -186,9 +186,204 @@ fn test_migration_moves_v3_subscription_to_primary_id_once() {
             .has(&DataKey::SubscriptionById(user.clone(), 0)));
     });
     client.finalize_migration(&1);
-    assert_eq!(client.get_schema_version(), 4);
+    assert_eq!(client.get_schema_version(), crate::migration::CURRENT_VERSION);
     assert_eq!(
         client.subscribe_additional(&user, &merchant, &1_000_000, &86_400, &token_addr, &None),
         1,
+    );
+}
+
+#[test]
+fn test_additional_subscription_accepts_all_subscribe_options() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    let referrer = Address::generate(&env);
+    let now = env.ledger().timestamp();
+    let params = SubscribeParams {
+        merchant: merchant.clone(),
+        amount: 1_000_000,
+        interval: 60,
+        token: token_addr,
+        trial_period: Some(30),
+        referrer: Some(referrer.clone()),
+        max_cycles: Some(2),
+        end_at: Some(now + 1_000),
+        label: Some(String::from_str(&env, "Team plan")),
+    };
+
+    let id = client.subscribe_additional_with_params(&user, &params);
+    let created = client.get_subscription_by_id(&user, &id).unwrap();
+    assert_eq!(created.referrer, Some(referrer));
+    assert_eq!(created.last_charged, now + 30);
+    assert_eq!(
+        client.get_subscription_terms_by_id(&user, &id),
+        Some(SubscriptionTerms {
+            max_cycles: Some(2),
+            end_at: Some(now + 1_000),
+            charges_made: 0,
+        })
+    );
+    assert_eq!(
+        client.get_subscription_metadata_by_id(&user, &id),
+        Some(String::from_str(&env, "Team plan"))
+    );
+
+    let first_due = client.next_charge_at_by_id(&user, &id).unwrap();
+    env.ledger().set_timestamp(first_due);
+    client.charge_subscription(&user, &id);
+    assert!(client.get_subscription_by_id(&user, &id).unwrap().active);
+    assert_eq!(
+        client.get_subscription_terms_by_id(&user, &id).unwrap().charges_made,
+        1
+    );
+
+    env.ledger().set_timestamp(first_due + 60);
+    client.charge_subscription(&user, &id);
+    assert!(!client.get_subscription_by_id(&user, &id).unwrap().active);
+    assert_eq!(
+        client.get_subscription_terms_by_id(&user, &id).unwrap().charges_made,
+        2
+    );
+}
+
+#[test]
+fn test_additional_subscription_end_at_deactivates_after_due_charge() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    let now = env.ledger().timestamp();
+    let id = client.subscribe_additional_with_params(
+        &user,
+        &SubscribeParams {
+            merchant,
+            amount: 1_000_000,
+            interval: 60,
+            token: token_addr,
+            trial_period: None,
+            referrer: None,
+            max_cycles: None,
+            end_at: Some(now + 30),
+            label: None,
+        },
+    );
+
+    env.ledger().set_timestamp(now + 30);
+    client.charge_subscription(&user, &id);
+
+    let completed = client.get_subscription_by_id(&user, &id).unwrap();
+    assert!(!completed.active);
+    assert_eq!(completed.last_charged, now + 30);
+    assert_eq!(
+        client.get_subscription_terms_by_id(&user, &id).unwrap().charges_made,
+        1
+    );
+}
+
+#[test]
+fn test_by_id_refund_reverses_only_its_charge_and_referral_accounting() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    let fee_collector = Address::generate(&env);
+    let referrer = Address::generate(&env);
+    env.as_contract(&contract_id, || {
+        env.storage().instance().set(&DataKey::FeeCollector, &fee_collector);
+        env.storage().instance().set(&DataKey::FeeBps, &1_000u32);
+        env.storage()
+            .instance()
+            .set(&DataKey::ReferralRewardBps, &1_000u32);
+    });
+    let amount = 1_000_000i128;
+    let params = SubscribeParams {
+        merchant: merchant.clone(),
+        amount,
+        interval: 60,
+        token: token_addr.clone(),
+        trial_period: None,
+        referrer: Some(referrer.clone()),
+        max_cycles: None,
+        end_at: None,
+        label: None,
+    };
+    let first = client.subscribe_additional_with_params(&user, &params);
+    let second = client.subscribe_additional_with_params(
+        &user,
+        &SubscribeParams {
+            referrer: None,
+            ..params
+        },
+    );
+    let due = client.next_charge_at_by_id(&user, &first).unwrap();
+    env.ledger().set_timestamp(due);
+    client.charge_subscription(&user, &first);
+    client.charge_subscription(&user, &second);
+
+    assert_eq!(client.get_total_protocol_fees(), 200_000);
+    assert_eq!(
+        env.as_contract(&contract_id, || env
+            .storage()
+            .persistent()
+            .get::<_, i128>(&DataKey::ReferralReward(token_addr.clone(), referrer.clone()))
+            .unwrap_or(0)),
+        10_000
+    );
+    assert_eq!(
+        client.get_settled_token_revenue(&merchant, &token_addr),
+        1_800_000
+    );
+
+    client.refund_last_charge_by_id(&user, &merchant, &first);
+    assert_eq!(client.get_total_protocol_fees(), 100_000);
+    assert_eq!(
+        env.as_contract(&contract_id, || env
+            .storage()
+            .persistent()
+            .get::<_, i128>(&DataKey::ReferralReward(token_addr.clone(), referrer.clone()))
+            .unwrap_or(0)),
+        0
+    );
+    assert_eq!(
+        client.get_settled_token_revenue(&merchant, &token_addr),
+        900_000
+    );
+    assert!(client.get_subscription_by_id(&user, &second).unwrap().active);
+    assert!(matches!(
+        client.try_refund_last_charge_by_id(&user, &merchant, &first),
+        Err(Ok(error)) if error == ContractError::NoLastChargeToRefund.into()
+    ));
+}
+
+#[test]
+fn test_prorated_refund_cancels_only_the_selected_subscription_id() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    let amount = 1_000_000i128;
+    let first = client.subscribe_additional(
+        &user,
+        &merchant,
+        &amount,
+        &60,
+        &token_addr,
+        &None,
+    );
+    let second = client.subscribe_additional(
+        &user,
+        &merchant,
+        &amount,
+        &60,
+        &token_addr,
+        &None,
+    );
+    let due = client.next_charge_at_by_id(&user, &first).unwrap();
+    env.ledger().set_timestamp(due);
+    client.charge_subscription(&user, &first);
+    client.charge_subscription(&user, &second);
+
+    env.ledger().set_timestamp(due + 30);
+    client.cancel_subscription_and_refund_prorated(&user, &merchant, &first);
+
+    assert!(!client.get_subscription_by_id(&user, &first).unwrap().active);
+    assert!(client.get_subscription_by_id(&user, &second).unwrap().active);
+    assert_eq!(
+        TokenClient::new(&env, &token_addr).balance(&merchant),
+        1_500_000
     );
 }
