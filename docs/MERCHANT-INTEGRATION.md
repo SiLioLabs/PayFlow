@@ -659,7 +659,7 @@ The `recipient` address is the contract address itself. Both `pay_per_use_to` an
 | [`SUBSCRIBER-LIFECYCLE.md`](SUBSCRIBER-LIFECYCLE.md)                        | Trial, pause, cancel, grace semantics                       |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md)                                        | Storage keys, fee path, module map                          |
 | [`ERROR-CODES.md`](ERROR-CODES.md)                                          | Numeric contract errors                                     |
-| [`SECURITY.md`](SECURITY.md)                                                | Auth matrix for merchant vs admin calls                     |
+| [`security/SECURITY-MODEL.md`](security/SECURITY-MODEL.md#authorization-matrix)  | Auth matrix for merchant vs admin calls                     |
 | [`MULTI-TOKEN.md`](MULTI-TOKEN.md)                                          | Per-subscription tokens and fee recipients                  |
 | [`DEPLOYMENT.md`](DEPLOYMENT.md)                                            | Deploying / configuring a testnet instance                  |
 | [`operations/TROUBLESHOOTING.md`](operations/TROUBLESHOOTING.md)            | Common ChargeResult errors, wallet failures, and ops issues |

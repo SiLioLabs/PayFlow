@@ -12,6 +12,7 @@ Run these checks locally before opening a PR.
 | Frontend | `cd frontend && npm run typecheck && npm run lint && npm test` | Typecheck, ESLint, Vitest suite and bundle-size script test |
 | Frontend build | `cd frontend && npm run build:check` | Production build and bundle-size budget |
 | Docs | `node check-doc-links.mjs && node scripts/check-error-codes.mjs && node scripts/check-contract-api.mjs && npm run check:env-docs` | Links and anchors, error-code docs, public-function entries and first-paragraph summary drift, env reference |
+| Root hygiene | `bash scripts/check-root-hygiene.sh` (or `npm run check:root-hygiene`) | Repository root contains only allowlisted files and directories |
 | Dependencies | `cargo audit --file Cargo.lock --config audit.toml` and `npm audit --audit-level=high --omit=dev` (root, `frontend/`, `scripts/`) | Known vulnerabilities; high severity or above should block a merge |
 
 For public-API documentation, [`docs/API.md`](../API.md) is the single source of truth for long-form text. Keep `///` comments on `#[contractimpl]` functions to a short summary (they are embedded in the on-chain spec and consume WASM bytes); plain `//` comments in `contract/src/lib.rs` are local implementation notes, not published docs. `check-contract-api.mjs` fails when a documented entrypoint has no API entry or when the `> Summary:` paragraph of its API section no longer matches the first `///` paragraph in source.

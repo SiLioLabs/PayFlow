@@ -7,7 +7,7 @@ import { useI18n } from "../i18n";
  * NetworkBadge: displays Testnet or Mainnet label derived from NETWORK_PASSPHRASE (#59)
  * Uses .badge-testnet / .badge-mainnet CSS classes — zero inline styles.
  * Always visible (App shell + WalletBar) so users can tell network at a glance.
- * Mainnet badge uses danger styling to draw attention per SECURITY.md caution.
+ * Mainnet badge uses danger styling to draw attention per the caution in docs/security/SECURITY-MODEL.md.
  */
 export default function NetworkBadge() {
   const { t } = useI18n();

@@ -136,7 +136,6 @@ pub fn batch_charge(env: &Env, users: Vec<Address>) -> Vec<ChargeResult> {
     }
 
     let now = env.ledger().timestamp();
-    let grace_period = grace::get_grace_period(env);
 
     let mut charged = 0u32;
     let mut not_due = 0u32;
@@ -157,6 +156,7 @@ pub fn batch_charge(env: &Env, users: Vec<Address>) -> Vec<ChargeResult> {
                 if sub.paused {
                     charge_exec::try_auto_resume(env, &user, &mut sub, now);
                 }
+                let grace_period = grace::get_effective_grace_period(env, &sub.merchant);
                 match charge_exec::precheck_charge(
                     &sub,
                     storage::get_subscription_terms(env, &user).as_ref(),

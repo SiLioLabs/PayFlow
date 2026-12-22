@@ -11,14 +11,13 @@ A detailed breakdown of the PayFlow repository as tracked in git. Compared again
 ```
 PayFlow/
 ├── .husky/              # Git hooks (pre-commit, pre-push)
-├── .kiro/               # Spec notes under .kiro/specs/
 ├── contract/            # Soroban smart contract (Rust)
 ├── vesting/             # Academy vesting contract (Rust)
 ├── deployments/         # deploy-pipeline config + manifest
 ├── docs/                # Project documentation
 ├── frontend/            # React + TypeScript UI
 ├── scripts/             # Operational TypeScript (keeper, indexer, deploy, health)
-├── tests/               # Root Node tests (tsx)
+├── .github/             # CODEOWNERS, issue and PR templates
 ├── .env.example         # Keeper / indexer env template
 ├── .gitignore
 ├── AGENTS.md            # Agent-oriented project map
@@ -29,13 +28,12 @@ PayFlow/
 ├── LICENSE              # MIT License
 ├── README.md
 ├── SECURITY.md
-├── config.ts            # Config for the root alert-failed-charges script
+├── check-doc-links.mjs  # Documentation link checker
 ├── package.json         # Root npm scripts (frontend typecheck/build, contract test)
-├── tsconfig.json
-└── …                    # Additional tracked root notes/scripts (see Root files)
+└── …                    # Remaining allow-listed root files (see Root files)
 ```
 
-Checked-in directories: `contract/`, `deployments/`, `docs/`, `frontend/`, `scripts/`, `tests/`, `.husky/`, `.kiro/`. There is no tracked `.github/` workflow tree in this repository at documentation time.
+Checked-in directories: `contract/`, `deployments/`, `docs/`, `frontend/`, `scripts/`, `tests/`, `.husky/`. There is no tracked `.github/` workflow tree in this repository at documentation time.
 
 ---
 
@@ -200,8 +198,9 @@ scripts/
 ├── soroban-admin.ts
 ├── Dockerfile
 ├── docker-compose.yml
-├── grafana-dashboard.json
-├── grafana-dashboard-keeper-fees.json
+├── grafana/
+│   ├── dashboards/          # Provisioned dashboard JSON source files
+│   └── provisioning/        # Grafana providers and datasource configuration
 ├── __tests__/               # Vitest (deploy-pipeline, merchant queries, …)
 ├── data/                    # Benchmarks and testnet fixtures
 ├── fixtures/
@@ -234,7 +233,7 @@ docs/
 ├── TESTING.md          # How to run and write tests
 ├── API.md              # Full contract function reference
 ├── STRUCTURE.md        # This file
-└── SECURITY.md         # Security model and disclosure policy
+└── security/           # SECURITY-MODEL.md (single technical security doc), historical review
 ├── API.md
 ├── ARCHITECTURE.md
 ├── COMPLIANCE.md
@@ -242,6 +241,7 @@ docs/
 ├── CONTRIBUTING-FRONTEND.md
 ├── DAILY-LIMITS.md
 ├── DEPLOYMENT.md
+├── design/                  # Design notes, each with an implementation status
 ├── ERROR-CODES.md
 ├── EVENT-DRIVEN-GUIDE.md
 ├── EVENTS.md
@@ -256,8 +256,6 @@ docs/
 ├── ONBOARDING.md
 ├── README.md                # Documentation index — start here
 ├── REFERRALS.md
-├── SECURITY.md
-├── SECURITY-REVIEW.html
 ├── STRUCTURE.md             # This file
 ├── SUBSCRIBER-LIFECYCLE.md
 ├── TESTING.md
@@ -274,8 +272,8 @@ docs/
 │   ├── TROUBLESHOOTING.md
 │   └── TWO-STEP-ADMIN-PLAYBOOKS.md
 ├── security/
-│   ├── AUDIT-PREPARATION.md
-│   └── THREAT-MATRIX.md
+│   ├── REVIEW-2026-08-28.md   # Historical point-in-time review (converted from HTML)
+│   └── SECURITY-MODEL.md      # Single technical security document
 └── spec/
     └── LIFECYCLE-SPEC.md
 ```
@@ -304,13 +302,19 @@ Root `package.json` `npm test` delegates to the `scripts/` Vitest suite.
 | `package.json`                      | `typecheck`, `build:frontend`, `backend:test`, `backend:typecheck`          |
 | `CONTRIBUTING.md`                   | How to contribute                                                           |
 | `LICENSE`                           | MIT                                                                         |
-| `SECURITY.md`                       | Security policy (Testnet-only until audit)                                  |
+| `SECURITY.md`                       | Vulnerability disclosure policy (technical security docs: `docs/security/SECURITY-MODEL.md`) |
 | `config.ts`                        | Config for the root `alert-failed-charges.ts` script (canonical keeper/indexer live in `scripts/`) |
+| `SECURITY.md`                       | Security policy (Testnet-only until audit)                                  |
 | `AGENTS.md`                         | High-level architecture for agents                                          |
-| `CHANGELOG.md`, `TODO.md`, `UIDesign.md` | Project notes                                                          |
-| `contract_validation_tasks.ipynb` | Additional tracked notes                                  |
-| `test_migration.rs`                 | Root-level migration test file (canonical tests live in `contract/src/`)    |
-| `alert-failed-charges.ts`          | Root webhook alert script (`query-events.ts` / `replay-events.ts` live in `scripts/`) |
+| `CHANGELOG.md`                      | Keep a Changelog release notes                                              |
+| `Cargo.toml`, `Cargo.lock`          | Rust workspace and shared lockfile                                          |
+| `audit.toml`                        | `cargo audit` allowlist                                                     |
+| `check-doc-links.mjs`               | Documentation link and anchor checker (`npm run docs:check-links`)          |
+| `package-lock.json`                 | Root npm lockfile                                                           |
+| `.gitleaks.toml`                    | Secret-scan configuration used by the pre-commit hook                       |
+| `.node-version`, `.nvmrc`           | Pinned Node.js version                                                      |
+
+The root is kept to this fixed set. Design notes belong in `docs/`, deployment records in `deployments/`; commit messages and PR drafts do not belong in the repository. The allowlist is enforced by `scripts/check-root-hygiene.sh`; see [Repository root hygiene](../CONTRIBUTING.md#repository-root-hygiene).
 
 ---
 
