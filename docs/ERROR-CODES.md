@@ -89,6 +89,7 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 64   | `PauseReasonTooLong`        | Validation   | Contract pause reason > 128 bytes |
 | 65   | `MerchantNameTooLong`       | Validation   | Merchant profile name > 64 bytes |
 | 66   | `MerchantMetadataHashTooLong` | Validation | Merchant profile metadata hash > 128 bytes |
+| 67   | `AdditionalSubscriptionLimitReached` | Limit | Subscriber reached `MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` |
 | 64   | `ReferralRewardAlreadyWithdrawn` | State   | By-ID last-charge refund after the associated referral reward was withdrawn |
 | 64   | `InvalidGracePeriodBounds`  | Validation   | `set_grace_period_bounds` with `min > max` or `max > u64::MAX / 2` |
 | 65   | `MerchantGracePeriodOutOfBounds` | Validation | `set_merchant_grace_period` outside admin-configured bounds |
@@ -1124,6 +1125,18 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 
 1. Read `get_min_amount()` and submit an amount at least that large.
 2. For an existing subscription, ask the admin to update its recurring amount if it should meet a newly raised floor.
+
+### 67 — `AdditionalSubscriptionLimitReached`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `subscribe_additional` is called when the subscriber already has `MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` allocated additional subscription IDs. |
+| **Immediate cause** | The per-user allocator would exceed the cap. Cancelled records still count because their storage entries remain. |
+
+**Recovery steps**
+
+1. Reuse or update an existing subscription instead of creating another one.
+2. Use a different subscriber account if more independent subscriptions are needed.
 
 ### 65 — `MerchantNameTooLong`
 

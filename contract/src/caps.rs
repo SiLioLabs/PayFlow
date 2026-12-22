@@ -86,6 +86,14 @@ pub const TOP_MERCHANTS_PAGE_SIZE: u32 = 20;
 /// previously had no cap and could trap on `offset + limit` overflow.
 pub const WHITELIST_PAGE_SIZE: u32 = 50;
 
+/// Maximum number of additional subscriptions (`subscribe_additional`) a
+/// single subscriber can allocate. Cancelled records still count because
+/// their storage entries remain and need TTL upkeep.
+///
+/// Reported as `max_additional_subscriptions_per_user` in `get_contract_config`
+/// and documented in `docs/LIMITS.md`.
+pub const MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER: u32 = 50;
+
 /// Cap on the `users` vector accepted by the `get_subscriptions` batch read.
 ///
 /// Fixed at 50 and not configurable at runtime, matching the other

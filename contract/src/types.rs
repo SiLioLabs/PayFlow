@@ -540,6 +540,8 @@ pub struct ContractConfig {
     /// Maximum duration of a pause in seconds. 0 means unlimited (default;
     /// preserves pre-feature behavior). Set via `set_max_pause_seconds`.
     pub max_pause_seconds: u64,
+    /// Maximum number of additional subscriptions per user.
+    pub max_additional_subscriptions: u32,
     /// Release version of this WASM (`contract/Cargo.toml` `version`), same as `get_version`.
     pub version: String,
 }

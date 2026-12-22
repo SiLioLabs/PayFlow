@@ -21,6 +21,7 @@ deployed contract.  The authoritative values live in:
 | `MAX_BATCH_PAUSE` | 25 | Maximum subscriptions per batch pause call |
 | `MAX_WHITELIST_BATCH` | 50 | Maximum addresses per whitelist batch operation |
 | `MAX_SUBSCRIPTIONS_BATCH` | 50 | Maximum addresses per `get_subscriptions` batch read |
+| `MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` | 50 | Maximum additional subscriptions per subscriber |
 
 ## Schema version
 
@@ -120,6 +121,7 @@ capped entrypoint below reads one of them, so this is the complete set.
 | `WHITELIST_PAGE_SIZE`             | 50    | `get_whitelist_page`                         | No                     |
 | `MAX_SUBSCRIPTIONS_BATCH`         | 50    | `get_subscriptions`                           | No                     |
 | `MAX_PAUSE_REASON_BYTES`          | 128   | `pause_contract_with_reason` / `set_paused_as_with_reason` reason cap | No                     |
+| `MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` | 50 | `subscribe_additional` per-user allocation cap | No |
 
 Two consequences worth internalising:
 

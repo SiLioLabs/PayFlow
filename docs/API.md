@@ -644,6 +644,8 @@ pub struct ContractConfig {
   pub whitelist_enabled: bool,
   pub paused: bool,
   pub schema_version: u32,
+  pub max_pause_seconds: u64,
+  pub max_additional_subscriptions: u32,
   pub version: String,
 }
 ```
@@ -660,6 +662,8 @@ pub struct ContractConfig {
 | `whitelist_enabled`  | `bool`            | Whether merchant whitelist enforcement is active                  |
 | `paused`             | `bool`            | Contract-wide pause flag (admin circuit breaker)                  |
 | `schema_version`     | `u32`             | Migration schema version                                          |
+| `max_pause_seconds`  | `u64`             | Maximum subscription pause duration (0 = unlimited)               |
+| `max_additional_subscriptions` | `u32` | Maximum `subscribe_additional` records per subscriber (default 50) |
 | `version`            | `String`          | Release semver of the running WASM (same as `get_version`)        |
 
 Useful for frontend config caching and keeper initialization.
@@ -9252,6 +9256,7 @@ The following contract methods are smaller configuration, lookup, maintenance, o
 subscribe_additional_with_params(env: Env, user: Address, params: SubscribeParams) -> u64
 ```
 
+Creates an independent subscription. ID zero addresses the legacy slot. Each subscriber can allocate at most `MAX_ADDITIONAL_SUBSCRIPTIONS_PER_USER` (50) additional IDs; cancelled records still count. Exceeding the cap panics with `AdditionalSubscriptionLimitReached` (67).
 Allocates an independent nonzero ID and stores `referrer` on that subscription.
 `max_cycles` and `end_at` are stored under ID-scoped `SubscriptionTerms`;
 `label` is stored under ID-scoped metadata. A charge reaching the cycle limit

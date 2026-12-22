@@ -2708,11 +2708,10 @@ impl FlowPay {
     ///
     /// Pauses or unpauses as the named operator/admin.
     pub fn set_contract_paused_as(env: Env, actor: Address, paused: bool) {
-        if !admin::require_operator_or_admin(&env, &actor) && !paused {
+        let is_admin = admin::require_operator_or_admin(&env, &actor);
+        if !paused && !is_admin {
             env.panic_with_error(crate::errors::ContractErrorExt::Unauthorized);
         }
-        storage::set_contract_paused(&env, paused);
-        admin::require_operator_or_admin(&env, &actor);
         if paused {
             pause_contract_inner(&env, actor, None);
         } else {
