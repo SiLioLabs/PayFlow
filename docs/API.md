@@ -9570,6 +9570,26 @@ Requires `merchant` authorization. `name` is capped at 64 bytes and `metadata_ha
 get_merchant_profile(env: Env, merchant: Address) -> Option<MerchantProfile>
 ```
 
+### `batch_charge_subscriptions`
+
+> Summary: Charges a batch of `(subscriber, subscription ID)` pairs in one transaction.
+
+```rust
+batch_charge_subscriptions(env: Env, keeper: Address, items: Vec<(Address, u64)>) -> Vec<ChargeResult>
+```
+
+Requires `keeper` authorization. Same cap (`get_max_batch_size`), per-item `ChargeResult` semantics, and `batch_charge_skips` summary event as [`batch_charge`](#batch_charge). ID `0` uses the legacy slot and its fixed-term terms; other IDs address `subscribe_additional` records. Any configured keeper tip is paid to `keeper`, like `charge_with_tip`.
+
+### `get_next_charge_batch_by_id`
+
+> Summary: Returns due `(subscriber, subscription ID)` pairs for additional subscriptions.
+
+```rust
+get_next_charge_batch_by_id(env: Env, offset: u64, limit: u32, exclude_lapsed: Option<bool>) -> Vec<(Address, u64)>
+```
+
+Scans up to `limit` subscriber-index slots from `offset` (`limit` ≤ 50, else `BatchTooLarge`) and returns due active `subscribe_additional` records (`id >= 1`). Grace-lapsed items are excluded when `exclude_lapsed` is `None` or `Some(true)`.
+
 ## Units & Conversions
 
 All amounts are in **stroops** — the smallest unit of a Stellar token.

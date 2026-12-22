@@ -83,6 +83,122 @@ fn test_additional_subscriptions_charge_and_cancel_independently() {
 }
 
 #[test]
+fn test_batch_charge_subscriptions_reports_per_item_results_and_skips_event() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    let keeper = Address::generate(&env);
+
+    client.subscribe(
+        &user,
+        &merchant,
+        &1_000_000,
+        &3_600,
+        &token_addr,
+        &None,
+        &None,
+    );
+    let due_one = client.subscribe_additional(
+        &user, &merchant, &2_000_000, &3_600, &token_addr, &None,
+    );
+    let not_due = client.subscribe_additional(
+        &user, &merchant, &2_000_000, &86_400, &token_addr, &None,
+    );
+    let cancelled = client.subscribe_additional(
+        &user, &merchant, &3_000_000, &3_600, &token_addr, &None,
+    );
+    client.cancel_subscription(&user, &cancelled);
+
+    env.ledger().with_mut(|l| l.timestamp = 3_600);
+
+    let items = Vec::from_array(
+        &env,
+        [
+            (user.clone(), 0u64),
+            (user.clone(), due_one),
+            (user.clone(), not_due),
+            (user.clone(), cancelled),
+            (user.clone(), 999u64),
+        ],
+    );
+    let results = client.batch_charge_subscriptions(&keeper, &items);
+
+    assert_eq!(
+        results,
+        Vec::from_array(
+            &env,
+            [
+                ChargeResult::Charged,
+                ChargeResult::Charged,
+                ChargeResult::Skipped,
+                ChargeResult::Inactive,
+                ChargeResult::NoSubscription,
+            ]
+        )
+    );
+    // The skip summary event has the same shape and counters as batch_charge's.
+    let summary = find_batch_charge_skips(&env).expect("expected a batch_charge_skips event");
+    assert_eq!(summary.total, 5);
+    assert_eq!(summary.charged, 2);
+    assert_eq!(summary.not_due, 1);
+    assert_eq!(summary.inactive, 1);
+    assert_eq!(summary.no_subscription, 1);
+
+    assert_eq!(
+        client.get_settled_token_revenue(&merchant, &token_addr),
+        2_000_000
+    );
+}
+
+#[test]
+fn test_batch_charge_subscriptions_enforces_batch_cap() {
+    let (env, contract_id, _token_addr, user, _merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    let keeper = Address::generate(&env);
+    let mut items = Vec::new(&env);
+    for _ in 0..51 {
+        items.push_back((user.clone(), 0u64));
+    }
+    assert!(matches!(
+        client.try_batch_charge_subscriptions(&keeper, &items),
+        Err(Ok(error)) if error == ContractError::BatchTooLarge.into()
+    ));
+}
+
+#[test]
+fn test_get_next_charge_batch_by_id_discovers_due_additional_items() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+
+    client.subscribe(
+        &user, &merchant, &1_000_000, &3_600, &token_addr, &None, &None,
+    );
+    let first = client.subscribe_additional(
+        &user, &merchant, &1_000_000, &3_600, &token_addr, &None,
+    );
+    let second = client.subscribe_additional(
+        &user, &merchant, &1_000_000, &7_200, &token_addr, &None,
+    );
+    let cancelled = client.subscribe_additional(
+        &user, &merchant, &1_000_000, &3_600, &token_addr, &None,
+    );
+    client.cancel_subscription(&user, &cancelled);
+
+    env.ledger().with_mut(|l| l.timestamp = 7_200);
+    let due = client.get_next_charge_batch_by_id(&0, &50, &None);
+    assert_eq!(
+        due,
+        Vec::from_array(&env, [(user.clone(), first), (user.clone(), second)])
+    );
+    assert!(client
+        .get_next_charge_batch_by_id(&0, &0, &None)
+        .is_empty());
+    assert!(matches!(
+        client.try_get_next_charge_batch_by_id(&0, &51, &None),
+        Err(Ok(error)) if error == ContractError::BatchTooLarge.into()
+    ));
+}
+
+#[test]
 fn test_additional_subscription_ids_are_scoped_and_require_owner_auth() {
     let (env, contract_id, token_addr, user, merchant) = setup();
     let client = FlowPayClient::new(&env, &contract_id);
