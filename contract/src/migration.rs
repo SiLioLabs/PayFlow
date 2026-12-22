@@ -1,8 +1,8 @@
 use soroban_sdk::{Address, Env, Vec};
 
 use crate::{
-    admin, errors::ContractError, events, referral, storage, DataKey, Subscription,
-    SUBSCRIPTION_TTL_LEDGERS,
+    admin, errors::ContractError, events, referral, storage, subscription_history, DataKey,
+    Subscription, SUBSCRIPTION_TTL_LEDGERS,
 };
 
 /// v1 Subscription format (missing `paused` field)
@@ -21,7 +21,12 @@ pub struct SubscriptionV1 {
 }
 
 /// Current storage schema version.
-pub const CURRENT_VERSION: u32 = 4;
+///
+/// v4 = subscription-id migration (legacy `Subscription(user)` moved to
+/// `SubscriptionById(user, 0)`).
+/// v5 = charge history records (`Vec<u64>` timestamps under `ChargeHistory`
+/// converted to `Vec<ChargeRecord>` under `ChargeHistoryV2`).
+pub const CURRENT_VERSION: u32 = 5;
 
 /// Snapshot of the paged migration, returned by `get_migration_progress`.
 #[soroban_sdk::contracttype]
@@ -57,7 +62,7 @@ fn set_schema_version(env: &Env, version: u32) {
 pub fn get_migrated_account_count(env: &Env) -> u64 {
     env.storage()
         .instance()
-        .get(&DataKey::MigratedToV4Count)
+        .get(&DataKey::MigratedToV5Count)
         .unwrap_or(0u64)
 }
 
@@ -102,7 +107,7 @@ pub fn require_current_version(env: &Env) {
 /// - **Does not advance `SchemaVersion`.** The version stays where it was until
 ///   `finalize` confirms the whole upgrade is done, so `SchemaMigrationRequired`
 ///   keeps blocking new writes until then.
-/// - **Idempotent per account.** Each processed account gets a `MigratedToV4`
+/// - **Idempotent per account.** Each processed account gets a `MigratedToV5`
 ///   marker. A later batch that lists the same account skips it, so a blob is
 ///   never converted twice and never counted twice.
 /// - **Resumable.** `get_migration_progress().migrated_accounts` is the number of
@@ -110,8 +115,10 @@ pub fn require_current_version(env: &Env) {
 ///   position in their (stable, de-duplicated) account list.
 ///
 /// Steps applied to each account, based on the version when the upgrade began:
-/// v1→v2 (rewrites a `SubscriptionV1` blob as a v2 `Subscription` with `paused: false`)
-/// and v2→v3 (fills `referrer` from `DataKey::Referral`).
+/// - v1→v2 (rewrites a `SubscriptionV1` blob as a v2 `Subscription` with `paused: false`)
+/// - v2→v3 (fills `referrer` from `DataKey::Referral`)
+/// - v3→v4 (moves `Subscription(user)` to `SubscriptionById(user, 0)`)
+/// - v4→v5 (converts legacy `ChargeHistory` timestamps to `ChargeHistoryV2` records)
 ///
 /// Accounts without a subscription blob are marked and counted too. This matches the
 /// caller's intent: "this account has been handled".
@@ -130,56 +137,72 @@ pub fn migrate(env: &Env, users: Vec<Address>) {
 
     let mut newly_migrated: u64 = 0;
     for user in users.iter() {
-        let marker = DataKey::MigratedToV4(user.clone());
+        let marker = DataKey::MigratedToV5(user.clone());
         if env.storage().persistent().has(&marker) {
             // Processed in an earlier batch. Converting it again would try to
             // decode an already-rewritten blob as the older shape.
             continue;
         }
 
-        let key = DataKey::Subscription(user.clone());
-
-        let already_v3 = start_version >= 3
-            || env
+        // v1 -> v4 subscription steps. Skipped when the stored schema already
+        // reached v4, or when the legacy v4 migration marker shows this account
+        // was already handled by an earlier WASM.
+        if start_version < 4
+            && !env
                 .storage()
                 .persistent()
-                .has(&DataKey::MigratedAccount(user.clone()));
-        if start_version < 2 && !already_v3 {
-            if let Some(v1_sub) = env.storage().persistent().get::<_, SubscriptionV1>(&key) {
-                let v2_sub = Subscription {
-                    merchant: v1_sub.merchant,
-                    amount: v1_sub.amount,
-                    interval: v1_sub.interval,
-                    last_charged: v1_sub.last_charged,
-                    active: v1_sub.active,
-                    paused: false,
-                    token: v1_sub.token,
-                    referrer: v1_sub.referrer,
-                    label: v1_sub.label,
-                    trial_duration: v1_sub.trial_duration,
-                    created_at: 0,
-                };
-                env.storage().persistent().set(&key, &v2_sub);
+                .has(&DataKey::MigratedToV4(user.clone()))
+        {
+            let key = DataKey::Subscription(user.clone());
+
+            let already_v3 = start_version >= 3
+                || env
+                    .storage()
+                    .persistent()
+                    .has(&DataKey::MigratedAccount(user.clone()));
+            if start_version < 2 && !already_v3 {
+                if let Some(v1_sub) = env.storage().persistent().get::<_, SubscriptionV1>(&key) {
+                    let v2_sub = Subscription {
+                        merchant: v1_sub.merchant,
+                        amount: v1_sub.amount,
+                        interval: v1_sub.interval,
+                        last_charged: v1_sub.last_charged,
+                        active: v1_sub.active,
+                        paused: false,
+                        token: v1_sub.token,
+                        referrer: v1_sub.referrer,
+                        label: v1_sub.label,
+                        trial_duration: v1_sub.trial_duration,
+                        created_at: 0,
+                    };
+                    env.storage().persistent().set(&key, &v2_sub);
+                }
+            }
+
+            if !already_v3 {
+                if let Some(mut sub) = env.storage().persistent().get::<_, Subscription>(&key) {
+                    sub.referrer = referral::get_referrer(env, &user);
+                    env.storage().persistent().set(&key, &sub);
+                }
+            }
+
+            let persistent = env.storage().persistent();
+            if let Some(sub) = persistent.get::<_, Subscription>(&key) {
+                let primary = DataKey::SubscriptionById(user.clone(), 0);
+                if persistent.has(&primary) {
+                    env.panic_with_error(
+                        crate::errors::ContractErrorExt::SubscriptionIdAlreadyExists,
+                    );
+                }
+                persistent.set(&primary, &sub);
+                persistent.remove(&key);
+                storage::extend_subscription_ttl(env, &user);
             }
         }
 
-        if !already_v3 {
-            if let Some(mut sub) = env.storage().persistent().get::<_, Subscription>(&key) {
-                sub.referrer = referral::get_referrer(env, &user);
-                env.storage().persistent().set(&key, &sub);
-            }
-        }
-
-        let persistent = env.storage().persistent();
-        if let Some(sub) = persistent.get::<_, Subscription>(&key) {
-            let primary = DataKey::SubscriptionById(user.clone(), 0);
-            if persistent.has(&primary) {
-                env.panic_with_error(crate::errors::ContractErrorExt::SubscriptionIdAlreadyExists);
-            }
-            persistent.set(&primary, &sub);
-            persistent.remove(&key);
-            storage::extend_subscription_ttl(env, &user);
-        }
+        // v4 -> v5: charge history records. Idempotent and safe when no
+        // history exists.
+        subscription_history::migrate_charge_history(env, &user);
 
         env.storage().persistent().set(&marker, &true);
         env.storage().persistent().extend_ttl(
@@ -196,7 +219,7 @@ pub fn migrate(env: &Env, users: Vec<Address>) {
             .unwrap_or_else(|| env.panic_with_error(ContractError::ArithmeticOverflow));
         env.storage()
             .instance()
-            .set(&DataKey::MigratedToV4Count, &total);
+            .set(&DataKey::MigratedToV5Count, &total);
         events::publish_migration_progress(env, total);
     }
 }
@@ -213,7 +236,6 @@ pub fn migrate(env: &Env, users: Vec<Address>) {
 ///
 /// # Errors
 ///
-/// - `MigrationIncomplete` (53) when fewer than `expected_total` accounts have
 /// - `MigrationIncomplete` (52) when fewer than `expected_total` accounts have
 ///   been processed.
 pub fn finalize(env: &Env, expected_total: u64) {

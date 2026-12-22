@@ -713,12 +713,69 @@ pub fn publish_merchant_unfrozen(env: &Env, merchant: &Address) {
     );
 }
 
+/// Payload for `merchant_profile_set`. Carries the merchant, display name,
+/// and off-chain metadata hash that were written.
+#[soroban_sdk::contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MerchantProfileSetEventData {
+    pub merchant: Address,
+    pub name: String,
+    pub metadata_hash: String,
+    pub ledger_sequence: u32,
+}
+
+/// Publishes `merchant_profile_set(merchant)` with the new profile fields.
+pub fn publish_merchant_profile_set(
+    env: &Env,
+    merchant: &Address,
+    name: &String,
+    metadata_hash: &String,
+) {
+    publish_versioned(
+        env,
+        (Symbol::new(env, "merchant_profile_set"), merchant.clone()),
+        MerchantProfileSetEventData {
+            merchant: merchant.clone(),
+            name: name.clone(),
+            metadata_hash: metadata_hash.clone(),
+            ledger_sequence: env.ledger().sequence(),
+        },
+    );
+}
+
 pub fn publish_grace_period_proposed(env: &Env, seconds: u64) {
     publish_versioned(env, (Symbol::new(env, "grace_period_proposed"),), seconds);
 }
 
 pub fn publish_grace_period_committed(env: &Env, seconds: u64) {
     publish_versioned(env, (Symbol::new(env, "grace_period_committed"),), seconds);
+}
+
+/// Publishes `merchant_grace_period_set(merchant, seconds)` when a merchant
+/// sets or clears its grace period override (`None` clears it).
+pub fn publish_merchant_grace_period_set(
+    env: &Env,
+    merchant: &Address,
+    seconds: Option<u64>,
+) {
+    publish_versioned(
+        env,
+        (
+            Symbol::new(env, "merchant_grace_period_set"),
+            merchant.clone(),
+        ),
+        seconds,
+    );
+}
+
+/// Publishes `grace_period_bounds_set(min_seconds, max_seconds)` when the
+/// admin updates the bounds merchants must stay within.
+pub fn publish_grace_period_bounds_set(env: &Env, min_seconds: u64, max_seconds: u64) {
+    publish_versioned(
+        env,
+        (Symbol::new(env, "grace_period_bounds_set"),),
+        (min_seconds, max_seconds),
+    );
 }
 
 pub fn publish_subscription_auto_resumed(env: &Env, user: &Address) {

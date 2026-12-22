@@ -8,4 +8,4 @@ Use the Mainnet-specific sections in [`DEPLOYMENT.md`](DEPLOYMENT.md):
 - [Mainnet Readiness Checklist](DEPLOYMENT.md#mainnet-readiness-checklist)
 - [Post-deployment health gates](DEPLOYMENT.md#post-deployment-health-gates)
 - [Rollback Procedure](DEPLOYMENT.md#rollback-procedure)
-- [Audit Preparation](security/AUDIT-PREPARATION.md)
+- [Audit Preparation](security/SECURITY-MODEL.md#audit-preparation)

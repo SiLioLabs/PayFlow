@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "engines": {
-    "node": ">=22.5.0",
+    "node": ">=22.13.0",
     "npm": ">=10"
   },
   "scripts": {
@@ -13,8 +13,10 @@
     "typecheck": "cd frontend && npm ci && npm exec -- tsc --noEmit",
     "typecheck:scripts": "cd scripts && npx tsc --noEmit",
     "test:scripts": "cd scripts && npm install --prefer-offline && npm test",
+    "secrets:scan": "node scripts/secret-scan.mjs",
     "audit:contrast": "node scripts/contrast-check.mjs",
     "backend:typecheck": "cargo check -p flowpay",
+    "check:root-hygiene": "bash scripts/check-root-hygiene.sh",
     "backend:test": "cargo test -p flowpay",
     "backend:vesting:typecheck": "cargo check -p academy-vesting",
     "backend:vesting:test": "cargo test -p academy-vesting",

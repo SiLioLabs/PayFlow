@@ -14,7 +14,7 @@ Use this page to navigate the guides under `docs/`. Every link below resolves to
 |----------|---------|
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | System design, storage tiers, module map, TTL strategy |
 | [`API.md`](API.md) | Full contract function reference (auth, errors, events) |
-| [`SECURITY.md`](SECURITY.md) | Security model, threat model, auth matrix, responsible disclosure |
+| [`security/SECURITY-MODEL.md`](security/SECURITY-MODEL.md) | Security model, threat model, auth matrix, audit preparation |
 | [`DAILY-LIMITS.md`](DAILY-LIMITS.md) | Per-user daily spending caps for `pay_per_use` / `pay_per_use_to` |
 | [`LIMITS.md`](LIMITS.md) | Batch and pagination caps enforced by the contract |
 | [`TESTING.md`](TESTING.md) | Running contract, frontend, and scripts tests |
@@ -61,8 +61,8 @@ This guide is aligned with [`FRONTEND.md`](FRONTEND.md) and the codebase under `
 
 | Document | Purpose |
 |----------|---------|
-| [`security/AUDIT-PREPARATION.md`](security/AUDIT-PREPARATION.md) | Security audit preparation guide |
-| [`security/THREAT-MATRIX.md`](security/THREAT-MATRIX.md) | Threat matrix |
+| [`security/SECURITY-MODEL.md`](security/SECURITY-MODEL.md) | Security model: trust assumptions, authorization matrix, threat model, audit preparation, secret handling |
+| [`security/REVIEW-2026-08-28.md`](security/REVIEW-2026-08-28.md) | Point-in-time security review (historical, not an audit) |
 
 ## Specification
 
@@ -75,7 +75,7 @@ This guide is aligned with [`FRONTEND.md`](FRONTEND.md) and the codebase under `
 | Document | Purpose |
 |----------|---------|
 | [`../README.md`](../README.md) | Project overview (what it is, architecture, quickstart, license) |
-| [`../SECURITY.md`](../SECURITY.md) | Security policy / vulnerability reporting |
+| [`../SECURITY.md`](../SECURITY.md) | Vulnerability disclosure policy (how to report) |
 
 ## Contributing
 
@@ -120,6 +120,12 @@ Start here. Documents are grouped by what you are trying to do; every Markdown f
   - [Pause lifecycle](architecture/PAUSE-LIFECYCLE.md)
   - [`batch_charge` estimate vs live execution](architecture/BATCH-ESTIMATE-VS-LIVE.md)
 - [Architecture Decision Records](adr/README.md) — why key design choices were made
+- Design notes (each carries an implementation status line):
+  - [Fee bounds validation](design/FEE-BOUNDS-VALIDATION.md) — partly implemented
+  - [Global volume check ordering](design/GLOBAL-VOLUME-CHECK-ORDERING.md) — implemented
+  - [Keeper health endpoints](design/KEEPER-HEALTH-ENDPOINTS.md) — partly implemented
+  - [Correlation IDs for keeper and indexer logs](design/CORRELATION-IDS.md) — partly implemented
+  - [Post-deploy smoke tests](design/POST-DEPLOY-SMOKE-TESTS.md) — partly implemented
 
 ## Running the keeper and operating a deployment
 
@@ -140,12 +146,12 @@ Start here. Documents are grouped by what you are trying to do; every Markdown f
 - [Frontend architecture guide](FRONTEND.md)
 - [Frontend component reference](FRONTEND-COMPONENTS.md)
 - [Frontend component inventory](frontend/COMPONENTS.md)
+- [UI design (Figma)](frontend/UI-DESIGN.md)
 
 ## Security
 
-- [Security model](SECURITY.md)
-- [Security specification and threat matrix](security/THREAT-MATRIX.md)
-- [Security audit preparation](security/AUDIT-PREPARATION.md)
+- [Security model: trust assumptions, authorization matrix, threat model, audit preparation](security/SECURITY-MODEL.md) — the single technical security document
+- [Security review, 2026-08-28](security/REVIEW-2026-08-28.md) — point-in-time, historical
 - Vulnerability disclosure policy: [SECURITY.md](../SECURITY.md)
 
 ## Contributing and testing
@@ -173,8 +179,7 @@ These checks keep the docs in sync with the code. Run them from the repository r
 | `node scripts/check-quicklinks.mjs` | The quick-link table in [scripts/README.md](../scripts/README.md) points at the correct heading anchors. |
 | `node scripts/check-error-codes.mjs` | [ERROR-CODES.md](ERROR-CODES.md) lists every code in `contract/src/errors.rs`, with no duplicates. |
 | `npm run check:contract-api` | [API.md](API.md) references every public `pub fn` in `contract/src/lib.rs`. |
-| `cd scripts && npx tsx lint-duplicates.ts` (or `npm run lint:duplicates`) | Every script under `scripts/` parses and has no duplicate declarations or object keys (baseline in `scripts/.duplicate-lint-baseline.json`). |
-| `cd scripts && node lint-duplicates.mjs` | No `.ts` file under `scripts/` has two non-type imports from the same module. |
+| `cd scripts && npm run lint:duplicates` | Every script under `scripts/` parses and has no duplicate declarations, object keys, JSON keys, or duplicate value imports (baseline in `scripts/.duplicate-lint-baseline.json`). |
 | `npm run check:env-docs` | Generated environment-table sections and `scripts/.env.example` match the Zod `ConfigSchema`. |
 
 Copy-paste all of the root-level checks at once:

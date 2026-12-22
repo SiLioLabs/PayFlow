@@ -204,6 +204,18 @@ fn test_paused_blocks_set_subscription_interval() {
 }
 
 #[test]
+fn test_paused_blocks_set_merchant_grace_period() {
+    let (env, contract_id, _token_addr, _user, merchant) = paused_fixture();
+    let client = FlowPayClient::new(&env, &contract_id);
+    client.pause_contract();
+
+    assert_eq!(
+        client.try_set_merchant_grace_period(&merchant, &Some(3600u64)),
+        Err(Ok(paused_error()))
+    );
+}
+
+#[test]
 fn test_paused_blocks_set_merchant_fee_recipient() {
     let (env, contract_id, _token_addr, _user, merchant) = paused_fixture();
     let client = FlowPayClient::new(&env, &contract_id);

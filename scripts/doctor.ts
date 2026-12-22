@@ -143,8 +143,8 @@ export function safeError(message: string): void {
 // Minimum Node version (mirrors scripts/check-node-version.cjs)
 // ---------------------------------------------------------------------------
 
-export const MIN_NODE_MAJOR = 18;
-export const MIN_NODE_MINOR = 0;
+export const MIN_NODE_MAJOR = 22;
+export const MIN_NODE_MINOR = 13;
 
 function parseNodeVersion(version: string): { major: number; minor: number; patch: number } {
   const cleaned = version.replace(/^v/, '');
@@ -173,7 +173,7 @@ export function checkNodeVersion(version: string = process.version): CheckResult
     name: 'Node version',
     status: 'fail',
     detail: `${version} is below the minimum v${MIN_NODE_MAJOR}.${MIN_NODE_MINOR}.0`,
-    hint: `Install Node.js v${MIN_NODE_MAJOR}.${MIN_NODE_MINOR}.0 or newer (e.g. via nvm: \`nvm install ${MIN_NODE_MAJOR}\`).`,
+    hint: `Install Node.js v${MIN_NODE_MAJOR}.${MIN_NODE_MINOR}.0 or newer (e.g. via nvm: \`nvm install ${MIN_NODE_MAJOR}.${MIN_NODE_MINOR}\`).`,
   };
 }
 
