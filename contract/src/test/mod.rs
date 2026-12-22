@@ -30,3 +30,4 @@ include!("upgrade.rs");
 include!("whitelist.rs");
 include!("multi_subscription.rs");
 include!("reentrancy.rs");
+include!("spec_dump.rs");
