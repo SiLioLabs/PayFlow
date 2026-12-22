@@ -9575,6 +9575,65 @@ Requires `merchant` authorization. `name` is capped at 64 bytes and `metadata_ha
 get_merchant_profile(env: Env, merchant: Address) -> Option<MerchantProfile>
 ```
 
+### `simulate_charge_by_id`
+
+> Summary: Dry-run simulation of a charge for a specific subscription ID.
+
+```rust
+simulate_charge_by_id(env: Env, user: Address, id: u64) -> ChargeSimResult
+```
+
+Same state-free preflight as [`simulate_charge`](#simulate_charge), addressed by subscription ID. ID `0` mirrors the legacy slot; other IDs address `subscribe_additional` records. Fixed-term terms apply only to ID `0`.
+
+### `get_subscription_health_by_id`
+
+> Summary: Returns a composite health report for a specific subscription ID.
+
+```rust
+get_subscription_health_by_id(env: Env, user: Address, id: u64) -> SubscriptionHealth
+```
+
+Same fields as [`get_subscription_health`](#get_subscription_health), computed from the requested subscription record. ID `0` mirrors the legacy slot. User-scoped fields (`trial_active`, `daily_limit_set`) still reflect the user; `remaining_cycles` applies only to ID `0`.
+
+### `get_required_allowance_by_id`
+
+> Summary: Returns the required SAC allowance for a specific subscription ID.
+
+```rust
+get_required_allowance_by_id(env: Env, user: Address, id: u64, cycles: u32) -> i128
+```
+
+Same calculation as [`get_required_allowance`](#get_required_allowance), reading the subscription addressed by ID. Returns `0` when the ID has no record or `cycles` is `0`.
+
+### `get_storage_footprint_by_id`
+
+> Summary: Returns the per-subscriber storage footprint for a specific subscription ID.
+
+```rust
+get_storage_footprint_by_id(env: Env, user: Address, id: u64) -> StorageFootprint
+```
+
+Same key inventory as [`get_storage_footprint`](#get_storage_footprint), but the `subscription` entry checks the requested ID's slot (`SubscriptionById(user, id)`) instead of the legacy slot.
+### `batch_charge_subscriptions`
+
+> Summary: Charges a batch of `(subscriber, subscription ID)` pairs in one transaction.
+
+```rust
+batch_charge_subscriptions(env: Env, keeper: Address, items: Vec<(Address, u64)>) -> Vec<ChargeResult>
+```
+
+Requires `keeper` authorization. Same cap (`get_max_batch_size`), per-item `ChargeResult` semantics, and `batch_charge_skips` summary event as [`batch_charge`](#batch_charge). ID `0` uses the legacy slot and its fixed-term terms; other IDs address `subscribe_additional` records. Any configured keeper tip is paid to `keeper`, like `charge_with_tip`.
+
+### `get_next_charge_batch_by_id`
+
+> Summary: Returns due `(subscriber, subscription ID)` pairs for additional subscriptions.
+
+```rust
+get_next_charge_batch_by_id(env: Env, offset: u64, limit: u32, exclude_lapsed: Option<bool>) -> Vec<(Address, u64)>
+```
+
+Scans up to `limit` subscriber-index slots from `offset` (`limit` ≤ 50, else `BatchTooLarge`) and returns due active `subscribe_additional` records (`id >= 1`). Grace-lapsed items are excluded when `exclude_lapsed` is `None` or `Some(true)`.
+
 ## Units & Conversions
 
 All amounts are in **stroops** — the smallest unit of a Stellar token.

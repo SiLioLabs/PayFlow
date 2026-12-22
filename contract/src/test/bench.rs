@@ -60,6 +60,10 @@ pub const MAX_NEXT_CHARGE_BATCH_DENSE_50_INSTRUCTIONS: u64 = 8_000_000;
 /// slots are tombstoned, so the reader pays the tombstone check per slot and
 /// returns a single address. Must stay at or below the dense budget.
 pub const MAX_NEXT_CHARGE_BATCH_SPARSE_50_INSTRUCTIONS: u64 = 8_000_000;
+/// Pinned budget for `batch_charge_subscriptions` over 10 by-id items
+/// (all Charged). Measured 8,558,012 CPU / 2,154,462 memory bytes on
+/// soroban-env-host 30.0.1; budget adds ~17% headroom.
+pub const MAX_BATCH_SUBSCRIPTIONS_10_INSTRUCTIONS: u64 = 10_000_000;
 /// Pinned budget for a single `transfer_subscription` call
 /// (moves the subscription, index slot and counters to the new address).
 pub const MAX_TRANSFER_SUBSCRIPTION_INSTRUCTIONS: u64 = 1_200_000;
@@ -363,6 +367,62 @@ fn bench_batch_charge_10_users() {
         "batch_charge() CPU ({}) exceeds budget threshold ({})",
         cpu,
         MAX_BATCH_10_INSTRUCTIONS
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Benchmark: batch_charge_subscriptions() – 10 by-id items
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Measures `batch_charge_subscriptions` across 10 due `subscribe_additional`
+/// records (one ID 1 per funded user). All 10 result in `Charged`.
+#[test]
+fn bench_batch_charge_subscriptions_10_items() {
+    let (env, contract_id, token_addr, first_user, merchant) = bench_setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    let amount: i128 = 1_0000000;
+    let interval: u64 = 86400;
+
+    let mut items: Vec<(Address, u64)> = Vec::new(&env);
+    client.subscribe_additional(
+        &first_user,
+        &merchant,
+        &amount,
+        &interval,
+        &token_addr,
+        &None,
+    );
+    items.push_back((first_user.clone(), 1u64));
+    for _ in 1..10 {
+        let u = add_funded_user(&env, &contract_id, &token_addr);
+        let id = client.subscribe_additional(&u, &merchant, &amount, &interval, &token_addr, &None);
+        items.push_back((u, id));
+    }
+
+    let keeper = Address::generate(&env);
+    env.ledger().with_mut(|l| l.timestamp += interval + 1);
+    env.cost_estimate().budget().reset_unlimited();
+
+    let results = client.batch_charge_subscriptions(&keeper, &items);
+
+    let cpu = env.cost_estimate().budget().cpu_instruction_cost();
+    let mem = env.cost_estimate().budget().memory_bytes_cost();
+    env.cost_estimate().budget().reset_default();
+
+    println!("\n[bench_batch_charge_subscriptions_10_items]");
+    println!("  CPU Instructions : {}", cpu);
+    println!("  Memory Bytes     : {}", mem);
+    println!("  Pinned budget    : {}", MAX_BATCH_SUBSCRIPTIONS_10_INSTRUCTIONS);
+
+    assert_eq!(results.len(), 10);
+    for i in 0..10u32 {
+        assert_eq!(results.get(i).unwrap(), ChargeResult::Charged);
+    }
+    report(
+        "bench_batch_charge_subscriptions_10_items",
+        cpu,
+        mem,
+        MAX_BATCH_SUBSCRIPTIONS_10_INSTRUCTIONS,
     );
 }
 

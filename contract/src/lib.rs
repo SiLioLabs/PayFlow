@@ -12,6 +12,7 @@ extern crate std;
 // - `spending_limit.rs`: Daily pay-per-use spending limits.
 
 mod admin;
+mod admin_api;
 mod batch;
 #[cfg(feature = "bench")]
 #[path = "test/bench.rs"]
@@ -23,19 +24,23 @@ mod events;
 mod fee;
 mod grace;
 mod limits;
+mod merchant_api;
 mod merchant_stats;
 mod migration;
+mod migration_api;
 mod min_amount;
 mod min_interval;
 mod multi_subscription;
 mod plans;
 mod referral;
+mod referral_api;
 #[cfg(test)]
 #[path = "test/scenario.rs"]
 mod scenario;
 mod spending_limit;
 mod storage;
 mod subscriber_scan;
+mod subscription_api;
 mod subscription_count;
 mod subscription_history;
 mod subscription_metadata;
@@ -67,7 +72,7 @@ mod views;
 mod whitelist;
 
 use crate::errors::ContractError;
-use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, String, Symbol, Vec};
+use soroban_sdk::{contract, Address, Env, String, Symbol};
 
 pub use batch::CancelResult;
 pub use batch::ChargeResult;
@@ -707,6 +712,11 @@ impl FlowPay {
         charge_exec::simulate_charge(&env, user)
     }
 
+    /// Dry-run simulation of a charge for a specific subscription ID.
+    pub fn simulate_charge_by_id(env: Env, user: Address, id: u64) -> ChargeSimResult {
+        charge_exec::simulate_charge_for_id(&env, &user, id)
+    }
+
     /// Dry-run simulation of a `pay_per_use` call. Returns a PayPerUseSimResult
     /// variant indicating whether the pay-per-use would succeed or the reason it
     /// would fail (contract paused, amount limits, invalid/inactive/paused
@@ -1076,6 +1086,11 @@ impl FlowPay {
     // returns `0` because Soroban does not expose `get_ttl()` on-chain.
     pub fn get_storage_footprint(env: Env, user: Address) -> StorageFootprint {
         storage::get_storage_footprint(&env, &user)
+    }
+
+    /// Returns the per-subscriber storage footprint for a specific subscription ID.
+    pub fn get_storage_footprint_by_id(env: Env, user: Address, id: u64) -> StorageFootprint {
+        storage::get_storage_footprint_by_id(&env, &user, id)
     }
 
     /// Pauses `user`'s subscription without cancelling it.
@@ -1470,11 +1485,17 @@ impl FlowPay {
     // Matches the exact validation logic in `charge` and `validation::has_sufficient_allowance`:
     // allowance must cover the gross subscription amount per cycle.
     pub fn get_required_allowance(env: Env, user: Address, cycles: u32) -> i128 {
-        let sub = storage::get_subscription(&env, &user);
-        match sub {
-            Some(s) => s.amount.saturating_mul(cycles as i128),
-            None => 0,
-        }
+        views::get_required_allowance(&env, &user, cycles)
+    }
+
+    /// Returns the required SAC allowance for a specific subscription ID.
+    pub fn get_required_allowance_by_id(
+        env: Env,
+        user: Address,
+        id: u64,
+        cycles: u32,
+    ) -> i128 {
+        views::get_required_allowance_by_id(&env, &user, id, cycles)
     }
 
     /// Returns subscriptions for multiple users in a single call, preserving
@@ -2029,6 +2050,18 @@ impl FlowPay {
         batch::batch_charge(&env, users)
     }
 
+    /// Charges a batch of (subscriber, subscription ID) pairs in one transaction.
+    pub fn batch_charge_subscriptions(
+        env: Env,
+        keeper: Address,
+        items: Vec<(Address, u64)>,
+    ) -> Vec<ChargeResult> {
+        bump_instance_ttl(&env);
+        ensure_contract_not_paused(&env);
+        keeper.require_auth();
+        batch::batch_charge_subscriptions(&env, &keeper, items)
+    }
+
     // ─────────────────────────────────────────────────────────────
     // Subscription count
     // ─────────────────────────────────────────────────────────────
@@ -2106,6 +2139,16 @@ impl FlowPay {
             }
         }
         result
+    }
+
+    /// Returns due (subscriber, subscription ID) pairs for additional subscriptions.
+    pub fn get_next_charge_batch_by_id(
+        env: Env,
+        offset: u64,
+        limit: u32,
+        exclude_lapsed: Option<bool>,
+    ) -> Vec<(Address, u64)> {
+        batch::get_next_charge_batch_by_id(&env, offset, limit, exclude_lapsed)
     }
 
     /// Returns the subscribers whose next charge falls inside the window
@@ -2368,6 +2411,15 @@ impl FlowPay {
     /// Returns a composite health report for a user's subscription.
     pub fn get_subscription_health(env: Env, user: Address) -> SubscriptionHealth {
         views::get_subscription_health(&env, &user)
+    }
+
+    /// Returns a composite health report for a specific subscription ID.
+    pub fn get_subscription_health_by_id(
+        env: Env,
+        user: Address,
+        id: u64,
+    ) -> SubscriptionHealth {
+        views::get_subscription_health_by_id(&env, &user, id)
     }
 
     /// Clears the merchant's revenue history Vec from persistent storage.
@@ -3500,7 +3552,7 @@ fn charge_inner(env: Env, user: Address, keeper: Option<Address>, id: u64) {
     if id == 0 {
         charge_exec::execute_charge(&env, &user, &key, &mut sub, now, keeper.as_ref());
     } else {
-        multi_subscription::settle(&env, &user, id, &mut sub, now);
+        multi_subscription::settle(&env, &user, id, &mut sub, now, keeper.as_ref());
     }
 }
 

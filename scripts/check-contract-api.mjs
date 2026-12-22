@@ -10,12 +10,27 @@
 //
 // Extract public function names, signatures and first `///` paragraphs from
 // contract/src/lib.rs.
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const source = readFileSync(join(root, "contract/src/lib.rs"), "utf8");
+const srcDir = join(root, "contract/src");
+const sourceFiles = readdirSync(srcDir)
+  .filter((file) => file.endsWith(".rs"))
+  .filter(
+    (file) =>
+      file === "lib.rs" || readFileSync(join(srcDir, file), "utf8").includes("#[contractimpl]")
+  );
+function contractImplSource(text) {
+  return [...text.matchAll(/^#\[contractimpl\][^\n]*\n[\s\S]*?^\}/gm)]
+    .map((match) => match[0])
+    .join("\n");
+}
+const source = sourceFiles
+  .map((file) => contractImplSource(readFileSync(join(srcDir, file), "utf8")))
+  .filter(Boolean)
+  .join("\n");
 const api = readFileSync(join(root, "docs/API.md"), "utf8");
 const functionsStart = api.indexOf("## Functions");
 const functionsEnd = api.indexOf("## Units & Conversions", functionsStart);
@@ -50,7 +65,7 @@ if (missing.length) {
   process.exit(1);
 }
 
-console.log(`OK: docs/API.md references all ${names.length} public functions in contract/src/lib.rs`);
+console.log(`OK: docs/API.md references all ${names.length} public contract functions`);
 
 // ── First-paragraph summary drift ────────────────────────────────────────────
 

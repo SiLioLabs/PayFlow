@@ -6,6 +6,7 @@ use crate::{
     fee, maintain_instance_ttl, prepare_subscription, DataKey, SubscribeParams, Subscription,
     SUBSCRIPTION_TTL_LEDGERS,
     check_and_update_global_volume, errors::ContractError, fee, maintain_instance_ttl,
+    prepare_subscription, DataKey, SubscribeParams, Subscription, SUBSCRIPTION_TTL_LEDGERS,
     prepare_subscription, ByIdLastChargeRecord, DataKey, LastChargeRecord, SubscribeParams,
     Subscription, SubscriptionTerms, SUBSCRIPTION_TTL_LEDGERS,
 };
@@ -263,6 +264,17 @@ pub(super) fn record_revenue(env: &Env, merchant: &Address, token: &Address, amo
     extend(env, &key);
 }
 
+pub(super) fn settle(
+    env: &Env,
+    user: &Address,
+    id: u64,
+    sub: &mut Subscription,
+    now: u64,
+    keeper: Option<&Address>,
+) {
+    // Checks-effects-interactions (issue #1434): plan the fee split, commit
+    // every state write, then transfer last.
+    let plan = fee::plan_subscription_charge(env, user, sub, keeper, false);
 pub(super) fn reverse_revenue(env: &Env, merchant: &Address, token: &Address, amount: i128) {
     if amount <= 0 {
         return;
@@ -459,6 +471,11 @@ pub(super) fn settle(env: &Env, user: &Address, id: u64, sub: &mut Subscription,
         .publish(env);
     }
     publish_payment(env, user, id, sub, sub.amount, plan.fee_amount, false);
+    if plan.tip > 0 {
+        if let Some(keeper_addr) = keeper {
+            crate::events::publish_keeper_tip(env, keeper_addr, user, plan.tip);
+        }
+    }
 
     // Interaction: transfers last.
     fee::settle_subscription_charge(env, user, sub, &plan);
