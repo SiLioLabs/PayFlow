@@ -29,6 +29,11 @@ pub fn get_subscription(env: &Env, user: &Address) -> Option<Subscription> {
     env.storage().persistent().get(&subscription_key(env, user))
 }
 
+/// Reads a subscription record from an explicit storage key (legacy or by-ID).
+pub fn get_subscription_by_key(env: &Env, key: &DataKey) -> Option<Subscription> {
+    env.storage().persistent().get(key)
+}
+
 /// Overwrites the stored subscription entry for `user`.
 ///
 /// Callers that mutate a subscription in place (e.g. trial extension) write the
@@ -396,6 +401,20 @@ fn temporary_ttl(_env: &Env, _key: &DataKey) -> u32 {
 /// (test builds only) remaining TTL, so clients can estimate rent without
 /// guessing which keys exist.
 pub fn get_storage_footprint(env: &Env, user: &Address) -> StorageFootprint {
+    get_storage_footprint_for_key(env, user, subscription_key(env, user))
+}
+
+/// Storage footprint for one subscription record addressed by ID. ID `0` maps
+/// to the legacy slot; other IDs map to `SubscriptionById(user, id)`.
+pub fn get_storage_footprint_by_id(env: &Env, user: &Address, id: u64) -> StorageFootprint {
+    get_storage_footprint_for_key(env, user, crate::multi_subscription::key(env, user, id))
+}
+
+fn get_storage_footprint_for_key(
+    env: &Env,
+    user: &Address,
+    subscription_slot: DataKey,
+) -> StorageFootprint {
     let mut entries = Vec::new(env);
 
     fn push_persistent(env: &Env, entries: &mut Vec<StorageEntryFootprint>, name: &str, key: DataKey) {
@@ -405,7 +424,7 @@ pub fn get_storage_footprint(env: &Env, user: &Address) -> StorageFootprint {
             ttl_ledgers: persistent_ttl(env, &key),
         });
     };
-    push_persistent("subscription", subscription_key(env, user));
+    push_persistent("subscription", subscription_slot);
     push_persistent("referral", DataKey::Referral(user.clone()));
     push_persistent("metadata", DataKey::SubscriptionMeta(user.clone()));
     push_persistent("charge_history", DataKey::ChargeHistory(user.clone()));

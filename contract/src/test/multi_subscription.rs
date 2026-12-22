@@ -83,6 +83,10 @@ fn test_additional_subscriptions_charge_and_cancel_independently() {
 }
 
 #[test]
+fn test_by_id_reads_cover_simulation_health_allowance_and_footprint() {
+    let (env, contract_id, token_addr, user, merchant) = setup();
+    let client = FlowPayClient::new(&env, &contract_id);
+    let second_merchant = Address::generate(&env);
 fn test_batch_charge_subscriptions_reports_per_item_results_and_skips_event() {
     let (env, contract_id, token_addr, user, merchant) = setup();
     let client = FlowPayClient::new(&env, &contract_id);
@@ -97,6 +101,95 @@ fn test_batch_charge_subscriptions_reports_per_item_results_and_skips_event() {
         &None,
         &None,
     );
+    let first = client.subscribe_additional(
+        &user,
+        &merchant,
+        &2_000_000,
+        &7_200,
+        &token_addr,
+        &None,
+    );
+    let second = client.subscribe_additional(
+        &user,
+        &second_merchant,
+        &3_000_000,
+        &10_800,
+        &token_addr,
+        &None,
+    );
+
+    // ID zero mirrors the legacy reads.
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &0),
+        client.simulate_charge(&user)
+    );
+    assert_eq!(
+        client.get_required_allowance_by_id(&user, &0, &3),
+        client.get_required_allowance(&user, &3)
+    );
+    assert_eq!(
+        client.get_subscription_health_by_id(&user, &0),
+        client.get_subscription_health(&user)
+    );
+
+    // Each additional subscription uses its own amount, interval and token key.
+    assert_eq!(client.get_required_allowance_by_id(&user, &first, &3), 6_000_000);
+    assert_eq!(client.get_required_allowance_by_id(&user, &second, &2), 6_000_000);
+    assert_eq!(client.get_required_allowance_by_id(&user, &999, &3), 0);
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &first),
+        ChargeSimResult::NotDue
+    );
+    let health = client.get_subscription_health_by_id(&user, &first);
+    assert!(health.active);
+    assert!(!health.charge_due);
+    assert!(!health.is_paused);
+    assert!(health.has_sufficient_allowance);
+    assert_eq!(health.remaining_cycles, None);
+
+    // At t=7200 the first additional subscription is due, the second is not.
+    env.ledger().with_mut(|l| l.timestamp = 7_200);
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &first),
+        ChargeSimResult::WouldSucceed
+    );
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &second),
+        ChargeSimResult::NotDue
+    );
+    assert!(client.get_subscription_health_by_id(&user, &first).charge_due);
+    assert!(client.get_subscription_health_by_id(&user, &first).within_grace);
+    assert!(!client.get_subscription_health_by_id(&user, &second).charge_due);
+
+    // Cancelled and missing IDs report inactive, not the legacy slot's state.
+    client.cancel_subscription(&user, &first);
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &first),
+        ChargeSimResult::Inactive
+    );
+    assert!(!client.get_subscription_health_by_id(&user, &first).active);
+    assert_eq!(
+        client.simulate_charge_by_id(&user, &999),
+        ChargeSimResult::Inactive
+    );
+    assert!(!client.get_subscription_health_by_id(&user, &999).active);
+
+    // The footprint's subscription slot follows the requested ID.
+    let present = client.get_storage_footprint_by_id(&user, &second);
+    let subscription_entry = present
+        .entries
+        .iter()
+        .find(|e| e.key == soroban_sdk::Symbol::new(&env, "subscription"))
+        .unwrap();
+    assert!(subscription_entry.present);
+
+    let missing = client.get_storage_footprint_by_id(&user, &999);
+    let missing_entry = missing
+        .entries
+        .iter()
+        .find(|e| e.key == soroban_sdk::Symbol::new(&env, "subscription"))
+        .unwrap();
+    assert!(!missing_entry.present);
     let due_one = client.subscribe_additional(
         &user, &merchant, &2_000_000, &3_600, &token_addr, &None,
     );
