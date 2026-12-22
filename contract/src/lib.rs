@@ -12,6 +12,7 @@ extern crate std;
 // - `spending_limit.rs`: Daily pay-per-use spending limits.
 
 mod admin;
+mod admin_api;
 mod batch;
 #[cfg(feature = "bench")]
 #[path = "test/bench.rs"]
@@ -23,19 +24,23 @@ mod events;
 mod fee;
 mod grace;
 mod limits;
+mod merchant_api;
 mod merchant_stats;
 mod migration;
+mod migration_api;
 mod min_amount;
 mod min_interval;
 mod multi_subscription;
 mod plans;
 mod referral;
+mod referral_api;
 #[cfg(test)]
 #[path = "test/scenario.rs"]
 mod scenario;
 mod spending_limit;
 mod storage;
 mod subscriber_scan;
+mod subscription_api;
 mod subscription_count;
 mod subscription_history;
 mod subscription_metadata;
@@ -67,7 +72,7 @@ mod views;
 mod whitelist;
 
 use crate::errors::ContractError;
-use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, String, Symbol, Vec};
+use soroban_sdk::{contract, Address, Env, String, Symbol};
 
 pub use batch::CancelResult;
 pub use batch::ChargeResult;

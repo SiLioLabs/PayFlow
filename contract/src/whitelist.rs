@@ -1,11 +1,12 @@
 use crate::caps::MAX_PAUSE_REASON_BYTES;
-use crate::errors::ContractError;
+use crate::errors::{ContractError, ContractErrorExt};
 use crate::events;
 use crate::merchant_stats;
 use crate::DataKey;
 use crate::MerchantProfile;
 use crate::{
     MAX_BATCH_SIZE_CEILING, MAX_MERCHANT_METADATA_HASH_LEN, MAX_MERCHANT_NAME_LEN,
+    MAX_WHITELIST_BATCH_SIZE, MERCHANT_STATE_TTL_LEDGERS,
     MAX_WHITELIST_BATCH_SIZE, MERCHANT_STATE_TTL_LEDGERS, SUBSCRIPTION_TTL_LEDGERS,
 };
 use soroban_sdk::{Address, Env, String, Vec};
@@ -372,6 +373,10 @@ pub fn set_merchant_profile(
     metadata_hash: String,
 ) {
     if name.len() > MAX_MERCHANT_NAME_LEN {
+        env.panic_with_error(ContractErrorExt::MerchantNameTooLong);
+    }
+    if metadata_hash.len() > MAX_MERCHANT_METADATA_HASH_LEN {
+        env.panic_with_error(ContractErrorExt::MerchantMetadataHashTooLong);
         env.panic_with_error(crate::errors::ContractErrorExt::MerchantNameTooLong);
     }
     if metadata_hash.len() > MAX_MERCHANT_METADATA_HASH_LEN {
@@ -386,6 +391,8 @@ pub fn set_merchant_profile(
     env.storage().persistent().set(&key, &profile);
     env.storage().persistent().extend_ttl(
         &key,
+        crate::SUBSCRIPTION_TTL_LEDGERS,
+        crate::SUBSCRIPTION_TTL_LEDGERS,
         SUBSCRIPTION_TTL_LEDGERS,
         SUBSCRIPTION_TTL_LEDGERS,
     );

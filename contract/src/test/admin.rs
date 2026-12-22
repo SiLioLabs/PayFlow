@@ -92,11 +92,11 @@ fn test_contract_pause_events_emitted() {
     });
 
     client.pause_contract();
-    assert_last_event(&env, "contract_paused");
+    assert_last_event_topic(&env, "contract_paused");
     assert!(client.is_contract_paused());
 
     client.unpause_contract();
-    assert_last_event(&env, "contract_unpaused");
+    assert_last_event_topic(&env, "contract_unpaused");
     assert!(!client.is_contract_paused());
 }
 

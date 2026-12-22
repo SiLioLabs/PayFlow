@@ -155,6 +155,8 @@ pub enum DataKey {
     ContractPauseInfo,
     // Ledger sequence at which a `PendingFee` proposal expires; instance storage
     PendingFeeExpiresAt,
+    // Optional merchant profile (display name + metadata hash)
+    MerchantProfile(Address),
     // Per-subscription options and refund snapshots for non-legacy IDs.
     SubscriptionTermsById(Address, u64),
     SubscriptionMetaById(Address, u64),
@@ -220,6 +222,8 @@ pub const MAX_MERCHANT_METADATA_HASH_LEN: u32 = 128;
 /// all timestamp arithmetic safely within the representable `u64` range for any
 /// foreseeable ledger timestamp. Mirrors the `MAX_SUBSCRIPTION_AMOUNT` precedent.
 pub const MAX_SUBSCRIPTION_INTERVAL: u64 = 12_623_040_000; // 400 years in seconds
+pub const MAX_MERCHANT_NAME_LEN: u32 = 64;
+pub const MAX_MERCHANT_METADATA_HASH_LEN: u32 = 128;
 
 // ─────────────────────────────────────────────────────────────
 // Contract data types
@@ -425,6 +429,14 @@ pub struct BillingState {
 #[derive(Clone, Debug, PartialEq)]
 pub struct StorageFootprint {
     pub entries: Vec<StorageEntryFootprint>,
+}
+
+/// Optional on-chain merchant profile.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MerchantProfile {
+    pub name: String,
+    pub metadata_hash: String,
 }
 
 /// Composite health report for a subscriber's subscription.

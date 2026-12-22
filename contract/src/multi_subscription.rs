@@ -2,6 +2,7 @@ use soroban_sdk::{contractevent, token, Address, Env, Vec};
 
 use crate::{
     check_and_update_global_volume, errors::ContractError, fee, maintain_instance_ttl,
+    prepare_subscription, DataKey, SubscribeParams, Subscription, SUBSCRIPTION_TTL_LEDGERS,
     prepare_subscription, ByIdLastChargeRecord, DataKey, LastChargeRecord, SubscribeParams,
     Subscription, SubscriptionTerms, SUBSCRIPTION_TTL_LEDGERS,
 };
@@ -94,6 +95,8 @@ pub(super) fn create(
 ) -> u64 {
     create_with_params(
         env,
+        &user,
+        &SubscribeParams {
         user,
         SubscribeParams {
             merchant,
@@ -106,6 +109,7 @@ pub(super) fn create(
             end_at: None,
             label: None,
         },
+    );
     )
 }
 

@@ -86,6 +86,9 @@ Use the [quick-reference table](#quick-reference-table) for lookups, then jump t
 | 64   | `PlanDeprecated`            | State        | `subscribe_to_plan` or `update_plan` targets a deprecated plan |
 | 62   | `AmountBelowMinimum`        | Validation   | Recurring or pay-per-use amount below the configured floor |
 | 63   | `PendingProposalExpired`    | State        | `commit_fee` after the pending fee proposal's TTL elapsed |
+| 64   | `PauseReasonTooLong`        | Validation   | Contract pause reason > 128 bytes |
+| 65   | `MerchantNameTooLong`       | Validation   | Merchant profile name > 64 bytes |
+| 66   | `MerchantMetadataHashTooLong` | Validation | Merchant profile metadata hash > 128 bytes |
 | 64   | `ReferralRewardAlreadyWithdrawn` | State   | By-ID last-charge refund after the associated referral reward was withdrawn |
 | 64   | `InvalidGracePeriodBounds`  | Validation   | `set_grace_period_bounds` with `min > max` or `max > u64::MAX / 2` |
 | 65   | `MerchantGracePeriodOutOfBounds` | Validation | `set_merchant_grace_period` outside admin-configured bounds |
@@ -1074,6 +1077,7 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 1. Use `max_cycles >= 1` and an `end_at` later than the current ledger time.
 2. Call `subscribe_with_end_conditions` again.
 
+### 64 — `PauseReasonTooLong`
 ### 62 — `PlanNotFound`
 
 | Field               | Detail |
@@ -1120,6 +1124,30 @@ This is distinct from `AlreadyInitialized` (code 1), which guards the full `init
 
 1. Read `get_min_amount()` and submit an amount at least that large.
 2. For an existing subscription, ask the admin to update its recurring amount if it should meet a newly raised floor.
+
+### 65 — `MerchantNameTooLong`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `set_merchant_profile` receives a display name longer than `MAX_MERCHANT_NAME_LEN` (64 bytes). |
+| **Immediate cause** | The profile name exceeds its byte cap. |
+
+**Recovery steps**
+
+1. Shorten the display name to at most 64 bytes.
+2. Call `set_merchant_profile` again.
+
+### 66 — `MerchantMetadataHashTooLong`
+
+| Field               | Detail |
+| ------------------- | ------ |
+| **When it occurs**  | `set_merchant_profile` receives a metadata hash longer than `MAX_MERCHANT_METADATA_HASH_LEN` (128 bytes). |
+| **Immediate cause** | The metadata hash exceeds its byte cap. |
+
+**Recovery steps**
+
+1. Shorten the metadata hash to at most 128 bytes.
+2. Call `set_merchant_profile` again.
 
 ### 63 — `PendingProposalExpired`
 

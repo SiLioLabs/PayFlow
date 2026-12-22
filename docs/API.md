@@ -9552,6 +9552,24 @@ repair_subscription(env: Env, user: Address) -> u32
 
 ---
 
+### `set_merchant_profile`
+
+> Summary: Stores the profile, refreshes its TTL, and emits `merchant_profile_set`.
+
+```rust
+set_merchant_profile(env: Env, merchant: Address, name: String, metadata_hash: String)
+```
+
+Requires `merchant` authorization. `name` is capped at 64 bytes and `metadata_hash` at 128 bytes. Emits `merchant_profile_set`.
+
+### `get_merchant_profile`
+
+> Summary: Returns the on-chain profile for `merchant`, or `None` if not set.
+
+```rust
+get_merchant_profile(env: Env, merchant: Address) -> Option<MerchantProfile>
+```
+
 ## Units & Conversions
 
 All amounts are in **stroops** — the smallest unit of a Stellar token.

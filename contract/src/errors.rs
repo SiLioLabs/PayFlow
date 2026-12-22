@@ -183,6 +183,8 @@ pub enum ContractErrorExt {
     PlanDeprecated = 64,
     /// Returned when a recurring or pay-per-use amount is below the configured floor.
     AmountBelowMinimum = 62,
+    /// Returned when a contract-pause reason exceeds `MAX_PAUSE_REASON_BYTES`.
+    PauseReasonTooLong = 64,
     /// Returned by `commit_fee` when the temporary fee proposal has expired.
     /// Distinct from `NoPendingProposal` (23), which means no proposal was ever
     /// staged (or the proposal was explicitly overwritten/removed).
