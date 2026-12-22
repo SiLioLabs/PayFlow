@@ -6,7 +6,7 @@ use crate::events::BatchChargeSkipsEventData;
 use crate::grace;
 use crate::storage;
 use crate::validation;
-use crate::Subscription;
+use crate::{DataKey, Subscription};
 
 // ─────────────────────────────────────────────────────────────
 // Decode-compatibility note
@@ -136,7 +136,6 @@ pub fn batch_charge(env: &Env, users: Vec<Address>) -> Vec<ChargeResult> {
     }
 
     let now = env.ledger().timestamp();
-    let grace_period = grace::get_grace_period(env);
 
     let mut charged = 0u32;
     let mut not_due = 0u32;
@@ -157,6 +156,7 @@ pub fn batch_charge(env: &Env, users: Vec<Address>) -> Vec<ChargeResult> {
                 if sub.paused {
                     charge_exec::try_auto_resume(env, &user, &mut sub, now);
                 }
+                let grace_period = grace::get_effective_grace_period(env, &sub.merchant);
                 match charge_exec::precheck_charge(
                     &sub,
                     storage::get_subscription_terms(env, &user).as_ref(),
@@ -227,6 +227,175 @@ pub fn batch_charge(env: &Env, users: Vec<Address>) -> Vec<ChargeResult> {
     }
 
     results
+}
+
+/// Attempts to charge each `(user, id)` pair in `items`.
+///
+/// Mirrors [`batch_charge`]: same cap (`get_max_batch_size`), per-item
+/// results, no abort on individual failures, and the same
+/// `batch_charge_skips` summary event. ID `0` uses the legacy slot and its
+/// fixed-term terms; other IDs use `subscribe_additional` records.
+/// The named `keeper` is authorized by the entrypoint and receives any
+/// configured keeper tip, like `charge_with_tip`.
+pub fn batch_charge_subscriptions(
+    env: &Env,
+    keeper: &Address,
+    items: Vec<(Address, u64)>,
+) -> Vec<ChargeResult> {
+    let mut results: Vec<ChargeResult> = Vec::new(env);
+
+    let max_size = get_max_batch_size(env);
+    if items.len() > max_size {
+        env.panic_with_error(crate::errors::ContractError::BatchTooLarge);
+    }
+
+    let now = env.ledger().timestamp();
+    let grace_period = grace::get_grace_period(env);
+
+    let mut charged = 0u32;
+    let mut not_due = 0u32;
+    let mut no_subscription = 0u32;
+    let mut inactive = 0u32;
+    let mut paused = 0u32;
+    let mut grace_elapsed = 0u32;
+    let mut allowance_insufficient = 0u32;
+
+    for item in items.iter() {
+        let (user, id) = item;
+        let key = crate::multi_subscription::key(env, &user, id);
+        let sub_opt: Option<Subscription> = env.storage().persistent().get(&key);
+
+        let result = match sub_opt {
+            None => ChargeResult::NoSubscription,
+            Some(mut sub) => {
+                if sub.paused && id == 0 {
+                    charge_exec::try_auto_resume(env, &user, &mut sub, now);
+                }
+                // Fixed-term terms are stored per user and apply only to ID 0.
+                let terms = if id == 0 {
+                    storage::get_subscription_terms(env, &user)
+                } else {
+                    None
+                };
+                match charge_exec::precheck_charge(&sub, terms.as_ref(), now, grace_period) {
+                    Err(skip) => skip,
+                    Ok(()) => {
+                        if !validation::has_sufficient_allowance(env, &user, &sub.token, sub.amount)
+                        {
+                            ChargeResult::AllowanceInsufficient
+                        } else {
+                            if id == 0 {
+                                charge_exec::execute_charge(
+                                    env,
+                                    &user,
+                                    &key,
+                                    &mut sub,
+                                    now,
+                                    Some(keeper),
+                                );
+                            } else {
+                                crate::multi_subscription::settle(
+                                    env,
+                                    &user,
+                                    id,
+                                    &mut sub,
+                                    now,
+                                    Some(keeper),
+                                );
+                            }
+                            ChargeResult::Charged
+                        }
+                    }
+                }
+            }
+        };
+
+        match result {
+            ChargeResult::Charged => charged += 1,
+            ChargeResult::Skipped => not_due += 1,
+            ChargeResult::NoSubscription => no_subscription += 1,
+            ChargeResult::Inactive => inactive += 1,
+            ChargeResult::Paused => paused += 1,
+            ChargeResult::GracePeriodElapsed => grace_elapsed += 1,
+            ChargeResult::AllowanceInsufficient => allowance_insufficient += 1,
+        }
+
+        results.push_back(result);
+    }
+
+    if no_subscription + inactive + paused + grace_elapsed + allowance_insufficient > 0 {
+        events::publish_batch_charge_skips(
+            env,
+            BatchChargeSkipsEventData {
+                total: items.len(),
+                charged,
+                not_due,
+                no_subscription,
+                inactive,
+                paused,
+                grace_elapsed,
+                allowance_insufficient,
+                ledger_sequence: env.ledger().sequence(),
+            },
+        );
+    }
+
+    results
+}
+
+/// Returns due `(subscriber, subscription ID)` pairs for additional
+/// subscriptions (`id >= 1`). Scans up to `limit` subscriber-index slots
+/// starting at `offset`; `limit` is capped at `SUBSCRIBER_PAGE_SIZE`
+/// (`BatchTooLarge` above it, matching `get_next_charge_batch`).
+///
+/// Only active subscriptions whose next charge is due are returned. When
+/// `exclude_lapsed` is `None` or `Some(true)`, grace-lapsed subscriptions are
+/// excluded.
+pub fn get_next_charge_batch_by_id(
+    env: &Env,
+    offset: u64,
+    limit: u32,
+    exclude_lapsed: Option<bool>,
+) -> Vec<(Address, u64)> {
+    if limit > crate::caps::SUBSCRIBER_PAGE_SIZE {
+        env.panic_with_error(crate::errors::ContractError::BatchTooLarge);
+    }
+    let mut result = Vec::new(env);
+    if limit == 0 {
+        return result;
+    }
+    let exclude = exclude_lapsed.unwrap_or(true);
+    let candidates = crate::subscriber_scan::scan_subscriber_slots(env, offset, limit as u64);
+    let now = env.ledger().timestamp();
+    let grace = grace::get_grace_period(env);
+
+    for addr in candidates.iter() {
+        let next_id: u64 = env
+            .storage()
+            .persistent()
+            .get(&DataKey::NextSubscriptionId(addr.clone()))
+            .unwrap_or(1);
+        for id in 1..next_id {
+            let key = crate::multi_subscription::key(env, &addr, id);
+            if let Some(sub) = env
+                .storage()
+                .persistent()
+                .get::<_, Subscription>(&key)
+            {
+                if sub.active {
+                    if let Some(next) = charge_exec::compute_next_charge_at(&sub) {
+                        if now >= next {
+                            let lapsed = grace > 0 && now > next.saturating_add(grace);
+                            if !exclude || !lapsed {
+                                result.push_back((addr.clone(), id));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    result
 }
 
 /// Bumps TTL for all provided subscriptions in one call.

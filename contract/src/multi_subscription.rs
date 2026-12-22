@@ -1,8 +1,10 @@
-use soroban_sdk::{contractevent, Address, Env, Vec};
+use soroban_sdk::{contractevent, token, Address, Env, Vec};
 
 use crate::{
     check_and_update_global_volume, errors::ContractError, fee, maintain_instance_ttl,
     prepare_subscription, DataKey, SubscribeParams, Subscription, SUBSCRIPTION_TTL_LEDGERS,
+    prepare_subscription, ByIdLastChargeRecord, DataKey, LastChargeRecord, SubscribeParams,
+    Subscription, SubscriptionTerms, SUBSCRIPTION_TTL_LEDGERS,
 };
 
 #[contractevent(topics = ["sub_id_created"])]
@@ -36,6 +38,36 @@ pub struct AdditionalSubscriptionPaid {
     pub pay_per_use: bool,
 }
 
+#[contractevent(topics = ["sub_id_completed"])]
+pub struct AdditionalSubscriptionCompleted {
+    #[topic]
+    pub user: Address,
+    #[topic]
+    pub id: u64,
+    pub charges_made: u32,
+}
+
+#[contractevent(topics = ["sub_id_refunded"])]
+pub struct AdditionalSubscriptionRefunded {
+    #[topic]
+    pub user: Address,
+    #[topic]
+    pub id: u64,
+    pub amount: i128,
+    pub fee: i128,
+    pub net: i128,
+    pub charged_at: u64,
+}
+
+#[contractevent(topics = ["sub_id_cancelled_refund"])]
+pub struct AdditionalSubscriptionCancelledWithRefund {
+    #[topic]
+    pub user: Address,
+    #[topic]
+    pub id: u64,
+    pub amount: i128,
+}
+
 pub(super) fn key(env: &Env, user: &Address, id: u64) -> DataKey {
     if id == 0 {
         crate::storage::subscription_key(env, user)
@@ -61,10 +93,12 @@ pub(super) fn create(
     token: Address,
     trial_period: Option<u64>,
 ) -> u64 {
-    let sub = prepare_subscription(
+    create_with_params(
         env,
         &user,
         &SubscribeParams {
+        user,
+        SubscribeParams {
             merchant,
             amount,
             interval,
@@ -76,6 +110,25 @@ pub(super) fn create(
             label: None,
         },
     );
+    )
+}
+
+pub(super) fn create_with_params(env: &Env, user: Address, params: SubscribeParams) -> u64 {
+    if params.label.as_ref().is_some_and(|label| label.len() > 64) {
+        env.panic_with_error(ContractError::MetadataLabelTooLong);
+    }
+    let now = env.ledger().timestamp();
+    if params.max_cycles == Some(0) || params.end_at.is_some_and(|end| end <= now) {
+        env.panic_with_error(crate::errors::ContractErrorExt::InvalidEndCondition);
+    }
+    if params.referrer.as_ref() == Some(&user) {
+        env.panic_with_error(ContractError::SelfReferral);
+    }
+    let sub = prepare_subscription(env, &user, &params);
+    if params.trial_period.unwrap_or(0) > 0 {
+        crate::trial::require_trial_unused(env, &user, &params.merchant);
+        crate::trial::mark_trial_used(env, &user, &params.merchant);
+    }
     let persistent = env.storage().persistent();
     let counter = DataKey::NextSubscriptionId(user.clone());
     let id = persistent.get(&counter).unwrap_or(1u64);
@@ -89,6 +142,21 @@ pub(super) fn create(
 
     persistent.set(&slot, &sub);
     persistent.set(&counter, &next);
+    if params.max_cycles.is_some() || params.end_at.is_some() {
+        persistent.set(
+            &DataKey::SubscriptionTermsById(user.clone(), id),
+            &SubscriptionTerms {
+                max_cycles: params.max_cycles,
+                end_at: params.end_at,
+                charges_made: 0,
+            },
+        );
+    }
+    if let Some(label) = params.label {
+        let metadata_key = DataKey::SubscriptionMetaById(user.clone(), id);
+        persistent.set(&metadata_key, &label);
+        extend(env, &metadata_key);
+    }
     bump(env, &user, id);
     if !persistent.has(&DataKey::SubscriberIndexSlot(user.clone())) {
         crate::subscription_count::append_subscriber_index(env, &user);
@@ -134,6 +202,16 @@ pub(super) fn bump(env: &Env, user: &Address, id: u64) {
             SUBSCRIPTION_TTL_LEDGERS,
         );
         extend(env, &slot);
+        for related in [
+            DataKey::SubscriptionTermsById(user.clone(), id),
+            DataKey::SubscriptionMetaById(user.clone(), id),
+            DataKey::LastChargeById(user.clone(), id),
+            DataKey::ReferralRewardChargeCountById(user.clone(), id),
+        ] {
+            if env.storage().persistent().has(&related) {
+                extend(env, &related);
+            }
+        }
         maintain_instance_ttl(env, SUBSCRIPTION_TTL_LEDGERS);
     }
 }
@@ -176,16 +254,218 @@ pub(super) fn record_revenue(env: &Env, merchant: &Address, token: &Address, amo
     extend(env, &key);
 }
 
+pub(super) fn settle(
+    env: &Env,
+    user: &Address,
+    id: u64,
+    sub: &mut Subscription,
+    now: u64,
+    keeper: Option<&Address>,
+) {
+    // Checks-effects-interactions (issue #1434): plan the fee split, commit
+    // every state write, then transfer last.
+    let plan = fee::plan_subscription_charge(env, user, sub, keeper, false);
+pub(super) fn reverse_revenue(env: &Env, merchant: &Address, token: &Address, amount: i128) {
+    if amount <= 0 {
+        return;
+    }
+    let key = DataKey::SettledRevenueByToken(merchant.clone(), token.clone());
+    let current: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+    env.storage()
+        .persistent()
+        .set(&key, &current.saturating_sub(amount));
+    extend(env, &key);
+}
+
+pub(super) fn last_charge(env: &Env, user: &Address, id: u64) -> Option<ByIdLastChargeRecord> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::LastChargeById(user.clone(), id))
+}
+
+pub(super) fn clear_last_charge(env: &Env, user: &Address, id: u64) {
+    env.storage()
+        .persistent()
+        .remove(&DataKey::LastChargeById(user.clone(), id));
+}
+
+pub(super) fn metadata(env: &Env, user: &Address, id: u64) -> Option<soroban_sdk::String> {
+    if id == 0 {
+        return crate::subscription_metadata::get_metadata(env, user);
+    }
+    let metadata_key = DataKey::SubscriptionMetaById(user.clone(), id);
+    let label = env.storage().persistent().get(&metadata_key);
+    if label.is_some() {
+        extend(env, &metadata_key);
+    }
+    label
+}
+
+pub(super) fn refund_last_charge(env: &Env, user: &Address, merchant: &Address, id: u64) {
+    crate::bump_instance_ttl(env);
+    merchant.require_auth();
+    let sub: Subscription = env
+        .storage()
+        .persistent()
+        .get(&key(env, user, id))
+        .unwrap_or_else(|| env.panic_with_error(ContractError::NoSubscriptionFound));
+    if &sub.merchant != merchant {
+        env.panic_with_error(ContractError::RefundMerchantMismatch);
+    }
+    let snapshot = last_charge(env, user, id)
+        .unwrap_or_else(|| env.panic_with_error(ContractError::NoLastChargeToRefund));
+    if &snapshot.charge.merchant != merchant || snapshot.charge.amount <= 0 {
+        env.panic_with_error(ContractError::NoLastChargeToRefund);
+    }
+    let token_client = token::Client::new(env, &snapshot.charge.token);
+    if token_client.balance(merchant) < snapshot.charge.amount {
+        env.panic_with_error(ContractError::InsufficientMerchantBalance);
+    }
+    if !crate::referral::reverse_charge_reward_by_id(
+        env,
+        &snapshot.charge.token,
+        snapshot.referrer.as_ref(),
+        snapshot.referral_reward,
+        user,
+        id,
+    ) {
+        env.panic_with_error(crate::errors::ContractErrorExt::ReferralRewardAlreadyWithdrawn);
+    }
+
+    reverse_revenue(env, merchant, &snapshot.charge.token, snapshot.charge.net);
+    fee::decrement_protocol_fees(env, snapshot.charge.fee);
+    clear_last_charge(env, user, id);
+    bump(env, user, id);
+    AdditionalSubscriptionRefunded {
+        user: user.clone(),
+        id,
+        amount: snapshot.charge.amount,
+        fee: snapshot.charge.fee,
+        net: snapshot.charge.net,
+        charged_at: snapshot.charge.charged_at,
+    }
+    .publish(env);
+    token_client.transfer(merchant, user, &snapshot.charge.amount);
+}
+
+pub(super) fn cancel_and_refund_prorated(
+    env: &Env,
+    user: &Address,
+    merchant: &Address,
+    id: u64,
+) {
+    crate::bump_instance_ttl(env);
+    user.require_auth();
+    merchant.require_auth();
+    let slot = key(env, user, id);
+    let mut sub: Subscription = env
+        .storage()
+        .persistent()
+        .get(&slot)
+        .unwrap_or_else(|| env.panic_with_error(ContractError::NoSubscriptionFound));
+    if !sub.active {
+        env.panic_with_error(ContractError::SubscriptionInactive);
+    }
+    if sub.paused {
+        env.panic_with_error(ContractError::SubscriptionPaused);
+    }
+    if &sub.merchant != merchant {
+        env.panic_with_error(ContractError::RefundMerchantMismatch);
+    }
+    if sub.interval == 0 {
+        env.panic_with_error(ContractError::IntervalMustBePositive);
+    }
+    let elapsed = env.ledger().timestamp().saturating_sub(sub.last_charged);
+    let remaining = sub.interval.saturating_sub(elapsed);
+    let refund = sub.amount * i128::from(remaining) / i128::from(sub.interval);
+    if refund <= 0 {
+        env.panic_with_error(ContractError::RefundAmountMustBePositive);
+    }
+    let token_client = token::Client::new(env, &sub.token);
+    if token_client.balance(merchant) < refund {
+        env.panic_with_error(ContractError::InsufficientMerchantBalance);
+    }
+
+    if id == 0 {
+        crate::cancel_inner(env, user);
+        crate::events::publish_cancelled_with_refund(env, user, refund);
+    } else {
+        sub.active = false;
+        env.storage().persistent().set(&slot, &sub);
+        bump(env, user, id);
+        AdditionalSubscriptionCancelledWithRefund {
+            user: user.clone(),
+            id,
+            amount: refund,
+        }
+        .publish(env);
+    }
+    token_client.transfer(merchant, user, &refund);
+}
+
 pub(super) fn settle(env: &Env, user: &Address, id: u64, sub: &mut Subscription, now: u64) {
     // Checks-effects-interactions (issue #1434): plan the fee split, commit
     // every state write, then transfer last.
-    let plan = fee::plan_subscription_charge(env, user, sub, None, false);
+    let mut plan = fee::plan_subscription_charge(env, user, sub, None, false);
+    let referral_reward = sub.referrer.as_ref().map_or(0, |referrer| {
+        crate::referral::accrue_charge_reward_for_referrer(
+            env,
+            user,
+            referrer,
+            &sub.token,
+            plan.fee_amount,
+            DataKey::ReferralRewardChargeCountById(user.clone(), id),
+        )
+    });
+    plan.reward = referral_reward;
     check_and_update_global_volume(env, sub.amount);
     record_revenue(env, &sub.merchant, &sub.token, plan.net);
+    env.storage().persistent().set(
+        &DataKey::LastChargeById(user.clone(), id),
+        &ByIdLastChargeRecord {
+            charge: LastChargeRecord {
+                merchant: sub.merchant.clone(),
+                token: sub.token.clone(),
+                amount: sub.amount,
+                fee: plan.fee_amount,
+                net: plan.net,
+                charged_at: now,
+            },
+            referrer: sub.referrer.clone(),
+            referral_reward,
+        },
+    );
+
+    let mut completed_after = None;
+    if let Some(mut terms) = crate::storage::get_subscription_terms_by_id(env, user, id) {
+        terms.charges_made = terms.charges_made.saturating_add(1);
+        if terms
+            .max_cycles
+            .is_some_and(|max| terms.charges_made >= max)
+            || terms.end_at.is_some_and(|end| now >= end)
+        {
+            sub.active = false;
+            completed_after = Some(terms.charges_made);
+        }
+        crate::storage::set_subscription_terms_by_id(env, user, id, &terms);
+    }
     sub.last_charged = now;
     env.storage().persistent().set(&key(env, user, id), sub);
     bump(env, user, id);
+    if let Some(charges_made) = completed_after {
+        AdditionalSubscriptionCompleted {
+            user: user.clone(),
+            id,
+            charges_made,
+        }
+        .publish(env);
+    }
     publish_payment(env, user, id, sub, sub.amount, plan.fee_amount, false);
+    if plan.tip > 0 {
+        if let Some(keeper_addr) = keeper {
+            crate::events::publish_keeper_tip(env, keeper_addr, user, plan.tip);
+        }
+    }
 
     // Interaction: transfers last.
     fee::settle_subscription_charge(env, user, sub, &plan);

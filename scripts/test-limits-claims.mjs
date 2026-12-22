@@ -1,12 +1,20 @@
 // Verifies the per-entrypoint claims in docs/LIMITS.md against the source.
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = join(ROOT, "contract", "src");
 const read = (f) => readFileSync(join(SRC, f), "utf8");
-const lib = read("lib.rs");
+function contractImplSource(text) {
+  return [...text.matchAll(/^#\[contractimpl\][^\n]*\n[\s\S]*?^\}/gm)]
+    .map((match) => match[0])
+    .join("\n");
+}
+const entrypointFiles = readdirSync(SRC)
+  .filter((file) => file.endsWith(".rs"))
+  .filter((file) => read(file).includes("#[contractimpl]"));
+const lib = entrypointFiles.map((file) => contractImplSource(read(file))).join("\n");
 const merchantStats = read("merchant_stats.rs");
 const subHistory = read("subscription_history.rs");
 

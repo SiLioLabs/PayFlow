@@ -4,9 +4,9 @@ This document provides a complete reference for all events emitted by the FlowPa
 
 > **Building on these events?** This file is the payload/schema reference. For polling Soroban RPC, deduplication, reaction patterns (keeper / analytics / notifications / reconciliation), ordering, and reliability, see the companion cookbook: [`docs/EVENT-DRIVEN-GUIDE.md`](EVENT-DRIVEN-GUIDE.md). For delivering events over signed HTTP webhooks with retries and dead-letter queues, see [`docs/WEBHOOKS.md`](WEBHOOKS.md). Reference scripts: [`scripts/watch-events.ts`](../scripts/watch-events.ts), [`scripts/replay-events.ts`](../scripts/replay-events.ts).
 
-> **Catalog version:** Synchronized with `contract/src/events.rs` and `contract/src/multi_subscription.rs` as of 2026-12-20. Every event emitted by the contract is documented below.
+> **Catalog version:** Synchronized with `contract/src/events.rs` and `contract/src/multi_subscription.rs` as of 2026-12-21. Every event emitted by the contract is documented below.
 >
-> **Schema version markers:** Most `events.rs` helpers call `publish_versioned()`, which appends a trailing `"v2"` topic. `charged` appends `"v3"`. Five legacy/unversioned helpers (`refunded`, `charge_skipped`, `keeper_tip_bps_set`, `keeper_tip`, and `migration_progress`) append no marker. Events in `multi_subscription.rs` (`sub_id_created`, `sub_id_cancelled`, `sub_id_paid`) use Soroban `#[contractevent]` encoding.
+> **Schema version markers:** Most `events.rs` helpers call `publish_versioned()`, which appends a trailing `"v2"` topic. `charged` appends `"v3"`. Five legacy/unversioned helpers (`refunded`, `charge_skipped`, `keeper_tip_bps_set`, `keeper_tip`, and `migration_progress`) append no marker. Events in `multi_subscription.rs` (`sub_id_created`, `sub_id_cancelled`, `sub_id_paid`, `sub_id_completed`, `sub_id_refunded`, `sub_id_cancelled_refund`) use Soroban `#[contractevent]` encoding.
 
 ## Permanent abbreviated topics
 
@@ -318,6 +318,32 @@ Events related to subscription lifecycle transitions.
       pub id: u64,
   }
   ```
+
+### sub_id_completed
+
+- **Trigger**: A by-ID scheduled charge reaches `max_cycles` or `end_at`.
+- **Topic keys**: `["sub_id_completed", user, id]`
+- **Payload schema**: `{ charges_made: u32 }`
+
+### sub_id_cancelled_refund
+
+- **Trigger**: `cancel_subscription_and_refund_prorated()` successfully cancels one ID.
+- **Topic keys**: `["sub_id_cancelled_refund", user, id]`
+- **Payload schema**: `{ amount: i128 }`
+
+### sub_id_refunded
+
+- **Trigger**: `refund_last_charge_by_id()` reverses one scheduled charge.
+- **Topic keys**: `["sub_id_refunded", user, id]`
+- **Payload schema**:
+  ```rust
+  {
+    amount: i128,
+    fee: i128,
+    net: i128,
+    charged_at: u64
+  }
+  ```
 - **JSON example**:
   ```json
   {
@@ -592,6 +618,57 @@ Events related to subscription configuration changes.
   ```
 
 ---
+
+## Subscription Plan Events
+
+Events emitted by the merchant-defined plan entrypoints (`contract/src/plans.rs`, issue #1600).
+
+### plan_created
+
+- **Trigger**: `create_plan()`
+- **Topic keys**: `["plan_created", merchant_address, plan_id]`
+- **Payload schema**:
+  ```rust
+  {
+    amount: i128,
+    interval: u64,
+    token: Address,
+    version: u32
+  }
+  ```
+
+### plan_updated
+
+- **Trigger**: `update_plan()`
+- **Topic keys**: `["plan_updated", merchant_address, plan_id]`
+- **Payload schema**:
+  ```rust
+  {
+    amount: i128,
+    interval: u64,
+    token: Address,
+    version: u32
+  }
+  ```
+
+### plan_deprecated
+
+- **Trigger**: `deprecate_plan()` (first call only)
+- **Topic keys**: `["plan_deprecated", merchant_address, plan_id]`
+- **Payload schema**: `()`
+
+### plan_subscribed
+
+- **Trigger**: `subscribe_to_plan()`, after the standard `subscribed` event
+- **Topic keys**: `["plan_subscribed", user_address]`
+- **Payload schema**:
+  ```rust
+  {
+    merchant: Address,
+    plan_id: u64,
+    version: u32
+  }
+  ```
 
 ## Admin Events
 
@@ -1002,6 +1079,32 @@ Events related to merchant management.
   }
   ```
 
+### merchant_profile_set
+
+- **Trigger**: `set_merchant_profile(merchant, name, metadata_hash)`
+- **Topic keys**: `["merchant_profile_set", merchant_address]`
+- **Payload schema**:
+  ```rust
+  {
+    merchant: Address,
+    name: String,          // display name, max 64 bytes
+    metadata_hash: String, // off-chain metadata pointer, max 128 bytes
+    ledger_sequence: u32
+  }
+  ```
+- **JSON example**:
+  ```json
+  {
+    "topic": ["merchant_profile_set", "GDEF...ABC"],
+    "data": {
+      "merchant": "GDEF...ABC",
+      "name": "Acme Coffee",
+      "metadata_hash": "sha256:9f86d081...",
+      "ledger_sequence": 12345
+    }
+  }
+  ```
+
 ### merchant_revenue_reset
 
 - **Trigger**: `reset_merchant_revenue()` (admin operation)
@@ -1023,7 +1126,6 @@ Events related to merchant management.
     }
   }
   ```
-
 ### merchant_revenue_pruned
 
 - **Trigger**: `prune_merchant_revenue_days()` (admin operation)
@@ -1135,6 +1237,32 @@ Events related to grace period configuration.
   {
     "topic": ["grace_period_committed"],
     "data": 86400
+  }
+  ```
+
+### merchant_grace_period_set
+
+- **Trigger**: `set_merchant_grace_period()` — emitted when a merchant sets an override or clears it
+- **Topic keys**: `["merchant_grace_period_set", merchant_address]`
+- **Payload schema**: `seconds: Option<u64>` (`null` when the override is cleared)
+- **JSON example**:
+  ```json
+  {
+    "topic": ["merchant_grace_period_set", "GMER..."],
+    "data": 3600
+  }
+  ```
+
+### grace_period_bounds_set
+
+- **Trigger**: `set_grace_period_bounds()` — admin updates the merchant override bounds
+- **Topic keys**: `["grace_period_bounds_set"]`
+- **Payload schema**: `(min_seconds: u64, max_seconds: u64)`
+- **JSON example**:
+  ```json
+  {
+    "topic": ["grace_period_bounds_set"],
+    "data": [0, 86400]
   }
   ```
 

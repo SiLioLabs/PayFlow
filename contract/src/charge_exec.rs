@@ -209,7 +209,7 @@ pub(crate) fn dry_run_skip_precheck(
         return (DryRunSkipOutcome::NotDue, None);
     }
 
-    let grace_period = grace::get_grace_period(env);
+    let grace_period = grace::get_effective_grace_period(env, &sub.merchant);
     if grace_period > 0 && now > next.saturating_add(grace_period) {
         return (DryRunSkipOutcome::GracePeriodElapsed, None);
     }
@@ -509,7 +509,7 @@ pub fn execute_charge(
 
     env.storage().persistent().set(key, sub);
     extend_subscription_ttl(env, user);
-    subscription_history::record_charge(env, user, now);
+    subscription_history::record_charge(env, user, now, sub.amount, plan.fee_amount);
     events::publish_charged(
         env,
         user,

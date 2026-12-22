@@ -18,7 +18,8 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { loadBaseline } from "../lint-duplicates.js";
+import ts from "typescript";
+import { findDuplicateImports, loadBaseline } from "../lint-duplicates.js";
 
 const scriptsDir = fileURLToPath(new URL("..", import.meta.url));
 const baselineFile = join(scriptsDir, ".duplicate-lint-baseline.json");
@@ -27,6 +28,23 @@ const tempDir = mkdtempSync(join(tmpdir(), "payflow-dup-baseline-"));
 afterAll(() => rmSync(tempDir, { recursive: true, force: true }));
 
 describe("duplicate-lint baseline smoke test", () => {
+  it("detects repeated value imports and permits type-only imports from the same module", () => {
+    const sourceFile = ts.createSourceFile(
+      join(scriptsDir, "fixture.ts"),
+      [
+        'import { first } from "./shared";',
+        'import type { SharedType } from "./shared";',
+        'import { second } from "./shared";',
+      ].join("\n"),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+
+    expect(findDuplicateImports(sourceFile)).toEqual([
+      'fixture.ts(3,1): duplicate import "./shared" first imported at line 1',
+    ]);
+  });
+
   it("parses the checked-in baseline as valid JSON with a string files array", () => {
     const files = loadBaseline(baselineFile);
     expect(Array.isArray(files)).toBe(true);
