@@ -318,3 +318,6 @@ All docs live under [`docs/`](docs/).
 
 <!-- handsoff-issue-1581 -->
 - #1581: [Contract] Remove `get_charge_history_ttl` from the production interface
+
+<!-- handsoff-issue-1582 -->
+- #1582: [Contract] Replace `initialize` with a `__constructor` to close the deploy-to-init window
