@@ -1509,11 +1509,11 @@ fn test_merchant_grace_period_outside_bounds_is_rejected() {
 
     assert_eq!(
         client.try_set_merchant_grace_period(&merchant, &Some(59)),
-        Err(Ok(soroban_sdk::Error::from_contract_error(65)))
+        Err(Ok(soroban_sdk::Error::from_contract_error(73)))
     );
     assert_eq!(
         client.try_set_merchant_grace_period(&merchant, &Some(3601)),
-        Err(Ok(soroban_sdk::Error::from_contract_error(65)))
+        Err(Ok(soroban_sdk::Error::from_contract_error(73)))
     );
     assert_eq!(client.get_merchant_grace_period(&merchant), None);
 
@@ -1534,11 +1534,11 @@ fn test_grace_period_bounds_validation_rejects_inverted_and_oversized_ranges() {
 
     assert_eq!(
         client.try_set_grace_period_bounds(&3600, &60),
-        Err(Ok(soroban_sdk::Error::from_contract_error(64)))
+        Err(Ok(soroban_sdk::Error::from_contract_error(72)))
     );
     assert_eq!(
         client.try_set_grace_period_bounds(&0, &(u64::MAX / 2 + 1)),
-        Err(Ok(soroban_sdk::Error::from_contract_error(64)))
+        Err(Ok(soroban_sdk::Error::from_contract_error(72)))
     );
     assert_eq!(client.get_grace_period_bounds(), (0, u64::MAX / 2));
 }

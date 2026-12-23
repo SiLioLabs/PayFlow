@@ -3,12 +3,8 @@ use soroban_sdk::{contractevent, token, Address, Env, Vec};
 use crate::{
     check_and_update_global_volume,
     errors::{ContractError, ContractErrorExt},
-    fee, maintain_instance_ttl, prepare_subscription, DataKey, SubscribeParams, Subscription,
-    SUBSCRIPTION_TTL_LEDGERS,
-    check_and_update_global_volume, errors::ContractError, fee, maintain_instance_ttl,
-    prepare_subscription, DataKey, SubscribeParams, Subscription, SUBSCRIPTION_TTL_LEDGERS,
-    prepare_subscription, ByIdLastChargeRecord, DataKey, LastChargeRecord, SubscribeParams,
-    Subscription, SubscriptionTerms, SUBSCRIPTION_TTL_LEDGERS,
+    fee, maintain_instance_ttl, prepare_subscription, ByIdLastChargeRecord, DataKey,
+    LastChargeRecord, SubscribeParams, Subscription, SubscriptionTerms, SUBSCRIPTION_TTL_LEDGERS,
 };
 
 #[contractevent(topics = ["sub_id_created"])]
@@ -72,6 +68,59 @@ pub struct AdditionalSubscriptionCancelledWithRefund {
     pub amount: i128,
 }
 
+#[contractevent(topics = ["sub_id_amount_updated"])]
+pub struct AdditionalSubscriptionAmountUpdated {
+    #[topic]
+    pub user: Address,
+    #[topic]
+    pub id: u64,
+    pub old_amount: i128,
+    pub new_amount: i128,
+}
+
+#[contractevent(topics = ["sub_id_interval_updated"])]
+pub struct AdditionalSubscriptionIntervalUpdated {
+    #[topic]
+    pub user: Address,
+    #[topic]
+    pub id: u64,
+    pub old_interval: u64,
+    pub new_interval: u64,
+}
+
+#[contractevent(topics = ["sub_id_paused"])]
+pub struct AdditionalSubscriptionPaused {
+    #[topic]
+    pub user: Address,
+    #[topic]
+    pub id: u64,
+}
+
+#[contractevent(topics = ["sub_id_pause_until"])]
+pub struct AdditionalSubscriptionPauseUntil {
+    #[topic]
+    pub user: Address,
+    #[topic]
+    pub id: u64,
+    pub expiry: u64,
+}
+
+#[contractevent(topics = ["sub_id_resumed"])]
+pub struct AdditionalSubscriptionResumed {
+    #[topic]
+    pub user: Address,
+    #[topic]
+    pub id: u64,
+}
+
+#[contractevent(topics = ["sub_id_auto_resumed"])]
+pub struct AdditionalSubscriptionAutoResumed {
+    #[topic]
+    pub user: Address,
+    #[topic]
+    pub id: u64,
+}
+
 pub(super) fn key(env: &Env, user: &Address, id: u64) -> DataKey {
     if id == 0 {
         crate::storage::subscription_key(env, user)
@@ -99,8 +148,6 @@ pub(super) fn create(
 ) -> u64 {
     create_with_params(
         env,
-        &user,
-        &SubscribeParams {
         user,
         SubscribeParams {
             merchant,
@@ -113,7 +160,6 @@ pub(super) fn create(
             end_at: None,
             label: None,
         },
-    );
     )
 }
 
@@ -217,6 +263,7 @@ pub(super) fn bump(env: &Env, user: &Address, id: u64) {
             DataKey::SubscriptionMetaById(user.clone(), id),
             DataKey::LastChargeById(user.clone(), id),
             DataKey::ReferralRewardChargeCountById(user.clone(), id),
+            DataKey::PauseExpiryById(user.clone(), id),
         ] {
             if env.storage().persistent().has(&related) {
                 extend(env, &related);
@@ -245,6 +292,146 @@ pub(super) fn cancel(env: &Env, user: &Address, id: u64) {
     }
 }
 
+/// ID-aware amount setter mirroring `set_subscription_amount` for any ID.
+///
+/// Applies the same amount validation as the legacy slot and aborts with
+/// `NoSubscriptionFound` when the ID has no record.
+pub(super) fn set_amount(env: &Env, user: &Address, id: u64, new_amount: i128) {
+    crate::validation::require_valid_amount(env, new_amount);
+    let slot = key(env, user, id);
+    let mut sub: Subscription = env
+        .storage()
+        .persistent()
+        .get(&slot)
+        .unwrap_or_else(|| env.panic_with_error(ContractError::NoSubscriptionFound));
+    let old_amount = sub.amount;
+    sub.amount = new_amount;
+    env.storage().persistent().set(&slot, &sub);
+    bump(env, user, id);
+    AdditionalSubscriptionAmountUpdated {
+        user: user.clone(),
+        id,
+        old_amount,
+        new_amount,
+    }
+    .publish(env);
+}
+
+/// ID-aware interval setter mirroring `set_subscription_interval` for any ID.
+///
+/// Aborts with `NoSubscriptionFound` when the ID has no record, then applies
+/// the same interval validation as the legacy slot.
+pub(super) fn set_interval(env: &Env, user: &Address, id: u64, new_interval: u64) {
+    let slot = key(env, user, id);
+    let mut sub: Subscription = env
+        .storage()
+        .persistent()
+        .get(&slot)
+        .unwrap_or_else(|| env.panic_with_error(ContractError::NoSubscriptionFound));
+    crate::validation::require_valid_interval(env, new_interval);
+    let old_interval = sub.interval;
+    sub.interval = new_interval;
+    env.storage().persistent().set(&slot, &sub);
+    bump(env, user, id);
+    AdditionalSubscriptionIntervalUpdated {
+        user: user.clone(),
+        id,
+        old_interval,
+        new_interval,
+    }
+    .publish(env);
+}
+
+/// Pauses one subscription ID indefinitely, mirroring `pause` for the legacy
+/// slot including the `max_pause_seconds` cap.
+pub(super) fn pause(env: &Env, user: &Address, id: u64) {
+    crate::bump_instance_ttl(env);
+    user.require_auth();
+    let slot = key(env, user, id);
+    let mut sub: Subscription = env
+        .storage()
+        .persistent()
+        .get(&slot)
+        .unwrap_or_else(|| env.panic_with_error(ContractError::NoSubscriptionFound));
+    if !sub.active {
+        env.panic_with_error(ContractError::SubscriptionInactive);
+    }
+    sub.paused = true;
+    env.storage().persistent().set(&slot, &sub);
+    let now = env.ledger().timestamp();
+    let max = crate::get_max_pause_seconds(env);
+    let expiry = if max == 0 {
+        u64::MAX
+    } else {
+        now.saturating_add(max)
+    };
+    crate::storage::set_pause_expiry_by_id(env, user, id, expiry);
+    bump(env, user, id);
+    AdditionalSubscriptionPaused {
+        user: user.clone(),
+        id,
+    }
+    .publish(env);
+}
+
+/// Pauses one subscription ID until `expiry`, mirroring `pause_until`.
+pub(super) fn pause_until(env: &Env, user: &Address, id: u64, expiry: u64) {
+    crate::bump_instance_ttl(env);
+    user.require_auth();
+    let now = env.ledger().timestamp();
+    if expiry <= now {
+        env.panic_with_error(ContractError::InvalidPauseExpiry);
+    }
+    crate::enforce_max_pause(env, now, expiry);
+    let slot = key(env, user, id);
+    let mut sub: Subscription = env
+        .storage()
+        .persistent()
+        .get(&slot)
+        .unwrap_or_else(|| env.panic_with_error(ContractError::NoSubscriptionFound));
+    if !sub.active {
+        env.panic_with_error(ContractError::SubscriptionNotActive);
+    }
+    sub.paused = true;
+    env.storage().persistent().set(&slot, &sub);
+    crate::storage::set_pause_expiry_by_id(env, user, id, expiry);
+    bump(env, user, id);
+    AdditionalSubscriptionPauseUntil {
+        user: user.clone(),
+        id,
+        expiry,
+    }
+    .publish(env);
+}
+
+/// Resumes one paused subscription ID, mirroring `resume`.
+pub(super) fn resume(env: &Env, user: &Address, id: u64) {
+    crate::bump_instance_ttl(env);
+    user.require_auth();
+    let slot = key(env, user, id);
+    let mut sub: Subscription = env
+        .storage()
+        .persistent()
+        .get(&slot)
+        .unwrap_or_else(|| env.panic_with_error(ContractError::NoSubscriptionFound));
+    if crate::storage::is_cancelled(&sub) {
+        env.panic_with_error(ContractError::SubscriptionInactive);
+    }
+    if crate::grace::is_grace_lapsed(env, &sub) {
+        env.panic_with_error(ContractError::ResumeGraceLapsed);
+    }
+    sub.paused = false;
+    sub.active = true;
+    env.storage().persistent().set(&slot, &sub);
+    crate::storage::clear_pause_expiry_by_id(env, user, id);
+    bump(env, user, id);
+    AdditionalSubscriptionResumed {
+        user: user.clone(),
+        id,
+    }
+    .publish(env);
+}
+
 pub(super) fn settled_revenue(env: &Env, merchant: &Address, token: &Address) -> i128 {
     env.storage()
         .persistent()
@@ -264,17 +451,6 @@ pub(super) fn record_revenue(env: &Env, merchant: &Address, token: &Address, amo
     extend(env, &key);
 }
 
-pub(super) fn settle(
-    env: &Env,
-    user: &Address,
-    id: u64,
-    sub: &mut Subscription,
-    now: u64,
-    keeper: Option<&Address>,
-) {
-    // Checks-effects-interactions (issue #1434): plan the fee split, commit
-    // every state write, then transfer last.
-    let plan = fee::plan_subscription_charge(env, user, sub, keeper, false);
 pub(super) fn reverse_revenue(env: &Env, merchant: &Address, token: &Address, amount: i128) {
     if amount <= 0 {
         return;
@@ -358,12 +534,7 @@ pub(super) fn refund_last_charge(env: &Env, user: &Address, merchant: &Address, 
     token_client.transfer(merchant, user, &snapshot.charge.amount);
 }
 
-pub(super) fn cancel_and_refund_prorated(
-    env: &Env,
-    user: &Address,
-    merchant: &Address,
-    id: u64,
-) {
+pub(super) fn cancel_and_refund_prorated(env: &Env, user: &Address, merchant: &Address, id: u64) {
     crate::bump_instance_ttl(env);
     user.require_auth();
     merchant.require_auth();
@@ -413,10 +584,17 @@ pub(super) fn cancel_and_refund_prorated(
     token_client.transfer(merchant, user, &refund);
 }
 
-pub(super) fn settle(env: &Env, user: &Address, id: u64, sub: &mut Subscription, now: u64) {
+pub(super) fn settle(
+    env: &Env,
+    user: &Address,
+    id: u64,
+    sub: &mut Subscription,
+    now: u64,
+    keeper: Option<&Address>,
+) {
     // Checks-effects-interactions (issue #1434): plan the fee split, commit
     // every state write, then transfer last.
-    let mut plan = fee::plan_subscription_charge(env, user, sub, None, false);
+    let mut plan = fee::plan_subscription_charge(env, user, sub, keeper, false);
     let referral_reward = sub.referrer.as_ref().map_or(0, |referrer| {
         crate::referral::accrue_charge_reward_for_referrer(
             env,

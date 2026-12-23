@@ -585,11 +585,7 @@ pub fn publish_upgrade_cancelled(env: &Env) {
 /// working; the payload changes from `()` to `ContractPauseInfo` (reason,
 /// actor, timestamp). Consumers decoding the old unit payload see a new shape.
 pub fn publish_contract_paused(env: &Env, info: &ContractPauseInfo) {
-    publish_versioned(
-        env,
-        (Symbol::new(env, "contract_paused"),),
-        info.clone(),
-    );
+    publish_versioned(env, (Symbol::new(env, "contract_paused"),), info.clone());
 }
 
 pub fn publish_contract_unpaused(env: &Env) {
@@ -713,36 +709,6 @@ pub fn publish_merchant_unfrozen(env: &Env, merchant: &Address) {
     );
 }
 
-/// Payload for `merchant_profile_set`. Carries the merchant, display name,
-/// and off-chain metadata hash that were written.
-#[soroban_sdk::contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct MerchantProfileSetEventData {
-    pub merchant: Address,
-    pub name: String,
-    pub metadata_hash: String,
-    pub ledger_sequence: u32,
-}
-
-/// Publishes `merchant_profile_set(merchant)` with the new profile fields.
-pub fn publish_merchant_profile_set(
-    env: &Env,
-    merchant: &Address,
-    name: &String,
-    metadata_hash: &String,
-) {
-    publish_versioned(
-        env,
-        (Symbol::new(env, "merchant_profile_set"), merchant.clone()),
-        MerchantProfileSetEventData {
-            merchant: merchant.clone(),
-            name: name.clone(),
-            metadata_hash: metadata_hash.clone(),
-            ledger_sequence: env.ledger().sequence(),
-        },
-    );
-}
-
 pub fn publish_grace_period_proposed(env: &Env, seconds: u64) {
     publish_versioned(env, (Symbol::new(env, "grace_period_proposed"),), seconds);
 }
@@ -753,11 +719,7 @@ pub fn publish_grace_period_committed(env: &Env, seconds: u64) {
 
 /// Publishes `merchant_grace_period_set(merchant, seconds)` when a merchant
 /// sets or clears its grace period override (`None` clears it).
-pub fn publish_merchant_grace_period_set(
-    env: &Env,
-    merchant: &Address,
-    seconds: Option<u64>,
-) {
+pub fn publish_merchant_grace_period_set(env: &Env, merchant: &Address, seconds: Option<u64>) {
     publish_versioned(
         env,
         (

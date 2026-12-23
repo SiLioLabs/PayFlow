@@ -36,12 +36,7 @@ fn plan_setup() -> (Env, Address, Address, Address, Address) {
     (env, contract_id, token_addr, admin, merchant)
 }
 
-fn funded_user(
-    env: &Env,
-    contract_id: &Address,
-    token_addr: &Address,
-    allowance: i128,
-) -> Address {
+fn funded_user(env: &Env, contract_id: &Address, token_addr: &Address, allowance: i128) -> Address {
     let user = Address::generate(env);
     StellarAssetClient::new(env, token_addr).mint(&user, &allowance);
     TokenClient::new(env, token_addr).approve(&user, contract_id, &allowance, &200_000u32);
@@ -125,13 +120,7 @@ fn test_create_plan_validates_terms_and_merchant() {
 
     // The contract itself cannot be a merchant.
     assert_eq!(
-        client.try_create_plan(
-            &contract_id,
-            &PLAN_ID,
-            &AMOUNT,
-            &INTERVAL,
-            &token_addr
-        ),
+        client.try_create_plan(&contract_id, &PLAN_ID, &AMOUNT, &INTERVAL, &token_addr),
         Err(Ok(contract_err(32)))
     );
 
@@ -148,9 +137,7 @@ fn test_create_plan_validates_terms_and_merchant() {
     });
 
     // A frozen merchant cannot publish plans.
-    env.as_contract(&contract_id, || {
-        whitelist::freeze(&env, &merchant, None)
-    });
+    env.as_contract(&contract_id, || whitelist::freeze(&env, &merchant, None));
     assert_eq!(
         client.try_create_plan(&merchant, &PLAN_ID, &AMOUNT, &INTERVAL, &token_addr),
         Err(Ok(contract_err(22)))
@@ -164,7 +151,8 @@ fn test_plan_mutations_require_merchant_auth() {
     client.create_plan(&merchant, &PLAN_ID, &AMOUNT, &INTERVAL, &token_addr);
 
     env.mock_auths(&[]);
-    assert!(        client.try_create_plan(&merchant, &(PLAN_ID + 1), &AMOUNT, &INTERVAL, &token_addr)
+    assert!(client
+        .try_create_plan(&merchant, &(PLAN_ID + 1), &AMOUNT, &INTERVAL, &token_addr)
         .is_err());
     assert!(client
         .try_update_plan(&merchant, &PLAN_ID, &AMOUNT, &INTERVAL, &token_addr)
@@ -240,7 +228,12 @@ fn test_subscribe_to_plan_rejects_bad_plan_and_allowance() {
     // Allowance must cover the full plan amount.
     let poor_user = Address::generate(&env);
     StellarAssetClient::new(&env, &token_addr).mint(&poor_user, &AMOUNT);
-    TokenClient::new(&env, &token_addr).approve(&poor_user, &contract_id, &(AMOUNT - 1), &200_000u32);
+    TokenClient::new(&env, &token_addr).approve(
+        &poor_user,
+        &contract_id,
+        &(AMOUNT - 1),
+        &200_000u32,
+    );
     assert_eq!(
         client.try_subscribe_to_plan(&poor_user, &merchant, &PLAN_ID),
         Err(Ok(contract_err(8)))
@@ -248,28 +241,20 @@ fn test_subscribe_to_plan_rejects_bad_plan_and_allowance() {
     assert!(client.get_subscription(&poor_user).is_none());
 
     // A merchant frozen after publishing still cannot take subscribers.
-    env.as_contract(&contract_id, || {
-        whitelist::freeze(&env, &merchant, None)
-    });
+    env.as_contract(&contract_id, || whitelist::freeze(&env, &merchant, None));
     assert_eq!(
         client.try_subscribe_to_plan(&user, &merchant, &PLAN_ID),
         Err(Ok(contract_err(22)))
     );
-    env.as_contract(&contract_id, || {
-        whitelist::unfreeze(&env, &merchant)
-    });
+    env.as_contract(&contract_id, || whitelist::unfreeze(&env, &merchant));
 
     // Contract pause blocks new plan subscriptions.
-    env.as_contract(&contract_id, || {
-        storage::set_contract_paused(&env, true)
-    });
+    env.as_contract(&contract_id, || storage::set_contract_paused(&env, true));
     assert_eq!(
         client.try_subscribe_to_plan(&user, &merchant, &PLAN_ID),
         Err(Ok(contract_err(18)))
     );
-    env.as_contract(&contract_id, || {
-        storage::set_contract_paused(&env, false)
-    });
+    env.as_contract(&contract_id, || storage::set_contract_paused(&env, false));
 
     client.subscribe_to_plan(&user, &merchant, &PLAN_ID);
     assert_eq!(client.get_subscription(&user).unwrap().amount, AMOUNT);
@@ -297,13 +282,7 @@ fn test_update_plan_does_not_change_existing_subscriber() {
     let new_amount = AMOUNT * 3;
     let new_interval = INTERVAL * 2;
     advance_to(&env, START + 1);
-    let updated = client.update_plan(
-        &merchant,
-        &PLAN_ID,
-        &new_amount,
-        &new_interval,
-        &new_token,
-    );
+    let updated = client.update_plan(&merchant, &PLAN_ID, &new_amount, &new_interval, &new_token);
     assert_eq!(updated.version, 2);
     assert_eq!(updated.amount, new_amount);
     assert_eq!(updated.interval, new_interval);
@@ -401,7 +380,10 @@ fn test_deprecate_plan_blocks_new_subscribers_but_keeps_existing_ones() {
     // Existing subscriber keeps charging normally.
     advance_to(&env, START + INTERVAL);
     client.charge(&existing);
-    assert_eq!(TokenClient::new(&env, &token_addr).balance(&merchant), AMOUNT);
+    assert_eq!(
+        TokenClient::new(&env, &token_addr).balance(&merchant),
+        AMOUNT
+    );
 
     // Deprecation is idempotent and does not touch updated_at again.
     advance_to(&env, START + INTERVAL + 10);

@@ -6,7 +6,7 @@ This document provides a complete reference for all events emitted by the FlowPa
 
 > **Catalog version:** Synchronized with `contract/src/events.rs` and `contract/src/multi_subscription.rs` as of 2026-12-21. Every event emitted by the contract is documented below.
 >
-> **Schema version markers:** Most `events.rs` helpers call `publish_versioned()`, which appends a trailing `"v2"` topic. `charged` appends `"v3"`. Five legacy/unversioned helpers (`refunded`, `charge_skipped`, `keeper_tip_bps_set`, `keeper_tip`, and `migration_progress`) append no marker. Events in `multi_subscription.rs` (`sub_id_created`, `sub_id_cancelled`, `sub_id_paid`, `sub_id_completed`, `sub_id_refunded`, `sub_id_cancelled_refund`) use Soroban `#[contractevent]` encoding.
+> **Schema version markers:** Most `events.rs` helpers call `publish_versioned()`, which appends a trailing `"v2"` topic. `charged` appends `"v3"`. Five legacy/unversioned helpers (`refunded`, `charge_skipped`, `keeper_tip_bps_set`, `keeper_tip`, and `migration_progress`) append no marker. Events in `multi_subscription.rs` (`sub_id_created`, `sub_id_cancelled`, `sub_id_paid`, `sub_id_completed`, `sub_id_refunded`, `sub_id_cancelled_refund`, `sub_id_amount_updated`, `sub_id_interval_updated`, `sub_id_paused`, `sub_id_pause_until`, `sub_id_resumed`, `sub_id_auto_resumed`) use Soroban `#[contractevent]` encoding.
 
 ## Permanent abbreviated topics
 
@@ -327,7 +327,7 @@ Events related to subscription lifecycle transitions.
 
 ### sub_id_cancelled_refund
 
-- **Trigger**: `cancel_subscription_and_refund_prorated()` successfully cancels one ID.
+- **Trigger**: `cancel_and_refund_prorated_by_id()` successfully cancels one ID.
 - **Topic keys**: `["sub_id_cancelled_refund", user, id]`
 - **Payload schema**: `{ amount: i128 }`
 
@@ -349,6 +349,105 @@ Events related to subscription lifecycle transitions.
   {
     "topic": ["sub_id_cancelled", "GABC...XYZ", 1],
     "data": null
+  }
+  ```
+
+### sub_id_amount_updated
+
+- **Trigger**: `set_subscription_amount_by_id()` (`#[contractevent]` in `contract/src/multi_subscription.rs`)
+- **Topic keys**: `["sub_id_amount_updated", user, id]`
+- **Payload schema**:
+  ```rust
+  pub struct AdditionalSubscriptionAmountUpdated {
+      #[topic]
+      pub user: Address,
+      #[topic]
+      pub id: u64,
+      pub old_amount: i128,
+      pub new_amount: i128,
+  }
+  ```
+- **JSON example**:
+  ```json
+  {
+    "topic": ["sub_id_amount_updated", "GABC...XYZ", 1],
+    "data": {
+      "old_amount": 1000000,
+      "new_amount": 2000000
+    }
+  }
+  ```
+
+### sub_id_interval_updated
+
+- **Trigger**: `set_subscription_interval_by_id()` (`#[contractevent]` in `contract/src/multi_subscription.rs`)
+- **Topic keys**: `["sub_id_interval_updated", user, id]`
+- **Payload schema**:
+  ```rust
+  pub struct AdditionalSubscriptionIntervalUpdated {
+      #[topic]
+      pub user: Address,
+      #[topic]
+      pub id: u64,
+      pub old_interval: u64,
+      pub new_interval: u64,
+  }
+  ```
+
+### sub_id_paused
+
+- **Trigger**: `pause_subscription()` (`#[contractevent]` in `contract/src/multi_subscription.rs`)
+- **Topic keys**: `["sub_id_paused", user, id]`
+- **Payload schema**:
+  ```rust
+  pub struct AdditionalSubscriptionPaused {
+      #[topic]
+      pub user: Address,
+      #[topic]
+      pub id: u64,
+  }
+  ```
+
+### sub_id_pause_until
+
+- **Trigger**: `pause_subscription_until()` (`#[contractevent]` in `contract/src/multi_subscription.rs`)
+- **Topic keys**: `["sub_id_pause_until", user, id]`
+- **Payload schema**:
+  ```rust
+  pub struct AdditionalSubscriptionPauseUntil {
+      #[topic]
+      pub user: Address,
+      #[topic]
+      pub id: u64,
+      pub expiry: u64,
+  }
+  ```
+
+### sub_id_resumed
+
+- **Trigger**: `resume_subscription()` (`#[contractevent]` in `contract/src/multi_subscription.rs`)
+- **Topic keys**: `["sub_id_resumed", user, id]`
+- **Payload schema**:
+  ```rust
+  pub struct AdditionalSubscriptionResumed {
+      #[topic]
+      pub user: Address,
+      #[topic]
+      pub id: u64,
+  }
+  ```
+
+### sub_id_auto_resumed
+
+- **Trigger**: `charge_subscription()` / `batch_charge_subscriptions()` auto-resumes a bounded per-ID pause once `expiry` is reached (`#[contractevent]` in `contract/src/multi_subscription.rs`)
+- **Topic keys**: `["sub_id_auto_resumed", user, id]`
+- **Payload schema**:
+  ```rust
+  pub struct AdditionalSubscriptionAutoResumed {
+      #[topic]
+      pub user: Address,
+      #[topic]
+      pub id: u64,
   }
   ```
 
@@ -626,7 +725,7 @@ Events emitted by the merchant-defined plan entrypoints (`contract/src/plans.rs`
 ### plan_created
 
 - **Trigger**: `create_plan()`
-- **Topic keys**: `["plan_created", merchant_address, plan_id]`
+- **Topic keys**: `["plan_created", merchant, plan_id]` (the plan owner `merchant` is also a struct field)
 - **Payload schema**:
   ```rust
   {
@@ -640,7 +739,7 @@ Events emitted by the merchant-defined plan entrypoints (`contract/src/plans.rs`
 ### plan_updated
 
 - **Trigger**: `update_plan()`
-- **Topic keys**: `["plan_updated", merchant_address, plan_id]`
+- **Topic keys**: `["plan_updated", merchant, plan_id]` (the plan owner `merchant` is also a struct field)
 - **Payload schema**:
   ```rust
   {
@@ -654,13 +753,13 @@ Events emitted by the merchant-defined plan entrypoints (`contract/src/plans.rs`
 ### plan_deprecated
 
 - **Trigger**: `deprecate_plan()` (first call only)
-- **Topic keys**: `["plan_deprecated", merchant_address, plan_id]`
+- **Topic keys**: `["plan_deprecated", merchant, plan_id]` (the plan owner `merchant` is also a struct field)
 - **Payload schema**: `()`
 
 ### plan_subscribed
 
 - **Trigger**: `subscribe_to_plan()`, after the standard `subscribed` event
-- **Topic keys**: `["plan_subscribed", user_address]`
+- **Topic keys**: `["plan_subscribed", user]` (the subscribing `user` is also a struct field)
 - **Payload schema**:
   ```rust
   {

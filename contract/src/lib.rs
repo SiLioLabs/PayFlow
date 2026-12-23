@@ -12,7 +12,6 @@ extern crate std;
 // - `spending_limit.rs`: Daily pay-per-use spending limits.
 
 mod admin;
-mod admin_api;
 mod batch;
 #[cfg(feature = "bench")]
 #[path = "test/bench.rs"]
@@ -24,23 +23,19 @@ mod events;
 mod fee;
 mod grace;
 mod limits;
-mod merchant_api;
 mod merchant_stats;
 mod migration;
-mod migration_api;
 mod min_amount;
 mod min_interval;
 mod multi_subscription;
 mod plans;
 mod referral;
-mod referral_api;
 #[cfg(test)]
 #[path = "test/scenario.rs"]
 mod scenario;
 mod spending_limit;
 mod storage;
 mod subscriber_scan;
-mod subscription_api;
 mod subscription_count;
 mod subscription_history;
 mod subscription_metadata;
@@ -72,7 +67,7 @@ mod views;
 mod whitelist;
 
 use crate::errors::ContractError;
-use soroban_sdk::{contract, Address, Env, String, Symbol};
+use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, String, Symbol, Vec};
 
 pub use batch::CancelResult;
 pub use batch::ChargeResult;
@@ -236,7 +231,7 @@ impl FlowPay {
                 None => ChargeResult::NoSubscription,
                 Some(mut sub) => {
                     let grace_period = grace::get_effective_grace_period(&env, &sub.merchant);
-                    if sub.paused && charge_exec::try_auto_resume(&env, &user, &mut sub, now) {
+                    if sub.paused && charge_exec::try_auto_resume(&env, &user, 0, &mut sub, now) {
                         // Auto-resumed — fall through to allowance check below.
                         // Re-run precheck on the now-active sub to be safe, then
                         // mirror the same allowance check as the live batch path.
@@ -422,10 +417,10 @@ impl FlowPay {
     }
 
     /// Publishes a fixed subscription plan for `merchant` under `plan_id`.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from `merchant`.
+    //
+    // # Auth
+    //
+    // Requires authorization from `merchant`.
     pub fn create_plan(
         env: Env,
         merchant: Address,
@@ -439,10 +434,10 @@ impl FlowPay {
 
     /// Replaces an active plan's terms and increments its version. Existing
     /// subscribers keep the terms and version they subscribed under.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from `merchant`.
+    //
+    // # Auth
+    //
+    // Requires authorization from `merchant`.
     pub fn update_plan(
         env: Env,
         merchant: Address,
@@ -456,10 +451,10 @@ impl FlowPay {
 
     /// Stops new subscribers from joining a plan. Existing subscriptions stay
     /// active and chargeable. A deprecated plan cannot be updated.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from `merchant`.
+    //
+    // # Auth
+    //
+    // Requires authorization from `merchant`.
     pub fn deprecate_plan(env: Env, merchant: Address, plan_id: u64) {
         plans::deprecate_plan(&env, merchant, plan_id);
     }
@@ -478,10 +473,10 @@ impl FlowPay {
 
     /// Subscribes `user` to a merchant's plan using the contract's stored
     /// terms. Later plan updates do not change this subscription.
-    ///
-    /// # Auth
-    ///
-    /// Requires authorization from `user`.
+    //
+    // # Auth
+    //
+    // Requires authorization from `user`.
     pub fn subscribe_to_plan(env: Env, user: Address, merchant: Address, plan_id: u64) {
         let plan = plans::get_plan_for_subscribe(&env, &merchant, plan_id);
         if plan.deprecated {
@@ -490,12 +485,17 @@ impl FlowPay {
         let sub = prepare_subscription(
             &env,
             &user,
-            merchant,
-            plan.amount,
-            plan.interval,
-            plan.token.clone(),
-            None,
-            None,
+            &SubscribeParams {
+                merchant,
+                amount: plan.amount,
+                interval: plan.interval,
+                token: plan.token.clone(),
+                trial_period: None,
+                referrer: None,
+                max_cycles: None,
+                end_at: None,
+                label: None,
+            },
         );
         store_subscription(&env, &user, sub, None, None, None);
         plans::set_binding(
@@ -591,22 +591,12 @@ impl FlowPay {
     }
 
     /// Cancels one subscription ID and returns its unused-period refund.
-    pub fn cancel_subscription_and_refund_prorated(
-        env: Env,
-        user: Address,
-        merchant: Address,
-        id: u64,
-    ) {
+    pub fn cancel_and_refund_prorated_by_id(env: Env, user: Address, merchant: Address, id: u64) {
         multi_subscription::cancel_and_refund_prorated(&env, &user, &merchant, id);
     }
 
     /// Reverses the latest scheduled charge for one subscription ID.
-    pub fn refund_last_charge_by_id(
-        env: Env,
-        user: Address,
-        merchant: Address,
-        id: u64,
-    ) {
+    pub fn refund_last_charge_by_id(env: Env, user: Address, merchant: Address, id: u64) {
         if id == 0 {
             Self::refund_last_charge(env, user, merchant);
         } else {
@@ -622,11 +612,7 @@ impl FlowPay {
         storage::get_subscription_terms_by_id(&env, &user, id)
     }
 
-    pub fn get_subscription_metadata_by_id(
-        env: Env,
-        user: Address,
-        id: u64,
-    ) -> Option<String> {
+    pub fn get_subscription_metadata_by_id(env: Env, user: Address, id: u64) -> Option<String> {
         multi_subscription::metadata(&env, &user, id)
     }
 
@@ -1316,6 +1302,85 @@ impl FlowPay {
         events::publish_resumed(&env, &user);
     }
 
+    /// Pauses one subscription ID indefinitely.
+    //
+    // Mirrors [`pause`] for additional IDs: the pause is bounded by the
+    // admin-configured `max_pause_seconds` cap when one is set.
+    //
+    // # Auth
+    //
+    // Requires authorization from `user`.
+    //
+    // # Errors
+    //
+    // Panics if no subscription exists for `(user, id)` or it is inactive.
+    //
+    // # Side Effects
+    //
+    // Sets `paused = true`, stores the per-ID pause expiry, refreshes TTLs, and
+    // emits `sub_id_paused` carrying the subscription `id`.
+    pub fn pause_subscription(env: Env, user: Address, id: u64) {
+        if id == 0 {
+            Self::pause(env, user);
+        } else {
+            multi_subscription::pause(&env, &user, id);
+        }
+    }
+
+    /// Pauses one subscription ID until a specific expiry timestamp.
+    //
+    // Mirrors [`pause_until`] for additional IDs: the subscription auto-resumes
+    // via `charge_subscription` or `batch_charge_subscriptions` once the ledger
+    // timestamp reaches `expiry`, and the admin-configured `max_pause_seconds`
+    // cap is enforced.
+    //
+    // # Auth
+    //
+    // Requires authorization from `user`.
+    //
+    // # Errors
+    //
+    // Panics if no subscription exists for `(user, id)`, it is inactive, or
+    // `expiry` is not strictly in the future (`InvalidPauseExpiry`).
+    //
+    // # Side Effects
+    //
+    // Sets `paused = true`, stores the per-ID pause expiry, refreshes TTLs, and
+    // emits `sub_id_pause_until` carrying the subscription `id`.
+    pub fn pause_subscription_until(env: Env, user: Address, id: u64, expiry: u64) {
+        if id == 0 {
+            Self::pause_until(env, user, expiry);
+        } else {
+            multi_subscription::pause_until(&env, &user, id, expiry);
+        }
+    }
+
+    /// Resumes one paused subscription ID.
+    //
+    // Mirrors [`resume`] for additional IDs, including the grace-lapse guard.
+    //
+    // # Auth
+    //
+    // Requires authorization from `user`.
+    //
+    // # Errors
+    //
+    // - `NoSubscriptionFound`: No subscription exists for `(user, id)`.
+    // - `SubscriptionInactive`: Subscription is cancelled (`active == false`).
+    // - `ResumeGraceLapsed` (code 43): Grace period has elapsed; use `cancel` or `re-subscribe`.
+    //
+    // # Side Effects
+    //
+    // Clears the subscription `paused` flag and per-ID pause expiry, refreshes
+    // TTLs, and emits `sub_id_resumed` carrying the subscription `id`.
+    pub fn resume_subscription(env: Env, user: Address, id: u64) {
+        if id == 0 {
+            Self::resume(env, user);
+        } else {
+            multi_subscription::resume(&env, &user, id);
+        }
+    }
+
     /// Batch-pauses subscriptions for a list of user addresses.
     //
     // Admin-only emergency tool to freeze groups of related accounts in a
@@ -1489,12 +1554,7 @@ impl FlowPay {
     }
 
     /// Returns the required SAC allowance for a specific subscription ID.
-    pub fn get_required_allowance_by_id(
-        env: Env,
-        user: Address,
-        id: u64,
-        cycles: u32,
-    ) -> i128 {
+    pub fn get_required_allowance_by_id(env: Env, user: Address, id: u64, cycles: u32) -> i128 {
         views::get_required_allowance_by_id(&env, &user, id, cycles)
     }
 
@@ -1703,6 +1763,72 @@ impl FlowPay {
         extend_subscription_ttl(&env, &user);
 
         events::publish_subscription_interval_updated(&env, &user, old_interval, new_interval);
+    }
+
+    /// Updates the recurring charge amount for one subscription ID.
+    //
+    // # Parameters
+    //
+    // - `user`: Subscriber whose subscription amount should be adjusted.
+    // - `id`: Subscription ID to adjust. `0` targets the legacy slot; other
+    //   IDs target `subscribe_additional` records.
+    // - `new_amount`: Replacement amount for future charges. Must be positive
+    //   and must not exceed `MAX_SUBSCRIPTION_AMOUNT`.
+    //
+    // # Auth
+    //
+    // Requires authorization from the contract admin.
+    //
+    // # Errors
+    //
+    // Panics if the contract is paused, no subscription exists for `(user, id)`,
+    // or `new_amount` fails amount validation.
+    //
+    // # Side Effects
+    //
+    // Overwrites the subscription's `amount` field, refreshes its TTL, and
+    // emits `sub_id_amount_updated` carrying the subscription `id`.
+    pub fn set_subscription_amount_by_id(env: Env, user: Address, id: u64, new_amount: i128) {
+        if id == 0 {
+            Self::set_subscription_amount(env, user, new_amount);
+        } else {
+            ensure_contract_not_paused(&env);
+            admin::require_admin(&env);
+            multi_subscription::set_amount(&env, &user, id, new_amount);
+        }
+    }
+
+    /// Updates the billing interval for one subscription ID.
+    //
+    // # Parameters
+    //
+    // - `user`: Subscriber whose subscription interval should be adjusted.
+    // - `id`: Subscription ID to adjust. `0` targets the legacy slot; other
+    //   IDs target `subscribe_additional` records.
+    // - `new_interval`: Replacement interval in seconds. Must be strictly
+    //   greater than zero.
+    //
+    // # Auth
+    //
+    // Requires authorization from the contract admin.
+    //
+    // # Errors
+    //
+    // Panics if the contract is paused, no subscription exists for `(user, id)`,
+    // or `new_interval` is zero (`ContractError::IntervalTooShort`).
+    //
+    // # Side Effects
+    //
+    // Overwrites the subscription's `interval` field, refreshes its TTL, and
+    // emits `sub_id_interval_updated` carrying the subscription `id`.
+    pub fn set_subscription_interval_by_id(env: Env, user: Address, id: u64, new_interval: u64) {
+        if id == 0 {
+            Self::set_subscription_interval(env, user, new_interval);
+        } else {
+            ensure_contract_not_paused(&env);
+            admin::require_admin(&env);
+            multi_subscription::set_interval(&env, &user, id, new_interval);
+        }
     }
 
     /// Sets the minimum allowed subscription interval in seconds.
@@ -1945,12 +2071,7 @@ impl FlowPay {
     /// # Side Effects
     ///
     /// Stores the profile, refreshes its TTL, and emits `merchant_profile_set`.
-    pub fn set_merchant_profile(
-        env: Env,
-        merchant: Address,
-        name: String,
-        metadata_hash: String,
-    ) {
+    pub fn set_merchant_profile(env: Env, merchant: Address, name: String, metadata_hash: String) {
         bump_instance_ttl(&env);
         merchant.require_auth();
         whitelist::set_merchant_profile(&env, &merchant, name, metadata_hash);
@@ -2414,11 +2535,7 @@ impl FlowPay {
     }
 
     /// Returns a composite health report for a specific subscription ID.
-    pub fn get_subscription_health_by_id(
-        env: Env,
-        user: Address,
-        id: u64,
-    ) -> SubscriptionHealth {
+    pub fn get_subscription_health_by_id(env: Env, user: Address, id: u64) -> SubscriptionHealth {
         views::get_subscription_health_by_id(&env, &user, id)
     }
 
@@ -3184,28 +3301,6 @@ fn pay_per_use_inner(env: &Env, user: Address, amount: i128, recipient: Option<A
     fee::settle_pay_per_use(env, &user, &sub.token, &recipient, &plan);
 }
 
-fn subscribe_inner(
-    env: &Env,
-    user: Address,
-    merchant: Address,
-    amount: i128,
-    interval: u64,
-    token: Address,
-    trial_period: Option<u64>,
-    referrer: Option<Address>,
-    max_cycles: Option<u32>,
-    end_at: Option<u64>,
-) {
-    let sub = prepare_subscription(
-        env,
-        &user,
-        merchant,
-        amount,
-        interval,
-        token,
-        trial_period,
-        referrer.clone(),
-    );
 fn subscribe_inner(env: &Env, user: Address, params: SubscribeParams) {
     if params.label.as_ref().is_some_and(|label| label.len() > 64) {
         env.panic_with_error(ContractError::MetadataLabelTooLong);
@@ -3218,7 +3313,17 @@ fn subscribe_inner(env: &Env, user: Address, params: SubscribeParams) {
     // preflight). Repeating them here re-ran `require_auth` in the same frame,
     // which the host rejects with `Error(Auth, ExistingValue)`, and duplicated
     // both the token allowance call and the auth check.
-    store_subscription(env, &user, sub, referrer, max_cycles, end_at);
+    store_subscription(
+        env,
+        &user,
+        sub,
+        params.referrer,
+        params.max_cycles,
+        params.end_at,
+    );
+    if let Some(label) = params.label {
+        let _ = subscription_metadata::set_metadata(env, &user, label);
+    }
 }
 
 /// Persists a prepared subscription in the primary (ID 0) slot and updates
@@ -3238,12 +3343,11 @@ fn store_subscription(
     let merchant = &sub.merchant;
 
     let now = env.ledger().timestamp();
-    if params.max_cycles == Some(0) || params.end_at.is_some_and(|end| end <= now) {
+    if max_cycles == Some(0) || end_at.is_some_and(|end| end <= now) {
         env.panic_with_error(crate::errors::ContractErrorExt::InvalidEndCondition);
     }
+
     if sub.trial_duration > 0 {
-    let trial_duration = params.trial_period.unwrap_or(0);
-    if trial_duration > 0 {
         // Marked used here, at grant time — not on trial completion — so a
         // cancel followed by re-subscribing with a new trial_period cannot
         // reset eligibility and grant unlimited free trials.
@@ -3268,11 +3372,7 @@ fn store_subscription(
         // sub.active required here: paused subscriptions must not be charged/acted upon —
         // decrement the old merchant's count only when switching from an active subscription.
         if existing_sub.active && &existing_sub.merchant != merchant {
-            merchant_stats::decrement_subscriber_count_with_user(
-                env,
-                &existing_sub.merchant,
-                user,
-            );
+            merchant_stats::decrement_subscriber_count_with_user(env, &existing_sub.merchant, user);
         }
     }
 
@@ -3290,17 +3390,6 @@ fn store_subscription(
             &SubscriptionTerms {
                 max_cycles,
                 end_at,
-        .set(&storage::subscription_key(env, &user), &sub);
-
-    // Every subscribe replaces the end conditions: a plain `subscribe` after a
-    // fixed-term one must not inherit the old cycle count or end date.
-    if params.max_cycles.is_some() || params.end_at.is_some() {
-        storage::set_subscription_terms(
-            env,
-            &user,
-            &SubscriptionTerms {
-                max_cycles: params.max_cycles,
-                end_at: params.end_at,
                 charges_made: 0,
             },
         );
@@ -3315,7 +3404,7 @@ fn store_subscription(
         subscription_count::append_subscriber_index(env, user);
     }
     referral::store_referral(env, user, &referrer);
-    referral::store_referral(env, &user, &params.referrer);
+
     // Mirrors the decrement above: increment for a brand-new (or previously
     // inactive) subscription, or when the user switched merchants. A
     // same-merchant re-subscribe of an active subscription is skipped so
@@ -3326,16 +3415,7 @@ fn store_subscription(
     events::publish_subscribed(env, user, &sub);
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_subscription(
-    events::publish_subscribed(env, &user, &sub);
-
-    if let Some(label) = params.label {
-        let _ = subscription_metadata::set_metadata(env, &user, label);
-    }
-}
-
-fn prepare_subscription(
     env: &Env,
     user: &Address,
     params: &SubscribeParams,
@@ -3520,7 +3600,7 @@ fn charge_inner(env: Env, user: Address, keeper: Option<Address>, id: u64) {
     let now = env.ledger().timestamp();
 
     if sub.paused {
-        if id == 0 && charge_exec::try_auto_resume(&env, &user, &mut sub, now) {
+        if charge_exec::try_auto_resume(&env, &user, id, &mut sub, now) {
             // Auto-resumed; fall through to charge immediately
         } else {
             env.panic_with_error(ContractError::SubscriptionPaused);

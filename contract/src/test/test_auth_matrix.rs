@@ -105,9 +105,7 @@ impl OuterFailure for ContractError {
     }
 }
 
-fn classify<T, E, O>(
-    res: Result<Result<T, E>, Result<O, soroban_sdk::InvokeError>>,
-) -> Outcome
+fn classify<T, E, O>(res: Result<Result<T, E>, Result<O, soroban_sdk::InvokeError>>) -> Outcome
 where
     O: OuterFailure,
 {
@@ -152,6 +150,25 @@ fn prepare_stale_subscriber(w: &World) {
         sub.active = false;
         w.env.storage().persistent().set(&key, &sub);
     });
+}
+
+/// Publishes plan ID 1 for the merchant so plan-mutating rows have a target.
+fn prepare_plan(w: &World) {
+    let client = FlowPayClient::new(&w.env, &w.contract_id);
+    client.create_plan(&w.merchant, &1u64, &AMOUNT, &INTERVAL, &w.token_addr);
+}
+
+/// Runs the ID-1 subscription's first due charge so the refund rows have a
+/// last-charge record and the merchant a balance to refund from.
+fn prepare_charged_id1(w: &World) {
+    let client = FlowPayClient::new(&w.env, &w.contract_id);
+    client.charge_subscription(&w.user, &1u64);
+}
+
+/// Pauses the ID-1 subscription so the resume row has something to resume.
+fn prepare_paused_id1(w: &World) {
+    let client = FlowPayClient::new(&w.env, &w.contract_id);
+    client.pause_subscription(&w.user, &1u64);
 }
 
 fn no_subinvokes(_w: &World) -> std::vec::Vec<SubInvokeSpec> {
@@ -347,8 +364,7 @@ fn matrix() -> std::vec::Vec<Row> {
             no_prepare,
             |w| (w.token_addr.clone(), w.admin.clone()).into_val(&w.env),
             |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id)
-                    .try_initialize(&w.token_addr, &w.admin)
+                FlowPayClient::new(&w.env, &w.contract_id).try_initialize(&w.token_addr, &w.admin)
             )
         ),
         row!(
@@ -406,17 +422,15 @@ fn matrix() -> std::vec::Vec<Row> {
                 None::<Address>,
             )
                 .into_val(&w.env),
-            |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id).try_subscribe(
-                    &w.user,
-                    &w.merchant,
-                    &AMOUNT,
-                    &INTERVAL,
-                    &w.token_addr,
-                    &None,
-                    &None,
-                )
-            )
+            |w| classify(FlowPayClient::new(&w.env, &w.contract_id).try_subscribe(
+                &w.user,
+                &w.merchant,
+                &AMOUNT,
+                &INTERVAL,
+                &w.token_addr,
+                &None,
+                &None,
+            ))
         ),
         row!(
             "subscribe_with_metadata",
@@ -518,8 +532,7 @@ fn matrix() -> std::vec::Vec<Row> {
             no_prepare,
             |w| (w.user.clone(), 1u64).into_val(&w.env),
             |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id)
-                    .try_charge_subscription(&w.user, &1u64)
+                FlowPayClient::new(&w.env, &w.contract_id).try_charge_subscription(&w.user, &1u64)
             )
         ),
         row!(
@@ -529,8 +542,11 @@ fn matrix() -> std::vec::Vec<Row> {
             no_prepare,
             |w| (w.user.clone(), 1u64, PAY_PER_USE_AMOUNT).into_val(&w.env),
             |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id)
-                    .try_pay_per_use_subscription(&w.user, &1u64, &PAY_PER_USE_AMOUNT)
+                FlowPayClient::new(&w.env, &w.contract_id).try_pay_per_use_subscription(
+                    &w.user,
+                    &1u64,
+                    &PAY_PER_USE_AMOUNT
+                )
             )
         ),
         row!(
@@ -540,8 +556,7 @@ fn matrix() -> std::vec::Vec<Row> {
             no_prepare,
             |w| (w.user.clone(), 1u64).into_val(&w.env),
             |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id)
-                    .try_cancel_subscription(&w.user, &1u64)
+                FlowPayClient::new(&w.env, &w.contract_id).try_cancel_subscription(&w.user, &1u64)
             )
         ),
         row!(
@@ -562,8 +577,7 @@ fn matrix() -> std::vec::Vec<Row> {
             prepare_due,
             |w| (w.user.clone(), w.keeper.clone()).into_val(&w.env),
             |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id)
-                    .try_charge_with_tip(&w.user, &w.keeper)
+                FlowPayClient::new(&w.env, &w.contract_id).try_charge_with_tip(&w.user, &w.keeper)
             )
         ),
         row!(
@@ -583,8 +597,7 @@ fn matrix() -> std::vec::Vec<Row> {
             no_prepare,
             |w| (w.user.clone(),).into_val(&w.env),
             |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id)
-                    .try_extend_subscription_ttl(&w.user)
+                FlowPayClient::new(&w.env, &w.contract_id).try_extend_subscription_ttl(&w.user)
             )
         ),
         row!(
@@ -593,9 +606,7 @@ fn matrix() -> std::vec::Vec<Row> {
             r,
             no_prepare,
             |w| (w.user.clone(),).into_val(&w.env),
-            |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id).try_bump_subscription(&w.user)
-            )
+            |w| classify(FlowPayClient::new(&w.env, &w.contract_id).try_bump_subscription(&w.user))
         ),
         row!(
             "batch_extend_subscription_ttl",
@@ -624,12 +635,7 @@ fn matrix() -> std::vec::Vec<Row> {
             Signer::User,
             r,
             no_prepare,
-            |w| (
-                w.user.clone(),
-                PAY_PER_USE_AMOUNT,
-                w.recipient.clone(),
-            )
-                .into_val(&w.env),
+            |w| (w.user.clone(), PAY_PER_USE_AMOUNT, w.recipient.clone(),).into_val(&w.env),
             |w| classify(
                 FlowPayClient::new(&w.env, &w.contract_id).try_pay_per_use_to(
                     &w.user,
@@ -700,9 +706,7 @@ fn matrix() -> std::vec::Vec<Row> {
             r,
             no_prepare,
             |w| (w.user.clone(),).into_val(&w.env),
-            |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id).try_skip_next_charge(&w.user)
-            )
+            |w| classify(FlowPayClient::new(&w.env, &w.contract_id).try_skip_next_charge(&w.user))
         ),
         row!(
             "pause",
@@ -717,16 +721,11 @@ fn matrix() -> std::vec::Vec<Row> {
             Signer::User,
             r,
             no_prepare,
-            |w| (
-                w.user.clone(),
-                w.env.ledger().timestamp() + 3_600,
-            )
-                .into_val(&w.env),
+            |w| (w.user.clone(), w.env.ledger().timestamp() + 3_600,).into_val(&w.env),
             |w| {
                 let expiry = w.env.ledger().timestamp() + 3_600;
                 classify(
-                    FlowPayClient::new(&w.env, &w.contract_id)
-                        .try_pause_until(&w.user, &expiry),
+                    FlowPayClient::new(&w.env, &w.contract_id).try_pause_until(&w.user, &expiry),
                 )
             }
         ),
@@ -793,9 +792,7 @@ fn matrix() -> std::vec::Vec<Row> {
             r,
             no_prepare,
             |w| Vec::new(&w.env),
-            |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id).try_cancel_pending_upgrade()
-            )
+            |w| classify(FlowPayClient::new(&w.env, &w.contract_id).try_cancel_pending_upgrade())
         ),
         row!(
             "commit_upgrade",
@@ -829,9 +826,7 @@ fn matrix() -> std::vec::Vec<Row> {
             r,
             no_prepare,
             |w| Vec::new(&w.env),
-            |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id).try_commit_grace_period()
-            )
+            |w| classify(FlowPayClient::new(&w.env, &w.contract_id).try_commit_grace_period())
         ),
         row!(
             "set_subscription_amount",
@@ -871,9 +866,7 @@ fn matrix() -> std::vec::Vec<Row> {
             r,
             no_prepare,
             |w| (w.merchant.clone(),).into_val(&w.env),
-            |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id).try_add_merchant(&w.merchant)
-            )
+            |w| classify(FlowPayClient::new(&w.env, &w.contract_id).try_add_merchant(&w.merchant))
         ),
         row!(
             "remove_merchant",
@@ -957,8 +950,7 @@ fn matrix() -> std::vec::Vec<Row> {
             no_prepare,
             |w| (w.merchant.clone(), None::<String>).into_val(&w.env),
             |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id)
-                    .try_freeze_merchant(&w.merchant, &None)
+                FlowPayClient::new(&w.env, &w.contract_id).try_freeze_merchant(&w.merchant, &None)
             )
         ),
         row!(
@@ -976,26 +968,24 @@ fn matrix() -> std::vec::Vec<Row> {
             Signer::Actor,
             r,
             no_prepare,
-            |w| (
-                w.operator.clone(),
-                w.merchant.clone(),
-                None::<String>,
-            )
-                .into_val(&w.env),
+            |w| (w.operator.clone(), w.merchant.clone(), None::<String>,).into_val(&w.env),
             |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id)
-                    .try_freeze_merchant_as(&w.operator, &w.merchant, &None)
+                FlowPayClient::new(&w.env, &w.contract_id).try_freeze_merchant_as(
+                    &w.operator,
+                    &w.merchant,
+                    &None
+                )
             )
         ),
         row!(
             "unfreeze_merchant_as",
-            Signer::Actor,
+            Signer::Admin,
             r,
             no_prepare,
-            |w| (w.operator.clone(), w.merchant.clone()).into_val(&w.env),
+            |w| (w.admin.clone(), w.merchant.clone()).into_val(&w.env),
             |w| classify(
                 FlowPayClient::new(&w.env, &w.contract_id)
-                    .try_unfreeze_merchant_as(&w.operator, &w.merchant)
+                    .try_unfreeze_merchant_as(&w.admin, &w.merchant)
             )
         ),
         row!(
@@ -1014,17 +1004,15 @@ fn matrix() -> std::vec::Vec<Row> {
             Signer::Admin,
             r,
             no_prepare,
-            |w| (
-                w.merchant.clone(),
-                Vec::from_array(&w.env, [1u64]),
-            )
-                .into_val(&w.env),
-            |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id).try_prune_merchant_revenue_days(
-                    &w.merchant,
-                    &Vec::from_array(&w.env, [1u64]),
+            |w| (w.merchant.clone(), Vec::from_array(&w.env, [1u64]),).into_val(&w.env),
+            |w| {
+                classify(
+                    FlowPayClient::new(&w.env, &w.contract_id).try_prune_merchant_revenue_days(
+                        &w.merchant,
+                        &Vec::from_array(&w.env, [1u64]),
+                    ),
                 )
-            )
+            }
         ),
         row!(
             "propose_fee",
@@ -1033,8 +1021,7 @@ fn matrix() -> std::vec::Vec<Row> {
             no_prepare,
             |w| (w.collector.clone(), 100u32).into_val(&w.env),
             |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id)
-                    .try_propose_fee(&w.collector, &100u32)
+                FlowPayClient::new(&w.env, &w.contract_id).try_propose_fee(&w.collector, &100u32)
             )
         ),
         row!(
@@ -1082,8 +1069,7 @@ fn matrix() -> std::vec::Vec<Row> {
             prepare_stale_subscriber,
             |w| (0u64,).into_val(&w.env),
             |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id)
-                    .try_clear_subscriber_index_entry(&0u64)
+                FlowPayClient::new(&w.env, &w.contract_id).try_clear_subscriber_index_entry(&0u64)
             )
         ),
         row!(
@@ -1115,8 +1101,7 @@ fn matrix() -> std::vec::Vec<Row> {
             no_prepare,
             |w| (w.merchant.clone(),).into_val(&w.env),
             |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id)
-                    .try_reset_merchant_revenue(&w.merchant)
+                FlowPayClient::new(&w.env, &w.contract_id).try_reset_merchant_revenue(&w.merchant)
             )
         ),
         row!(
@@ -1179,20 +1164,14 @@ fn matrix() -> std::vec::Vec<Row> {
             r,
             no_prepare,
             |w| (0u64,).into_val(&w.env),
-            |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id).try_finalize_migration(&0u64)
-            )
+            |w| classify(FlowPayClient::new(&w.env, &w.contract_id).try_finalize_migration(&0u64))
         ),
         row!(
             "set_metadata",
             Signer::User,
             r,
             no_prepare,
-            |w| (
-                w.user.clone(),
-                String::from_str(&w.env, "label"),
-            )
-                .into_val(&w.env),
+            |w| (w.user.clone(), String::from_str(&w.env, "label"),).into_val(&w.env),
             |w| classify(
                 FlowPayClient::new(&w.env, &w.contract_id)
                     .try_set_metadata(&w.user, &String::from_str(&w.env, "label"))
@@ -1204,9 +1183,7 @@ fn matrix() -> std::vec::Vec<Row> {
             r,
             no_prepare,
             |w| (w.user.clone(),).into_val(&w.env),
-            |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id).try_clear_metadata(&w.user)
-            )
+            |w| classify(FlowPayClient::new(&w.env, &w.contract_id).try_clear_metadata(&w.user))
         ),
         row!(
             "pause_contract",
@@ -1214,9 +1191,7 @@ fn matrix() -> std::vec::Vec<Row> {
             r,
             no_prepare,
             |w| Vec::new(&w.env),
-            |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id).try_pause_contract()
-            )
+            |w| classify(FlowPayClient::new(&w.env, &w.contract_id).try_pause_contract())
         ),
         row!(
             "unpause_contract",
@@ -1224,9 +1199,7 @@ fn matrix() -> std::vec::Vec<Row> {
             r,
             no_prepare,
             |w| Vec::new(&w.env),
-            |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id).try_unpause_contract()
-            )
+            |w| classify(FlowPayClient::new(&w.env, &w.contract_id).try_unpause_contract())
         ),
         row!(
             "set_contract_paused_as",
@@ -1267,8 +1240,7 @@ fn matrix() -> std::vec::Vec<Row> {
             no_prepare,
             |w| (w.user.clone(),).into_val(&w.env),
             |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id)
-                    .try_clear_charge_history(&w.user)
+                FlowPayClient::new(&w.env, &w.contract_id).try_clear_charge_history(&w.user)
             )
         ),
         row!(
@@ -1278,8 +1250,7 @@ fn matrix() -> std::vec::Vec<Row> {
             no_prepare,
             |w| (w.user.clone(),).into_val(&w.env),
             |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id)
-                    .try_prune_charge_history(&w.user)
+                FlowPayClient::new(&w.env, &w.contract_id).try_prune_charge_history(&w.user)
             )
         ),
         row!(
@@ -1311,8 +1282,7 @@ fn matrix() -> std::vec::Vec<Row> {
             no_prepare,
             |w| (1_000u64,).into_val(&w.env),
             |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id)
-                    .try_set_max_pause_seconds(&1_000u64)
+                FlowPayClient::new(&w.env, &w.contract_id).try_set_max_pause_seconds(&1_000u64)
             )
         ),
         row!(
@@ -1358,7 +1328,7 @@ fn matrix() -> std::vec::Vec<Row> {
                 };
                 classify(
                     FlowPayClient::new(&w.env, &w.contract_id)
-                        .try_subscribe_with_params(&w.user, &params)
+                        .try_subscribe_with_params(&w.user, &params),
                 )
             }
         ),
@@ -1368,9 +1338,7 @@ fn matrix() -> std::vec::Vec<Row> {
             r,
             no_prepare,
             |w| (1i128,).into_val(&w.env),
-            |w| classify(
-                FlowPayClient::new(&w.env, &w.contract_id).try_set_min_amount(&1i128)
-            )
+            |w| classify(FlowPayClient::new(&w.env, &w.contract_id).try_set_min_amount(&1i128))
         ),
         row!(
             "set_merchant_profile",
@@ -1422,6 +1390,237 @@ fn matrix() -> std::vec::Vec<Row> {
                     &w.operator,
                     &true,
                     &Some(String::from_str(&w.env, "maintenance")),
+                )
+            )
+        ),
+        row!(
+            "create_plan",
+            Signer::Merchant,
+            r,
+            no_prepare,
+            |w| (
+                w.merchant.clone(),
+                1u64,
+                AMOUNT,
+                INTERVAL,
+                w.token_addr.clone(),
+            )
+                .into_val(&w.env),
+            |w| classify(FlowPayClient::new(&w.env, &w.contract_id).try_create_plan(
+                &w.merchant,
+                &1u64,
+                &AMOUNT,
+                &INTERVAL,
+                &w.token_addr
+            ))
+        ),
+        row!(
+            "update_plan",
+            Signer::Merchant,
+            r,
+            prepare_plan,
+            |w| (
+                w.merchant.clone(),
+                1u64,
+                AMOUNT,
+                INTERVAL,
+                w.token_addr.clone(),
+            )
+                .into_val(&w.env),
+            |w| classify(FlowPayClient::new(&w.env, &w.contract_id).try_update_plan(
+                &w.merchant,
+                &1u64,
+                &AMOUNT,
+                &INTERVAL,
+                &w.token_addr
+            ))
+        ),
+        row!(
+            "deprecate_plan",
+            Signer::Merchant,
+            r,
+            prepare_plan,
+            |w| (w.merchant.clone(), 1u64).into_val(&w.env),
+            |w| classify(
+                FlowPayClient::new(&w.env, &w.contract_id).try_deprecate_plan(&w.merchant, &1u64)
+            )
+        ),
+        row!(
+            "subscribe_to_plan",
+            Signer::User,
+            r,
+            prepare_plan,
+            |w| (w.user.clone(), w.merchant.clone(), 1u64).into_val(&w.env),
+            |w| classify(
+                FlowPayClient::new(&w.env, &w.contract_id).try_subscribe_to_plan(
+                    &w.user,
+                    &w.merchant,
+                    &1u64
+                )
+            )
+        ),
+        row!(
+            "subscribe_additional_with_params",
+            Signer::User,
+            r,
+            no_prepare,
+            |w| {
+                let params = SubscribeParams {
+                    merchant: w.merchant.clone(),
+                    amount: AMOUNT,
+                    interval: INTERVAL,
+                    token: w.token_addr.clone(),
+                    trial_period: None,
+                    referrer: None,
+                    max_cycles: None,
+                    end_at: None,
+                    label: None,
+                };
+                (w.user.clone(), params).into_val(&w.env)
+            },
+            |w| {
+                let params = SubscribeParams {
+                    merchant: w.merchant.clone(),
+                    amount: AMOUNT,
+                    interval: INTERVAL,
+                    token: w.token_addr.clone(),
+                    trial_period: None,
+                    referrer: None,
+                    max_cycles: None,
+                    end_at: None,
+                    label: None,
+                };
+                classify(
+                    FlowPayClient::new(&w.env, &w.contract_id)
+                        .try_subscribe_additional_with_params(&w.user, &params),
+                )
+            }
+        ),
+        Row {
+            function: "cancel_and_refund_prorated_by_id",
+            signer: Signer::UserAndMerchant,
+            fixture: r,
+            prepare: prepare_charged_id1,
+            args: |w| (w.user.clone(), w.merchant.clone(), 1u64).into_val(&w.env),
+            call: |w| classify(
+                FlowPayClient::new(&w.env, &w.contract_id).try_cancel_and_refund_prorated_by_id(
+                    &w.user,
+                    &w.merchant,
+                    &1u64
+                )
+            ),
+            sub_invokes: merchant_refund_subinvokes,
+        },
+        Row {
+            function: "refund_last_charge_by_id",
+            signer: Signer::Merchant,
+            fixture: r,
+            prepare: prepare_charged_id1,
+            args: |w| (w.user.clone(), w.merchant.clone(), 1u64).into_val(&w.env),
+            call: |w| classify(
+                FlowPayClient::new(&w.env, &w.contract_id).try_refund_last_charge_by_id(
+                    &w.user,
+                    &w.merchant,
+                    &1u64
+                )
+            ),
+            sub_invokes: merchant_refund_subinvokes,
+        },
+        row!(
+            "pause_subscription",
+            Signer::User,
+            r,
+            no_prepare,
+            |w| (w.user.clone(), 1u64).into_val(&w.env),
+            |w| classify(
+                FlowPayClient::new(&w.env, &w.contract_id).try_pause_subscription(&w.user, &1u64)
+            )
+        ),
+        row!(
+            "pause_subscription_until",
+            Signer::User,
+            r,
+            no_prepare,
+            |w| (w.user.clone(), 1u64, w.env.ledger().timestamp() + 3_600,).into_val(&w.env),
+            |w| {
+                let expiry = w.env.ledger().timestamp() + 3_600;
+                classify(
+                    FlowPayClient::new(&w.env, &w.contract_id)
+                        .try_pause_subscription_until(&w.user, &1u64, &expiry),
+                )
+            }
+        ),
+        row!(
+            "resume_subscription",
+            Signer::User,
+            r,
+            prepare_paused_id1,
+            |w| (w.user.clone(), 1u64).into_val(&w.env),
+            |w| classify(
+                FlowPayClient::new(&w.env, &w.contract_id).try_resume_subscription(&w.user, &1u64)
+            )
+        ),
+        row!(
+            "set_grace_period_bounds",
+            Signer::Admin,
+            r,
+            no_prepare,
+            |w| (100u64, 1_000u64).into_val(&w.env),
+            |w| classify(
+                FlowPayClient::new(&w.env, &w.contract_id)
+                    .try_set_grace_period_bounds(&100u64, &1_000u64)
+            )
+        ),
+        row!(
+            "set_merchant_grace_period",
+            Signer::Merchant,
+            r,
+            no_prepare,
+            |w| (w.merchant.clone(), Some(500u64)).into_val(&w.env),
+            |w| classify(
+                FlowPayClient::new(&w.env, &w.contract_id)
+                    .try_set_merchant_grace_period(&w.merchant, &Some(500u64))
+            )
+        ),
+        row!(
+            "set_subscription_amount_by_id",
+            Signer::Admin,
+            r,
+            no_prepare,
+            |w| (w.user.clone(), 1u64, 2_000_000i128).into_val(&w.env),
+            |w| classify(
+                FlowPayClient::new(&w.env, &w.contract_id).try_set_subscription_amount_by_id(
+                    &w.user,
+                    &1u64,
+                    &2_000_000i128
+                )
+            )
+        ),
+        row!(
+            "set_subscription_interval_by_id",
+            Signer::Admin,
+            r,
+            no_prepare,
+            |w| (w.user.clone(), 1u64, 7_200u64).into_val(&w.env),
+            |w| classify(
+                FlowPayClient::new(&w.env, &w.contract_id)
+                    .try_set_subscription_interval_by_id(&w.user, &1u64, &7_200u64)
+            )
+        ),
+        row!(
+            "batch_charge_subscriptions",
+            Signer::Keeper,
+            r,
+            prepare_due,
+            |w| (
+                w.keeper.clone(),
+                Vec::from_array(&w.env, [(w.user.clone(), 1u64)]),
+            )
+                .into_val(&w.env),
+            |w| classify(
+                FlowPayClient::new(&w.env, &w.contract_id).try_batch_charge_subscriptions(
+                    &w.keeper,
+                    &Vec::from_array(&w.env, [(w.user.clone(), 1u64)]),
                 )
             )
         ),
@@ -1521,6 +1720,19 @@ const READ_ONLY: &[&str] = &[
     "get_subscription_token",
     "get_subscriber_merchant",
     "get_active_subscriber_page",
+    "get_plan",
+    "get_subscription_plan",
+    "get_subscription_terms_by_id",
+    "get_subscription_metadata_by_id",
+    "simulate_charge_by_id",
+    "get_storage_footprint_by_id",
+    "get_required_allowance_by_id",
+    "get_grace_period_bounds",
+    "get_merchant_grace_period",
+    "get_effective_grace_period",
+    "get_next_charge_batch_by_id",
+    "get_subscription_health_by_id",
+    "get_charge_history_detailed",
 ];
 
 /// Extract the public contract entrypoints from the contract spec source.
@@ -1690,7 +1902,12 @@ fn test_operator_or_admin_actor_accepts_admin() {
                     FlowPayClient::new(&w.env, &w.contract_id)
                         .try_set_contract_paused_as(&w.admin, &true),
                 );
-                assert_eq!(result, Outcome::Ok, "{} as admin must succeed", row.function);
+                assert_eq!(
+                    result,
+                    Outcome::Ok,
+                    "{} as admin must succeed",
+                    row.function
+                );
             }
             "freeze_merchant_as" => {
                 w.env.mock_auths(&[MockAuth {
@@ -1710,23 +1927,12 @@ fn test_operator_or_admin_actor_accepts_admin() {
                         &None,
                     ),
                 );
-                assert_eq!(result, Outcome::Ok, "{} as admin must succeed", row.function);
-            }
-            "unfreeze_merchant_as" => {
-                w.env.mock_auths(&[MockAuth {
-                    address: &w.admin,
-                    invoke: &MockAuthInvoke {
-                        contract: &w.contract_id,
-                        fn_name: row.function,
-                        args: (w.admin.clone(), w.merchant.clone()).into_val(&w.env),
-                        sub_invokes: &[],
-                    },
-                }]);
-                let result = classify(
-                    FlowPayClient::new(&w.env, &w.contract_id)
-                        .try_unfreeze_merchant_as(&w.admin, &w.merchant),
+                assert_eq!(
+                    result,
+                    Outcome::Ok,
+                    "{} as admin must succeed",
+                    row.function
                 );
-                assert_eq!(result, Outcome::Ok, "{} as admin must succeed", row.function);
             }
             "set_paused_as_with_reason" => {
                 let reason = Some(String::from_str(&w.env, "maintenance"));
@@ -1743,7 +1949,12 @@ fn test_operator_or_admin_actor_accepts_admin() {
                     FlowPayClient::new(&w.env, &w.contract_id)
                         .try_set_paused_as_with_reason(&w.admin, &true, &reason),
                 );
-                assert_eq!(result, Outcome::Ok, "{} as admin must succeed", row.function);
+                assert_eq!(
+                    result,
+                    Outcome::Ok,
+                    "{} as admin must succeed",
+                    row.function
+                );
             }
             other => panic!("unexpected actor row `{other}`"),
         }

@@ -412,7 +412,10 @@ fn bench_batch_charge_subscriptions_10_items() {
     println!("\n[bench_batch_charge_subscriptions_10_items]");
     println!("  CPU Instructions : {}", cpu);
     println!("  Memory Bytes     : {}", mem);
-    println!("  Pinned budget    : {}", MAX_BATCH_SUBSCRIPTIONS_10_INSTRUCTIONS);
+    println!(
+        "  Pinned budget    : {}",
+        MAX_BATCH_SUBSCRIPTIONS_10_INSTRUCTIONS
+    );
 
     assert_eq!(results.len(), 10);
     for i in 0..10u32 {

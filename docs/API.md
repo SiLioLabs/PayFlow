@@ -909,6 +909,8 @@ Commits the pending WASM hash and clears the proposal. Auth: admin. Panics
 with `NoPendingProposal` when the proposal was cancelled or expired.
 ### `create_plan`
 
+> Summary: Publishes a fixed subscription plan for `merchant` under `plan_id`.
+
 Publishes a merchant-defined subscription plan (issue #1600). See [PLAN-SUBSCRIPTIONS.md](architecture/PLAN-SUBSCRIPTIONS.md).
 
 ```
@@ -923,6 +925,8 @@ create_plan(env: Env, merchant: Address, plan_id: u64, amount: i128, interval: u
 
 ### `update_plan`
 
+> Summary: Replaces an active plan's terms and increments its version. Existing subscribers keep the terms and version they subscribed under.
+
 ```
 update_plan(env: Env, merchant: Address, plan_id: u64, amount: i128, interval: u64, token: Address) -> SubscriptionPlan
 ```
@@ -932,6 +936,8 @@ Replaces the plan's terms and increments `version`. Existing subscribers keep th
 **Auth:** `merchant.require_auth()`. **Errors:** `PlanNotFound` (62), `PlanDeprecated` (64), and the same term checks as `create_plan`. Emits `plan_updated`.
 
 ### `deprecate_plan`
+
+> Summary: Stops new subscribers from joining a plan. Existing subscriptions stay active and chargeable. A deprecated plan cannot be updated.
 
 ```
 deprecate_plan(env: Env, merchant: Address, plan_id: u64)
@@ -943,6 +949,8 @@ Blocks new subscribers and further updates. Existing subscriptions stay active a
 
 ### `subscribe_to_plan`
 
+> Summary: Subscribes `user` to a merchant's plan using the contract's stored terms. Later plan updates do not change this subscription.
+
 ```
 subscribe_to_plan(env: Env, user: Address, merchant: Address, plan_id: u64)
 ```
@@ -953,6 +961,8 @@ Subscribes `user` using the plan's current `amount`, `interval`, and `token` fro
 
 ### `get_plan`
 
+> Summary: Returns a published plan, or `None` when `(merchant, plan_id)` has no record. Read-only.
+
 ```
 get_plan(env: Env, merchant: Address, plan_id: u64) -> Option<SubscriptionPlan>
 ```
@@ -960,6 +970,8 @@ get_plan(env: Env, merchant: Address, plan_id: u64) -> Option<SubscriptionPlan>
 Read-only lookup. No auth.
 
 ### `get_subscription_plan`
+
+> Summary: Returns the plan version bound to `user`'s primary subscription, or `None` for a subscription created by `subscribe`.
 
 ```
 get_subscription_plan(env: Env, user: Address) -> Option<PlanBinding>
@@ -7674,7 +7686,6 @@ soroban contract invoke --id <CONTRACT_ID> --source <PENDING_KEY> --network test
 ### `get_pending_admin`
 
 > Summary: Returns the proposed admin address awaiting `accept_admin()`, or `None` if there is no pending transfer.
-> Summary: Sets the minimum recurring and pay-per-use amount, in token base units. The floor must be positive and no greater than the pay-per-use maximum.
 
 Admin-only. Sets the contract-wide minimum recurring and pay-per-use amount in
 token base units. The configured value must be positive and no greater than
@@ -8544,7 +8555,7 @@ Contract-wide pause and unpause, including the operator (`_as`) variants.
 
 ### `pause_contract`
 
-> Summary: Use [`Self::pause_contract_with_reason`] to record why the pause happened.
+> Summary: Pauses the contract. Only the admin can call this.
 
 **Signature**
 
@@ -8629,7 +8640,7 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 
 ### `unpause_contract`
 
-> Summary: Clears the pause reason, actor, and timestamp recorded by the last pause.
+> Summary: Unpauses the contract. Only the admin can call this.
 
 **Signature**
 
@@ -8669,7 +8680,7 @@ soroban contract invoke --id <CONTRACT_ID> --source <ADMIN_KEY> --network testne
 
 ### `set_contract_paused_as`
 
-> Summary: Use [`Self::set_paused_as_with_reason`] to record a reason when pausing.
+> Summary: Pauses or unpauses as the named operator/admin.
 
 **Signature**
 
@@ -8730,6 +8741,8 @@ pub fn set_paused_as_with_reason(env: Env, actor: Address, paused: bool, reason:
 **Parameters**
 ### `get_charge_history_detailed`
 
+> Summary: Returns the last (up to 12) charge records for a subscriber, ordered oldest -> newest. Each record carries `timestamp`, gross `amount`, and protocol `fee`. Legacy entries migrated from the timestamp-only schema read back with `amount = 0, fee = 0`.
+
 ```
 get_charge_history_detailed(env: Env, user: Address) -> Vec<ChargeRecord>
 ```
@@ -8747,6 +8760,8 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_charge_histo
 ```
 
 ### `get_protocol_stats`
+
+> Summary: Returns a snapshot of all protocol-level state in a single call.
 
 | Name | Type | Description |
 | --- | --- | --- |
@@ -8787,7 +8802,6 @@ soroban contract invoke --id <CONTRACT_ID> --source <OPERATOR_OR_ADMIN_KEY> --ne
 ### `is_contract_paused`
 
 > Summary: Returns whether the contract is currently paused.
-> Summary: Pauses the contract with an optional reason, capped at `MAX_PAUSE_REASON_BYTES` bytes. The reason is recorded with the acting admin and ledger timestamp, returned by `get_pause_reason`, and included in the `contract_paused` event payload.
 
 ```
 pause_contract_with_reason(env: Env, reason: Option<String>)
@@ -8837,7 +8851,7 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- is_contract_paus
 
 ### `get_pause_reason`
 
-> Summary: No auth required — pause provenance is public operational state.
+> Summary: Returns the reason supplied for the current contract pause, or `None` when the contract is unpaused or the pause had no reason.
 
 Auth: `admin.require_auth()`. The address passed as `admin` (the address being installed) must sign; an existing admin is not consulted, because the call is only possible while no admin is stored. See the [Security model](./security/SECURITY-MODEL.md#initialization-trust-model).
 **Signature**
@@ -9250,7 +9264,7 @@ The following contract methods are smaller configuration, lookup, maintenance, o
 
 ### `subscribe_additional_with_params`
 
-> Summary: Creates an additional subscription with trial, referral, fixed-term and metadata options.
+> Summary: Creates an additional subscription with the same optional settings as `subscribe_with_params`, including its own referrer, terms and label.
 
 ```
 subscribe_additional_with_params(env: Env, user: Address, params: SubscribeParams) -> u64
@@ -9296,10 +9310,12 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_charge_histo
 
 > Summary: Clears the charge history for a subscriber. Only the contract admin can call this.
 
-### `cancel_subscription_and_refund_prorated`
+### `cancel_and_refund_prorated_by_id`
+
+> Summary: Cancels one subscription ID and returns its unused-period refund.
 
 ```
-cancel_subscription_and_refund_prorated(env: Env, user: Address, merchant: Address, id: u64)
+cancel_and_refund_prorated_by_id(env: Env, user: Address, merchant: Address, id: u64)
 ```
 
 Requires both subscriber and merchant authorization. Cancels the selected ID
@@ -9308,6 +9324,8 @@ merchant's balance. Other subscription IDs remain active.
 
 ### `refund_last_charge_by_id`
 
+> Summary: Reverses the latest scheduled charge for one subscription ID.
+
 ```
 refund_last_charge_by_id(env: Env, user: Address, merchant: Address, id: u64)
 ```
@@ -9315,8 +9333,77 @@ refund_last_charge_by_id(env: Env, user: Address, merchant: Address, id: u64)
 Requires merchant authorization. Refunds the selected subscription's latest
 scheduled charge, reverses its settled token revenue and protocol-fee total,
 and reverses its unwithdrawn referral reward. A reward already withdrawn makes
-the refund fail with `ReferralRewardAlreadyWithdrawn` (64). Clearing the
+the refund fail with `ReferralRewardAlreadyWithdrawn` (71). Clearing the
 per-ID charge snapshot prevents double refunds.
+
+### `pause_subscription`
+
+> Summary: Pauses one subscription ID indefinitely.
+
+```
+pause_subscription(env: Env, user: Address, id: u64)
+```
+
+Requires subscriber authorization. Mirrors [`pause`](#pause) for additional IDs:
+ID `0` targets the legacy slot, any other ID targets a `subscribe_additional`
+record. The pause is bounded by the admin-configured `max_pause_seconds` cap
+when one is set. Emits `sub_id_paused` carrying the subscription `id`.
+
+### `pause_subscription_until`
+
+> Summary: Pauses one subscription ID until a specific expiry timestamp.
+
+```
+pause_subscription_until(env: Env, user: Address, id: u64, expiry: u64)
+```
+
+Requires subscriber authorization. Mirrors [`pause_until`](#pause_until) for
+additional IDs: the subscription auto-resumes via `charge_subscription` or
+`batch_charge_subscriptions` once the ledger timestamp reaches `expiry`, and the
+admin-configured `max_pause_seconds` cap is enforced. Panics with
+`InvalidPauseExpiry` (27) when `expiry` is not strictly in the future. Emits
+`sub_id_pause_until` carrying the subscription `id` and the expiry.
+
+### `resume_subscription`
+
+> Summary: Resumes one paused subscription ID.
+
+```
+resume_subscription(env: Env, user: Address, id: u64)
+```
+
+Requires subscriber authorization. Mirrors [`resume`](#resume) for additional
+IDs, including the grace-lapse guard. Clears the `paused` flag and the per-ID
+pause expiry. Errors: `NoSubscriptionFound` (4), `SubscriptionInactive` (16),
+`ResumeGraceLapsed` (43). Emits `sub_id_resumed` carrying the subscription `id`.
+
+### `set_subscription_amount_by_id`
+
+> Summary: Updates the recurring charge amount for one subscription ID.
+
+```
+set_subscription_amount_by_id(env: Env, user: Address, id: u64, new_amount: i128)
+```
+
+Requires contract-admin authorization (the contract must not be paused). ID `0`
+targets the legacy slot; other IDs target `subscribe_additional` records.
+`new_amount` must be positive and must not exceed `MAX_SUBSCRIPTION_AMOUNT`.
+Panics if no subscription exists for `(user, id)` or the amount fails
+validation. Emits `sub_id_amount_updated` carrying the subscription `id`.
+
+### `set_subscription_interval_by_id`
+
+> Summary: Updates the billing interval for one subscription ID.
+
+```
+set_subscription_interval_by_id(env: Env, user: Address, id: u64, new_interval: u64)
+```
+
+Requires contract-admin authorization (the contract must not be paused). ID `0`
+targets the legacy slot; other IDs target `subscribe_additional` records.
+`new_interval` must be strictly greater than zero (`IntervalTooShort`, 19).
+Panics if no subscription exists for `(user, id)`. Emits
+`sub_id_interval_updated` carrying the subscription `id`.
 
 ### `get_subscription_terms_by_id`
 
