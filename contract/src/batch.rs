@@ -154,7 +154,7 @@ pub fn batch_charge(env: &Env, users: Vec<Address>) -> Vec<ChargeResult> {
             None => ChargeResult::NoSubscription,
             Some(mut sub) => {
                 if sub.paused {
-                    charge_exec::try_auto_resume(env, &user, &mut sub, now);
+                    charge_exec::try_auto_resume(env, &user, 0, &mut sub, now);
                 }
                 let grace_period = grace::get_effective_grace_period(env, &sub.merchant);
                 match charge_exec::precheck_charge(
@@ -268,8 +268,8 @@ pub fn batch_charge_subscriptions(
         let result = match sub_opt {
             None => ChargeResult::NoSubscription,
             Some(mut sub) => {
-                if sub.paused && id == 0 {
-                    charge_exec::try_auto_resume(env, &user, &mut sub, now);
+                if sub.paused {
+                    charge_exec::try_auto_resume(env, &user, id, &mut sub, now);
                 }
                 // Fixed-term terms are stored per user and apply only to ID 0.
                 let terms = if id == 0 {
@@ -377,11 +377,7 @@ pub fn get_next_charge_batch_by_id(
             .unwrap_or(1);
         for id in 1..next_id {
             let key = crate::multi_subscription::key(env, &addr, id);
-            if let Some(sub) = env
-                .storage()
-                .persistent()
-                .get::<_, Subscription>(&key)
-            {
+            if let Some(sub) = env.storage().persistent().get::<_, Subscription>(&key) {
                 if sub.active {
                     if let Some(next) = charge_exec::compute_next_charge_at(&sub) {
                         if now >= next {
@@ -470,7 +466,7 @@ mod tests {
     use super::*;
     use crate::events::BatchChargeSkipsEventData;
     use soroban_sdk::testutils::Ledger as _;
-    use soroban_sdk::{Address, Env, Vec};
+    use soroban_sdk::{Env, Vec};
 
     /// Enumerates every `ChargeResult` variant so that adding a new one forces
     /// this list (and therefore the counter block in `batch_charge`) to be
@@ -639,5 +635,4 @@ mod tests {
         // this test fails loudly if the array length drifts from the enum.
         assert_eq!(all_charge_result_variants().len(), 7);
     }
-
 }

@@ -147,28 +147,13 @@ pub fn get_subscription_terms_by_id(
     }
 }
 
-pub fn set_subscription_terms_by_id(
-    env: &Env,
-    user: &Address,
-    id: u64,
-    terms: &SubscriptionTerms,
-) {
+pub fn set_subscription_terms_by_id(env: &Env, user: &Address, id: u64, terms: &SubscriptionTerms) {
     if id == 0 {
         set_subscription_terms(env, user, terms);
     } else {
         env.storage()
             .persistent()
             .set(&DataKey::SubscriptionTermsById(user.clone(), id), terms);
-    }
-}
-
-pub fn remove_subscription_terms_by_id(env: &Env, user: &Address, id: u64) {
-    if id == 0 {
-        remove_subscription_terms(env, user);
-    } else {
-        env.storage()
-            .persistent()
-            .remove(&DataKey::SubscriptionTermsById(user.clone(), id));
     }
 }
 
@@ -227,9 +212,7 @@ pub fn set_contract_pause_info(env: &Env, info: &ContractPauseInfo) {
 
 /// Returns the pause provenance recorded by the latest pause, if still paused.
 pub fn get_contract_pause_info(env: &Env) -> Option<ContractPauseInfo> {
-    env.storage()
-        .instance()
-        .get(&DataKey::ContractPauseInfo)
+    env.storage().instance().get(&DataKey::ContractPauseInfo)
 }
 
 /// Returns the optional reason from the latest pause, or `None` when unpaused.
@@ -239,9 +222,7 @@ pub fn get_pause_reason(env: &Env) -> Option<soroban_sdk::String> {
 
 /// Clears pause provenance on unpause so stale reasons are never reported.
 pub fn clear_contract_pause_info(env: &Env) {
-    env.storage()
-        .instance()
-        .remove(&DataKey::ContractPauseInfo);
+    env.storage().instance().remove(&DataKey::ContractPauseInfo);
 }
 
 pub fn set_pause_expiry(env: &Env, user: &Address, expiry: u64) {
@@ -260,6 +241,39 @@ pub fn clear_pause_expiry(env: &Env, user: &Address) {
     env.storage()
         .persistent()
         .remove(&DataKey::PauseExpiry(user.clone()));
+}
+
+/// Returns the pause expiry scoped to one subscription ID. ID zero preserves
+/// the legacy `PauseExpiry(user)` key so existing deployments keep their stored
+/// data readable.
+pub fn get_pause_expiry_by_id(env: &Env, user: &Address, id: u64) -> Option<u64> {
+    if id == 0 {
+        get_pause_expiry(env, user)
+    } else {
+        env.storage()
+            .persistent()
+            .get(&DataKey::PauseExpiryById(user.clone(), id))
+    }
+}
+
+pub fn set_pause_expiry_by_id(env: &Env, user: &Address, id: u64, expiry: u64) {
+    if id == 0 {
+        set_pause_expiry(env, user, expiry);
+    } else {
+        env.storage()
+            .persistent()
+            .set(&DataKey::PauseExpiryById(user.clone(), id), &expiry);
+    }
+}
+
+pub fn clear_pause_expiry_by_id(env: &Env, user: &Address, id: u64) {
+    if id == 0 {
+        clear_pause_expiry(env, user);
+    } else {
+        env.storage()
+            .persistent()
+            .remove(&DataKey::PauseExpiryById(user.clone(), id));
+    }
 }
 
 /// Resolves the paused-subscription `active`-flag semantics in one place.
@@ -417,25 +431,32 @@ fn get_storage_footprint_for_key(
 ) -> StorageFootprint {
     let mut entries = Vec::new(env);
 
-    fn push_persistent(env: &Env, entries: &mut Vec<StorageEntryFootprint>, name: &str, key: DataKey) {
+    fn push_persistent(
+        env: &Env,
+        entries: &mut Vec<StorageEntryFootprint>,
+        name: &str,
+        key: DataKey,
+    ) {
         entries.push_back(StorageEntryFootprint {
             key: Symbol::new(env, name),
             present: env.storage().persistent().has(&key),
             ttl_ledgers: persistent_ttl(env, &key),
         });
-    };
-    push_persistent("subscription", subscription_slot);
-    push_persistent("referral", DataKey::Referral(user.clone()));
-    push_persistent("metadata", DataKey::SubscriptionMeta(user.clone()));
-    push_persistent("charge_history", DataKey::ChargeHistory(user.clone()));
-    push_persistent("index_slot", DataKey::SubscriberIndexSlot(user.clone()));
-    push_persistent("pause_expiry", DataKey::PauseExpiry(user.clone()));
-    push_persistent("terms", DataKey::SubscriptionTerms(user.clone()));
-    push_persistent("plan_binding", DataKey::SubscriptionPlanRef(user.clone()));
     }
-    push_persistent(env, &mut entries, "subscription", subscription_key(env, user));
-    push_persistent(env, &mut entries, "referral", DataKey::Referral(user.clone()));
-    push_persistent(env, &mut entries, "metadata", DataKey::SubscriptionMeta(user.clone()));
+
+    push_persistent(env, &mut entries, "subscription", subscription_slot);
+    push_persistent(
+        env,
+        &mut entries,
+        "referral",
+        DataKey::Referral(user.clone()),
+    );
+    push_persistent(
+        env,
+        &mut entries,
+        "metadata",
+        DataKey::SubscriptionMeta(user.clone()),
+    );
 
     // Charge history has two on-chain shapes during the v4 -> v5 transition:
     // legacy `ChargeHistory` (Vec<u64>) and `ChargeHistoryV2`
@@ -452,9 +473,30 @@ fn get_storage_footprint_for_key(
             persistent_ttl(env, &legacy_history)
         },
     });
-    push_persistent(env, &mut entries, "index_slot", DataKey::SubscriberIndexSlot(user.clone()));
-    push_persistent(env, &mut entries, "pause_expiry", DataKey::PauseExpiry(user.clone()));
-    push_persistent(env, &mut entries, "terms", DataKey::SubscriptionTerms(user.clone()));
+    push_persistent(
+        env,
+        &mut entries,
+        "index_slot",
+        DataKey::SubscriberIndexSlot(user.clone()),
+    );
+    push_persistent(
+        env,
+        &mut entries,
+        "pause_expiry",
+        DataKey::PauseExpiry(user.clone()),
+    );
+    push_persistent(
+        env,
+        &mut entries,
+        "terms",
+        DataKey::SubscriptionTerms(user.clone()),
+    );
+    push_persistent(
+        env,
+        &mut entries,
+        "plan_binding",
+        DataKey::SubscriptionPlanRef(user.clone()),
+    );
 
     // `last_charge` and `last_skip` share one underlying `BillingState` key, so
     // their presence flags read the inner options while reporting that key's

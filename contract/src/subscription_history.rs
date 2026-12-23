@@ -115,11 +115,7 @@ pub fn migrate_charge_history(env: &Env, user: &Address) -> bool {
         return false;
     }
     let legacy_key = DataKey::ChargeHistory(user.clone());
-    let Some(timestamps) = env
-        .storage()
-        .persistent()
-        .get::<_, Vec<u64>>(&legacy_key)
-    else {
+    let Some(timestamps) = env.storage().persistent().get::<_, Vec<u64>>(&legacy_key) else {
         return false;
     };
 

@@ -150,10 +150,8 @@ pub fn commit_fee(env: &Env) {
         .temporary()
         .get(&DataKey::PendingFee)
         .unwrap_or_else(|| {
-            let expires_at: Option<u32> = env
-                .storage()
-                .instance()
-                .get(&DataKey::PendingFeeExpiresAt);
+            let expires_at: Option<u32> =
+                env.storage().instance().get(&DataKey::PendingFeeExpiresAt);
             if expires_at.is_some_and(|ledger| ledger <= env.ledger().sequence()) {
                 env.panic_with_error(crate::errors::ContractErrorExt::PendingProposalExpired);
             }

@@ -37,12 +37,7 @@ struct Fixture {
 
 fn fund_and_approve(env: &Env, token_addr: &Address, contract_id: &Address, who: &Address) {
     StellarAssetClient::new(env, token_addr).mint(who, &10_000_0000000i128);
-    TokenClient::new(env, token_addr).approve(
-        who,
-        contract_id,
-        &10_000_0000000i128,
-        &200_000u32,
-    );
+    TokenClient::new(env, token_addr).approve(who, contract_id, &10_000_0000000i128, &200_000u32);
 }
 
 /// Initialised contract with one funded, live primary subscription and one
@@ -98,14 +93,7 @@ fn frozen_fixture_in(env: Env) -> Fixture {
         &None,
         &None,
     );
-    client.subscribe_additional(
-        &user,
-        &merchant,
-        &AMOUNT,
-        &INTERVAL,
-        &token_addr,
-        &None,
-    );
+    client.subscribe_additional(&user, &merchant, &AMOUNT, &INTERVAL, &token_addr, &None);
 
     // One successful charge before freezing: creates the last-charge record,
     // merchant revenue, and makes both subscriptions due for later rows.
@@ -144,10 +132,7 @@ enum Observed {
 type RowResult = Result<(), Observed>;
 
 fn observed<T, E>(
-    res: Result<
-        Result<T, E>,
-        Result<soroban_sdk::Error, soroban_sdk::InvokeError>,
-    >,
+    res: Result<Result<T, E>, Result<soroban_sdk::Error, soroban_sdk::InvokeError>>,
 ) -> Result<T, Observed> {
     match res {
         Ok(Ok(value)) => Ok(value),
@@ -158,10 +143,7 @@ fn observed<T, E>(
 }
 
 fn expect_ok<T, E>(
-    res: Result<
-        Result<T, E>,
-        Result<soroban_sdk::Error, soroban_sdk::InvokeError>,
-    >,
+    res: Result<Result<T, E>, Result<soroban_sdk::Error, soroban_sdk::InvokeError>>,
 ) -> RowResult {
     observed(res).map(|_| ())
 }

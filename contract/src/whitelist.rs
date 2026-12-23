@@ -6,7 +6,6 @@ use crate::DataKey;
 use crate::MerchantProfile;
 use crate::{
     MAX_BATCH_SIZE_CEILING, MAX_MERCHANT_METADATA_HASH_LEN, MAX_MERCHANT_NAME_LEN,
-    MAX_WHITELIST_BATCH_SIZE, MERCHANT_STATE_TTL_LEDGERS,
     MAX_WHITELIST_BATCH_SIZE, MERCHANT_STATE_TTL_LEDGERS, SUBSCRIPTION_TTL_LEDGERS,
 };
 use soroban_sdk::{Address, Env, String, Vec};
@@ -366,21 +365,12 @@ pub fn get_freeze_reason(env: &Env, merchant: &Address) -> Option<soroban_sdk::S
 /// `name` is capped at `MAX_MERCHANT_NAME_LEN` (64 bytes) and `metadata_hash`
 /// at `MAX_MERCHANT_METADATA_HASH_LEN` (128 bytes). Callers must gate this on
 /// merchant auth.
-pub fn set_merchant_profile(
-    env: &Env,
-    merchant: &Address,
-    name: String,
-    metadata_hash: String,
-) {
+pub fn set_merchant_profile(env: &Env, merchant: &Address, name: String, metadata_hash: String) {
     if name.len() > MAX_MERCHANT_NAME_LEN {
         env.panic_with_error(ContractErrorExt::MerchantNameTooLong);
     }
     if metadata_hash.len() > MAX_MERCHANT_METADATA_HASH_LEN {
         env.panic_with_error(ContractErrorExt::MerchantMetadataHashTooLong);
-        env.panic_with_error(crate::errors::ContractErrorExt::MerchantNameTooLong);
-    }
-    if metadata_hash.len() > MAX_MERCHANT_METADATA_HASH_LEN {
-        env.panic_with_error(crate::errors::ContractErrorExt::MerchantMetadataHashTooLong);
     }
 
     let profile = MerchantProfile {
@@ -389,13 +379,9 @@ pub fn set_merchant_profile(
     };
     let key = DataKey::MerchantProfile(merchant.clone());
     env.storage().persistent().set(&key, &profile);
-    env.storage().persistent().extend_ttl(
-        &key,
-        crate::SUBSCRIPTION_TTL_LEDGERS,
-        crate::SUBSCRIPTION_TTL_LEDGERS,
-        SUBSCRIPTION_TTL_LEDGERS,
-        SUBSCRIPTION_TTL_LEDGERS,
-    );
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, SUBSCRIPTION_TTL_LEDGERS, SUBSCRIPTION_TTL_LEDGERS);
 
     events::publish_merchant_profile_set(env, merchant, &name, &metadata_hash);
 }

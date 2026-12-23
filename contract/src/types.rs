@@ -164,8 +164,6 @@ pub enum DataKey {
     ReferralRewardChargeCountById(Address, u64),
     // Feature: detailed charge-history records (issue #1597)
     ChargeHistoryV2(Address),
-    // Optional on-chain merchant profile (issue #1599)
-    MerchantProfile(Address),
     // Feature: paged schema migration v4 -> v5 (charge history). Per-account
     // marker and counter, separate from the v4 subscription-id migration so a
     // contract that already holds v4 markers can still migrate to v5.
@@ -173,6 +171,8 @@ pub enum DataKey {
     MigratedToV5Count,
     // Feature: running merchant revenue aggregates for O(1) summary reads (issue #1595)
     MerchantRevenueAggregate(Address),
+    // Feature: per-subscription pause expiry for non-legacy IDs
+    PauseExpiryById(Address, u64),
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -222,8 +222,6 @@ pub const MAX_MERCHANT_METADATA_HASH_LEN: u32 = 128;
 /// all timestamp arithmetic safely within the representable `u64` range for any
 /// foreseeable ledger timestamp. Mirrors the `MAX_SUBSCRIPTION_AMOUNT` precedent.
 pub const MAX_SUBSCRIPTION_INTERVAL: u64 = 12_623_040_000; // 400 years in seconds
-pub const MAX_MERCHANT_NAME_LEN: u32 = 64;
-pub const MAX_MERCHANT_METADATA_HASH_LEN: u32 = 128;
 
 // ─────────────────────────────────────────────────────────────
 // Contract data types
@@ -319,6 +317,8 @@ pub struct ByIdLastChargeRecord {
     pub charge: LastChargeRecord,
     pub referrer: Option<Address>,
     pub referral_reward: i128,
+}
+
 /// One charge-history entry: the timestamp plus the gross amount charged and
 /// the protocol fee booked for that charge. Stored under
 /// `DataKey::ChargeHistoryV2` (schema v5). Legacy `Vec<u64>` entries under
@@ -329,14 +329,6 @@ pub struct ChargeRecord {
     pub timestamp: u64,
     pub amount: i128,
     pub fee: i128,
-}
-
-/// Optional on-chain merchant profile (issue #1599).
-#[contracttype]
-#[derive(Clone, Debug, PartialEq)]
-pub struct MerchantProfile {
-    pub name: String,
-    pub metadata_hash: String,
 }
 
 /// Running aggregate for a merchant's retained revenue history (issue #1595).

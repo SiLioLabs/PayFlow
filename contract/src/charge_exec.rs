@@ -386,18 +386,35 @@ pub fn compute_next_charge_at(sub: &Subscription) -> Option<u64> {
 /// Attempts to auto-resume a paused subscription if the pause expiry has passed.
 /// Returns `true` if the subscription was auto-resumed (and caller should proceed with charge),
 /// or `false` if the subscription remains paused.
-pub fn try_auto_resume(env: &Env, user: &Address, sub: &mut Subscription, now: u64) -> bool {
+///
+/// The pause expiry is read per subscription ID (`(user, id)`), so bounded
+/// auto-resume behaves identically for the legacy slot and additional IDs.
+pub fn try_auto_resume(
+    env: &Env,
+    user: &Address,
+    id: u64,
+    sub: &mut Subscription,
+    now: u64,
+) -> bool {
     if sub.paused {
-        let expiry = storage::get_pause_expiry(env, user);
+        let expiry = storage::get_pause_expiry_by_id(env, user, id);
         if let Some(expiry_ts) = expiry {
             if now >= expiry_ts {
                 sub.paused = false;
                 sub.active = true;
                 env.storage()
                     .persistent()
-                    .set(&storage::subscription_key(env, user), sub);
-                storage::clear_pause_expiry(env, user);
-                events::publish_subscription_auto_resumed(env, user);
+                    .set(&crate::multi_subscription::key(env, user, id), sub);
+                storage::clear_pause_expiry_by_id(env, user, id);
+                if id == 0 {
+                    events::publish_subscription_auto_resumed(env, user);
+                } else {
+                    crate::multi_subscription::AdditionalSubscriptionAutoResumed {
+                        user: user.clone(),
+                        id,
+                    }
+                    .publish(env);
+                }
                 return true;
             }
         }

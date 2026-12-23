@@ -198,7 +198,6 @@ pub fn increment_revenue_with_daily(env: &Env, merchant: &Address, amount: i128)
     let dropped = if len >= MAX_REVENUE_HISTORY {
         // Safety: `len >= MAX_REVENUE_HISTORY` (100), so index 0 is in range.
         let oldest = history.get(0).unwrap_optimized();
-        let oldest = history.get(0).unwrap();
         history = history.slice(len - (MAX_REVENUE_HISTORY - 1)..len);
         Some(oldest)
     } else {
@@ -405,9 +404,7 @@ pub fn get_top_merchants_by_subs(env: &Env, limit: u32) -> Vec<(Address, u32)> {
             let s_len = sorted.len();
             // Safety: the right operand only runs when `s_len > 0`, and
             // `s_len == sorted.len()`, so `s_len - 1` is a valid index.
-            if s_len < limit
-                || (s_len > 0 && count > sorted.get(s_len - 1).unwrap_optimized().1)
-            {
+            if s_len < limit || (s_len > 0 && count > sorted.get(s_len - 1).unwrap_optimized().1) {
                 let mut new_sorted: Vec<(Address, u32)> = Vec::new(env);
                 let mut inserted = false;
 
@@ -676,10 +673,6 @@ fn aggregate_from_history(history: &Vec<i128>, total: i128) -> MerchantRevenueAg
     for i in 1..count {
         // Safety: `i < count == history.len()` by the loop range.
         let val = history.get(i).unwrap_optimized();
-    let mut min_charge = history.get(0).unwrap();
-    let mut max_charge = min_charge;
-    for i in 1..count {
-        let val = history.get(i).unwrap();
         if val < min_charge {
             min_charge = val;
         }

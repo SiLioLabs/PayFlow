@@ -103,9 +103,7 @@ fn require_valid_plan_terms(
 }
 
 fn get_plan_internal(env: &Env, merchant: &Address, plan_id: u64) -> Option<SubscriptionPlan> {
-    env.storage()
-        .persistent()
-        .get(&plan_key(merchant, plan_id))
+    env.storage().persistent().get(&plan_key(merchant, plan_id))
 }
 
 /// Reads a plan without changing state or TTL.
@@ -114,11 +112,7 @@ pub fn get_plan(env: &Env, merchant: &Address, plan_id: u64) -> Option<Subscript
 }
 
 /// Reads a plan and refreshes its TTL. Used by `subscribe_to_plan`.
-pub fn get_plan_for_subscribe(
-    env: &Env,
-    merchant: &Address,
-    plan_id: u64,
-) -> SubscriptionPlan {
+pub fn get_plan_for_subscribe(env: &Env, merchant: &Address, plan_id: u64) -> SubscriptionPlan {
     let key = plan_key(merchant, plan_id);
     let plan: SubscriptionPlan = env
         .storage()

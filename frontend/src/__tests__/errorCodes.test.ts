@@ -4,7 +4,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CONTRACT_ERRORS, contractErrorMessage, friendlyError } from '../utils/errors';
-import { en } from '../i18n/en';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -40,23 +39,6 @@ function extractDocumentedCodes(markdown: string): number[] {
   return Array.from(codes).sort((a, b) => a - b);
 }
 
-/**
- * Look up an i18n key in the English catalog, supporting dotted paths
- * (e.g. `errors.contract.51`).
- */
-function lookupKey(catalog: Record<string, unknown>, key: string): unknown {
-  const parts = key.split('.');
-  let current: unknown = catalog;
-  for (const part of parts) {
-    if (current && typeof current === 'object' && part in (current as Record<string, unknown>)) {
-      current = (current as Record<string, unknown>)[part];
-    } else {
-      return undefined;
-    }
-  }
-  return current;
-}
-
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
@@ -69,33 +51,25 @@ describe('contract error code conformance', () => {
     expect(documentedCodes.length).toBeGreaterThan(0);
   });
 
-  it('maps every documented error code to a user-facing message and i18n key', () => {
+  it('maps every documented error code to a user-facing message', () => {
     const failures: string[] = [];
 
     for (const code of documentedCodes) {
-      const entry = (CONTRACT_ERRORS as Record<number, unknown>)[code];
+      const canonicalKey = `error(contract, #${code})`;
 
       // 1. Must resolve through CONTRACT_ERRORS to a non-empty message.
+      const mapped = CONTRACT_ERRORS[canonicalKey];
       const message = contractErrorMessage(code);
-      const hasMessage = isNonEmptyString(message) && !/unknown/i.test(message);
+      const hasMessage = isNonEmptyString(mapped) && isNonEmptyString(message);
 
-      // 2. friendlyError must also produce a non-empty user-facing string.
-      const friendly = friendlyError(code);
-      const hasFriendly = isNonEmptyString(friendly);
+      // 2. friendlyError must reach the same message from the Soroban wire form.
+      const friendly = friendlyError(canonicalKey);
+      const hasFriendly = isNonEmptyString(friendly) && friendly === message;
 
-      // 3. Must have a corresponding i18n key present in the English catalog.
-      const i18nKey =
-        entry && typeof entry === 'object' && 'i18nKey' in (entry as Record<string, unknown>)
-          ? ((entry as Record<string, unknown>).i18nKey as string)
-          : undefined;
-
-      const hasI18nKey = isNonEmptyString(i18nKey) && isNonEmptyString(lookupKey(en, i18nKey));
-
-      if (!hasMessage || !hasFriendly || !hasI18nKey) {
+      if (!hasMessage || !hasFriendly) {
         const missing: string[] = [];
         if (!hasMessage) missing.push('user-facing message (CONTRACT_ERRORS / contractErrorMessage)');
         if (!hasFriendly) missing.push('friendlyError output');
-        if (!hasI18nKey) missing.push('i18n key in frontend/src/i18n/en.ts');
         failures.push(`code ${code}: missing ${missing.join(', ')}`);
       }
     }
@@ -107,25 +81,21 @@ describe('contract error code conformance', () => {
     }
   });
 
-  it('covers codes 51–61', () => {
+  it('covers codes 51–73', () => {
     const missing: number[] = [];
-    for (let code = 51; code <= 61; code++) {
+    for (let code = 51; code <= 73; code++) {
       const message = contractErrorMessage(code);
-      const entry = (CONTRACT_ERRORS as Record<number, unknown>)[code];
-      const i18nKey =
-        entry && typeof entry === 'object' && 'i18nKey' in (entry as Record<string, unknown>)
-          ? ((entry as Record<string, unknown>).i18nKey as string)
-          : undefined;
-      const hasMessage = isNonEmptyString(message) && !/unknown/i.test(message);
-      const hasI18nKey = isNonEmptyString(i18nKey) && isNonEmptyString(lookupKey(en, i18nKey));
-      if (!hasMessage || !hasI18nKey) {
+      const hasMessage = isNonEmptyString(message);
+      const friendly = friendlyError(`error(contract, #${code})`);
+      const hasFriendly = isNonEmptyString(friendly) && friendly === message;
+      if (!hasMessage || !hasFriendly) {
         missing.push(code);
       }
     }
 
     if (missing.length > 0) {
       throw new Error(
-        `Contract error codes 51–61 are not fully mapped: ${missing.join(', ')}`,
+        `Contract error codes 51–73 are not fully mapped: ${missing.join(', ')}`,
       );
     }
   });

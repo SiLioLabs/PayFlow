@@ -96,7 +96,7 @@ when a new entrypoint is missing from the matrix or the explicit read-only list.
 | `freeze_merchant` | `Admin` |
 | `unfreeze_merchant` | `Admin` |
 | `freeze_merchant_as` | `Operator or Admin` |
-| `unfreeze_merchant_as` | `Operator or Admin` |
+| `unfreeze_merchant_as` | `Admin` |
 | `bump_merchant_revenue_day` | `None` |
 | `prune_merchant_revenue_days` | `Admin` |
 | `propose_fee` | `Admin` |

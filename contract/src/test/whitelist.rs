@@ -775,7 +775,7 @@ fn test_set_merchant_profile_rejects_name_over_cap() {
     let result = client.try_set_merchant_profile(&merchant, &long_name, &metadata_hash);
     assert_eq!(
         result,
-        Err(Ok(soroban_sdk::Error::from_contract_error(62)))
+        Err(Ok(soroban_sdk::Error::from_contract_error(65)))
     );
 }
 
@@ -789,7 +789,7 @@ fn test_set_merchant_profile_rejects_metadata_hash_over_cap() {
     let result = client.try_set_merchant_profile(&merchant, &name, &long_hash);
     assert_eq!(
         result,
-        Err(Ok(soroban_sdk::Error::from_contract_error(63)))
+        Err(Ok(soroban_sdk::Error::from_contract_error(66)))
     );
 }
 

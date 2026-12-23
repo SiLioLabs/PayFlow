@@ -1,8 +1,8 @@
 # Pause Lifecycle
 
-This document describes the two pause mechanisms in FlowPay — `pause` (indefinite) and `pause_until` (bounded) — how the `PauseExpiry` storage key mediates auto-resume, and what keepers, indexers, and frontend integrations need to know about each state.
+This document describes the two pause mechanisms in FlowPay — `pause` (indefinite) and `pause_until` (bounded) — how the `PauseExpiry` storage key mediates auto-resume, and what keepers, indexers, and frontend integrations need to know about each state. Each mechanism exists in a legacy single-slot form and a per-subscription-ID form (`pause_subscription`, `pause_subscription_until`, `resume_subscription`).
 
-Source of truth: `contract/src/lib.rs` (`pause`, `pause_until`, `resume`), `contract/src/storage.rs` (`extend_subscription_ttl`, `set_pause_expiry`, `get_pause_expiry`, `clear_pause_expiry`), `contract/src/charge_exec.rs` (`try_auto_resume`, `dry_run_skip_precheck`).
+Source of truth: `contract/src/lib.rs` (`pause`, `pause_until`, `resume`, `pause_subscription`, `pause_subscription_until`, `resume_subscription`), `contract/src/multi_subscription.rs` (per-ID `pause` / `pause_until` / `resume`), `contract/src/storage.rs` (`extend_subscription_ttl`, `set_pause_expiry`, `get_pause_expiry`, `clear_pause_expiry`, `set_pause_expiry_by_id`, `get_pause_expiry_by_id`, `clear_pause_expiry_by_id`), `contract/src/charge_exec.rs` (`try_auto_resume`, `dry_run_skip_precheck`).
 
 Merchant freeze is a separate per-merchant gate, not a contract pause. See the [merchant freeze matrix](./MERCHANT-FREEZE.md) next to the pause matrix in [`docs/spec/LIFECYCLE-SPEC.md`](../spec/LIFECYCLE-SPEC.md#pause-matrix).
 
@@ -14,6 +14,7 @@ Merchant freeze is a separate per-merchant gate, not a contract pause. See the [
 - [pause — indefinite pause](#pause--indefinite-pause)
 - [pause_until — bounded pause with auto-resume](#pause_until--bounded-pause-with-auto-resume)
 - [resume — manual resume](#resume--manual-resume)
+- [Per-ID pause, pause-until and resume](#per-id-pause-pause-until-and-resume)
 - [Auto-resume on charge / batch_charge](#auto-resume-on-charge--batch_charge)
 - [Interaction with simulate_charge and get_batch_charge_estimate](#interaction-with-simulate_charge-and-get_batch_charge_estimate)
 - [PauseExpiry storage and TTL](#pauseexpiry-storage-and-ttl)
@@ -126,6 +127,45 @@ Works for **both** indefinite and bounded-pause subscriptions:
 
 ---
 
+## Per-ID pause, pause-until and resume
+
+A user may hold several concurrent subscriptions addressed by a `u64` ID. The pause lifecycle is mirrored per ID so one subscription can be paused or resumed without touching the user's other subscriptions.
+
+```
+pause_subscription(env: Env, user: Address, id: u64)
+pause_subscription_until(env: Env, user: Address, id: u64, expiry: u64)
+resume_subscription(env: Env, user: Address, id: u64)
+```
+
+`id == 0` addresses the legacy single slot and delegates to `pause` / `pause_until` / `resume`, which read and write `PauseExpiry(user)`. For `id >= 1` the entrypoints delegate to `contract/src/multi_subscription.rs` and store the expiry under `PauseExpiryById(user, id)`. Keeping ID 0 on the legacy key leaves previously stored pause data readable.
+
+| Entrypoint                 | Auth                  | Errors                                                                                                              |
+| :------------------------- | :-------------------- | :------------------------------------------------------------------------------------------------------------------ |
+| `pause_subscription`       | `user.require_auth()` | `NoSubscriptionFound` (4), `SubscriptionInactive` (5)                                                                |
+| `pause_subscription_until` | `user.require_auth()` | `InvalidPauseExpiry` (27), `PauseExceedsMaxDuration` (60), `NoSubscriptionFound` (4), `SubscriptionNotActive` (16) |
+| `resume_subscription`      | `user.require_auth()` | `NoSubscriptionFound` (4), `SubscriptionInactive` (5), `ResumeGraceLapsed` (43)                                      |
+
+**What it writes:** identical to the legacy path, but scoped to the ID.
+
+- `pause_subscription` sets `sub.paused = true` (`active` stays `true`) and stores `PauseExpiryById(user, id) = u64::MAX` when `max_pause_seconds` is `0`, otherwise `now + max_pause_seconds` — the same cap rule as `pause`.
+- `pause_subscription_until` rejects `expiry <= now` (`InvalidPauseExpiry`), enforces the `max_pause_seconds` cap (`PauseExceedsMaxDuration`, 60), sets `sub.paused = true`, and stores `PauseExpiryById(user, id) = expiry`.
+- `resume_subscription` rejects cancelled rows (`storage::is_cancelled`) and rows whose interval plus grace window has fully elapsed (`ResumeGraceLapsed` 43), then sets `paused = false`, `active = true`, and removes `PauseExpiryById(user, id)`.
+
+All three refresh TTLs through the per-ID bump helper, which co-extends the subscription record and its `PauseExpiryById` key so bounded auto-resume keeps its trigger key — the per-ID analogue of `extend_subscription_ttl` for the legacy slot.
+
+**Events** (each carries the subscription `id` as a topic, in addition to `user`):
+
+| Topic                 | Emitted by                  | Payload struct (`multi_subscription.rs`)                          |
+| :-------------------- | :-------------------------- | :---------------------------------------------------------------- |
+| `sub_id_paused`       | `pause_subscription`        | `AdditionalSubscriptionPaused` (`user`, `id`)                     |
+| `sub_id_pause_until`  | `pause_subscription_until`  | `AdditionalSubscriptionPauseUntil` (`user`, `id`, `expiry`)       |
+| `sub_id_resumed`      | `resume_subscription`       | `AdditionalSubscriptionResumed` (`user`, `id`)                    |
+| `sub_id_auto_resumed` | auto-resume on charge       | `AdditionalSubscriptionAutoResumed` (`user`, `id`)                |
+
+**Auto-resume:** `charge_subscription(user, id)` and `batch_charge_subscriptions` call `charge_exec::try_auto_resume(env, user, id, sub, now)`, which reads `get_pause_expiry_by_id(user, id)`. When `now >= expiry` the subscription is unpaused (`paused = false`, `active = true`), the per-ID expiry is cleared, `sub_id_auto_resumed` is emitted, and the charge proceeds in the same invocation. An indefinite pause (`expiry = u64::MAX`) never auto-resumes, so the user must call `resume_subscription`. A per-ID subscription that is still paused when `charge_subscription` runs panics with `SubscriptionPaused` (17), exactly like the legacy slot.
+
+---
+
 ## Auto-resume on `charge` / `batch_charge`
 
 Auto-resume is the mechanism by which a `pause_until` subscription silently transitions back to active when the keeper next attempts a charge. It is implemented in `charge_exec::try_auto_resume`.
@@ -182,14 +222,16 @@ Both dry-run surfaces use the shared `dry_run_skip_precheck` helper in `charge_e
 
 ## `PauseExpiry` storage and TTL
 
-`PauseExpiry(Address)` is a **persistent** storage key holding a `u64` Unix timestamp.
+`PauseExpiry(Address)` is a **persistent** storage key holding a `u64` Unix timestamp. Additional subscription IDs use the parallel `PauseExpiryById(Address, u64)` key; `id == 0` continues to use `PauseExpiry(Address)`.
 
-| Operation           | Written by                    | Value                   |
-| :------------------ | :---------------------------- | :---------------------- |
-| `pause`             | `storage::set_pause_expiry`   | `u64::MAX`              |
-| `pause_until`       | `storage::set_pause_expiry`   | caller-supplied expiry  |
-| `resume`            | `storage::clear_pause_expiry` | (removed)               |
-| auto-resume         | `storage::clear_pause_expiry` | (removed)               |
+| Operation                                        | Written by                          | Value                   |
+| :----------------------------------------------- | :---------------------------------- | :---------------------- |
+| `pause`                                          | `storage::set_pause_expiry`         | `u64::MAX`              |
+| `pause_until`                                    | `storage::set_pause_expiry`         | caller-supplied expiry  |
+| `resume`                                         | `storage::clear_pause_expiry`       | (removed)               |
+| auto-resume                                      | `storage::clear_pause_expiry`       | (removed)               |
+| `pause_subscription` / `pause_subscription_until` | `storage::set_pause_expiry_by_id`  | `u64::MAX` or caller-supplied expiry |
+| `resume_subscription` / per-ID auto-resume       | `storage::clear_pause_expiry_by_id` | (removed)               |
 
 **TTL:** `PauseExpiry` is NOT bumped by `pause` or `pause_until` themselves. It is co-bumped alongside the `Subscription` key by `storage::extend_subscription_ttl`, which is called from:
 - `charge` / `batch_charge` (on a successful charge)
@@ -293,6 +335,9 @@ stateDiagram-v2
 | `paused`                | Subscription was paused (indefinite or bounded; check payload for expiry) |
 | `resumed`               | User manually called `resume()`              |
 | `subscription_auto_resumed` | `pause_until` expiry passed; auto-resumed by `charge` or `batch_charge` |
+| `sub_id_paused`         | Additional-ID subscription paused; check the accompanying `sub_id_pause_until` payload for expiry |
+| `sub_id_resumed`        | User manually called `resume_subscription`   |
+| `sub_id_auto_resumed`   | Additional-ID `pause_subscription_until` expiry passed; auto-resumed by `charge_subscription` or `batch_charge_subscriptions` |
 
 **Keeper batch_charge behavior:**
 
@@ -319,14 +364,15 @@ stateDiagram-v2
 
 ## Error reference
 
-| Code | Name                   | When                                                              |
-| :--- | :--------------------- | :---------------------------------------------------------------- |
-| 4    | `NoSubscriptionFound`  | `pause`, `pause_until`, `resume` called for a non-existent sub   |
-| 5    | `SubscriptionInactive` | `pause` called when `sub.active == false`                        |
-| 16   | `SubscriptionNotActive`| `pause_until` called when `sub.active == false`                  |
-| 17   | `SubscriptionPaused`   | `charge` / `pay_per_use` called while sub is paused              |
-| 27   | `InvalidPauseExpiry`   | `pause_until` expiry is not strictly in the future               |
-| 43   | `ResumeGraceLapsed`    | `resume` called after the grace window closed                    |
+| Code | Name                        | When                                                                          |
+| :--- | :-------------------------- | :---------------------------------------------------------------------------- |
+| 4    | `NoSubscriptionFound`       | `pause`, `pause_until`, `resume` (and their `_subscription` forms) called for a non-existent sub |
+| 5    | `SubscriptionInactive`      | `pause` / `pause_subscription` called when `sub.active == false`              |
+| 16   | `SubscriptionNotActive`     | `pause_until` / `pause_subscription_until` called when `sub.active == false`  |
+| 17   | `SubscriptionPaused`        | `charge` / `charge_subscription` / `pay_per_use` called while sub is paused   |
+| 27   | `InvalidPauseExpiry`        | `pause_until` / `pause_subscription_until` expiry is not strictly in the future |
+| 43   | `ResumeGraceLapsed`         | `resume` / `resume_subscription` called after the grace window closed         |
+| 60   | `PauseExceedsMaxDuration`   | `pause_until` / `pause_subscription_until` duration exceeds `max_pause_seconds` |
 
 Full recovery steps: [`docs/ERROR-CODES.md`](../ERROR-CODES.md).
 
@@ -337,10 +383,14 @@ Full recovery steps: [`docs/ERROR-CODES.md`](../ERROR-CODES.md).
 - [API.md — pause](../API.md#pause)
 - [API.md — pause_until](../API.md#pause_until)
 - [API.md — resume](../API.md#resume)
+- [API.md — pause_subscription](../API.md#pause_subscription)
+- [API.md — pause_subscription_until](../API.md#pause_subscription_until)
+- [API.md — resume_subscription](../API.md#resume_subscription)
 - [STORAGE-AND-TTL.md — PauseExpiry row](./STORAGE-AND-TTL.md)
 - [BATCH-ESTIMATE-VS-LIVE.md](./BATCH-ESTIMATE-VS-LIVE.md) — auto-resume side-effects in estimate vs live paths
-- [EVENTS.md](../EVENTS.md) — `paused`, `resumed`, `subscription_auto_resumed` event shapes
+- [EVENTS.md](../EVENTS.md) — `paused`, `resumed`, `subscription_auto_resumed`, `sub_id_paused`, `sub_id_pause_until`, `sub_id_resumed`, `sub_id_auto_resumed` event shapes
 - [MERCHANT-FREEZE.md](./MERCHANT-FREEZE.md) — frozen-merchant behaviour matrix
 - [SUBSCRIBER-LIFECYCLE.md](../SUBSCRIBER-LIFECYCLE.md)
 - [`contract/src/charge_exec.rs`](../../contract/src/charge_exec.rs) — `try_auto_resume`, `dry_run_skip_precheck`
-- [`contract/src/storage.rs`](../../contract/src/storage.rs) — `extend_subscription_ttl`, `set_pause_expiry`
+- [`contract/src/storage.rs`](../../contract/src/storage.rs) — `extend_subscription_ttl`, `set_pause_expiry`, `set_pause_expiry_by_id`
+- [`contract/src/multi_subscription.rs`](../../contract/src/multi_subscription.rs) — per-ID `pause`, `pause_until`, `resume`
