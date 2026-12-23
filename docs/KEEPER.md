@@ -593,11 +593,13 @@ cd scripts
 CONTRACT_ID=C... KEEPER_PUBLIC_KEY=G... KEEPER_SECRET=S... docker compose up -d
 ```
 
+The keeper image uses a multi-stage build to compile TypeScript in a builder stage and run only the compiled JavaScript output, eliminating the runtime TypeScript transpilation overhead. This reduces image size and startup time.
+
 Build the image directly (the build context is `scripts/`):
 
 ```bash
 cd scripts
-docker build -t payflow-keeper .
+docker build -f Dockerfile.keeper -t payflow-keeper .
 ```
 
 Run a single dry-run cycle inside the container — this is a quick smoke check of the image:
@@ -610,14 +612,7 @@ docker run --rm \
   payflow-keeper --dry-run --once
 ```
 
-The container image ships the full runtime file set (`keeper.ts`, `indexer.ts`,
-`metrics-server.ts`, `lib/`, `db/`, `utils/`, `fixtures/`), so any entrypoint
-composable with `docker-compose.yml` works:
-
-```bash
-docker run --rm payflow-keeper metrics-server   # Prometheus on :9090
-docker run --rm -e START_LEDGER=99999 payflow-keeper indexer
-```
+The container image uses compiled JavaScript output (`dist/keeper.js`) for minimal runtime overhead. All build artifacts are compiled during the builder stage, and only production dependencies and the compiled output are copied to the final runtime image.
 
 On `SIGTERM`/`SIGINT` the keeper drains in-flight batches and flushes the DLQ
 and metrics before exiting (see [Graceful shutdown](#graceful-shutdown)).

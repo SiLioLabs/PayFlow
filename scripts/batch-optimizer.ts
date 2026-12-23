@@ -98,6 +98,8 @@ export interface OptimizedBatch {
   batch: number;
   users: string[];
   estimated_success_count: number;
+  chosen_size: number;
+  resource_limit_fit: boolean;
 }
 
 export interface OptimizerResult {
@@ -107,6 +109,12 @@ export interface OptimizerResult {
   deferred_users: string[];
   max_batch_size: number;
   grace_period: number;
+  adaptive_sizing_enabled: boolean;
+  size_adjustments: Array<{
+    original_size: number;
+    adjusted_size: number;
+    reason: string;
+  }>;
 }
 
 interface SubscriptionFields {
@@ -130,6 +138,7 @@ Usage: tsx scripts/batch-optimizer.ts [options]
 Options:
   --max-batches <n>   Limit how many batches to emit this cycle (remainder deferred)
   --urgency-file <f>  Path to urgency JSON from monitor (use "-" for stdin)
+  --adaptive-sizing   Enable adaptive batch sizing based on resource estimates
   --json              Print full OptimizerResult JSON (default: batches array only)
   --help, -h          Show this help
 
@@ -147,7 +156,96 @@ function addressVal(addr: string): xdr.ScVal {
   return nativeToScVal(Address.fromString(addr), { type: "address" });
 }
 
-async function simulate(
+/**
+ * Simulate a batch charge to estimate resource usage and success count.
+ * Returns the estimated result vector or null if simulation fails.
+ */
+async function estimateBatchCharge(
+  users: string[],
+): Promise<string[] | null> {
+  if (users.length === 0) return [];
+  try {
+    const retval = await simulate(
+      "get_batch_charge_estimate",
+      nativeToScVal(users.map((u) => Address.fromString(u)), {
+        type: "vec",
+      }),
+    );
+    if (!retval || retval.switch().name === "scvVoid") return null;
+    const native = scValToNative(retval) as unknown;
+    if (!Array.isArray(native)) return null;
+    // Array of ChargeResult enums; each represents the outcome for one user
+    return native.map((r) => String(r));
+  } catch (err) {
+    console.warn(
+      `Batch estimate failed for ${users.length} users: ${err instanceof Error ? err.message : err}`,
+    );
+    return null;
+  }
+}
+
+/**
+ * Count how many users in an estimated batch would be successfully charged.
+ * "Charged" and "PaymentProcessed" count as successes; failures and skips do not.
+ */
+function countSuccessfulCharges(chargeResults: string[]): number {
+  return chargeResults.filter(
+    (r) => r === "Charged" || r === "PaymentProcessed",
+  ).length;
+}
+
+/**
+ * Adaptively choose a batch size by estimating charges at progressively smaller
+ * sizes until one fits resource limits. Shrinks on failure (estimation error).
+ *
+ * Returns { chosenSize, succeeded, reason }
+ */
+export async function chooseAdaptiveBatchSize(
+  candidates: ReadySubscriber[],
+  initialSize: number,
+  minSize: number = 1,
+): Promise<{
+  chosenSize: number;
+  succeeded: boolean;
+  estimatedSuccess: number;
+  reason: string;
+}> {
+  let testSize = Math.min(initialSize, candidates.length);
+
+  while (testSize >= minSize) {
+    const batch = candidates.slice(0, testSize);
+    const batchAddresses = batch.map((s) => s.address);
+
+    const estimate = await estimateBatchCharge(batchAddresses);
+
+    if (estimate && estimate.length === testSize) {
+      const successCount = countSuccessfulCharges(estimate);
+      return {
+        chosenSize: testSize,
+        succeeded: true,
+        estimatedSuccess: successCount,
+        reason: `Adaptive sizing: estimated ${successCount}/${testSize} successful charges`,
+      };
+    }
+
+    // Estimation failed or returned unexpected size; shrink and retry
+    console.debug(
+      `Batch size ${testSize} failed estimation; shrinking to ${testSize - 1}`,
+    );
+    testSize = Math.floor(testSize * 0.75); // shrink by ~25%
+    if (testSize < minSize) testSize = minSize;
+  }
+
+  // Fallback: return minimum safe size
+  return {
+    chosenSize: minSize,
+    succeeded: false,
+    estimatedSuccess: 0,
+    reason: `Adaptive sizing failed; fell back to minimum safe size ${minSize}`,
+  };
+}
+
+export async function simulate(
   method: string,
   ...args: xdr.ScVal[]
 ): Promise<xdr.ScVal | null> {
@@ -383,6 +481,52 @@ export function prioritizeReady(ready: ReadySubscriber[]): ReadySubscriber[] {
   });
 }
 
+export async function chunkBatchesAdaptive(
+  ordered: ReadySubscriber[],
+  maxBatchSize: number,
+  maxCycleUsers: number,
+): Promise<{
+  batches: OptimizedBatch[];
+  deferred: ReadySubscriber[];
+  sizeAdjustments: Array<{ original_size: number; adjusted_size: number; reason: string }>;
+}> {
+  const size = Math.max(1, maxBatchSize);
+  const scheduled = ordered.slice(0, maxCycleUsers);
+  const deferred = ordered.slice(maxCycleUsers);
+  const batches: OptimizedBatch[] = [];
+  const sizeAdjustments: Array<{ original_size: number; adjusted_size: number; reason: string }> = [];
+
+  for (let i = 0; i < scheduled.length; i += size) {
+    const slice = scheduled.slice(i, i + size);
+    const remaining = scheduled.slice(i);
+
+    // Adaptively choose batch size for this batch
+    const adaptive = await chooseAdaptiveBatchSize(remaining, size, Math.max(1, Math.ceil(size * 0.1)));
+
+    if (adaptive.chosenSize < size) {
+      sizeAdjustments.push({
+        original_size: size,
+        adjusted_size: adaptive.chosenSize,
+        reason: adaptive.reason,
+      });
+    }
+
+    const batch = remaining.slice(0, adaptive.chosenSize);
+    batches.push({
+      batch: batches.length + 1,
+      users: batch.map((s) => s.address),
+      estimated_success_count: adaptive.estimatedSuccess,
+      chosen_size: adaptive.chosenSize,
+      resource_limit_fit: adaptive.succeeded,
+    });
+
+    // Skip ahead by the chosen size for the next iteration
+    i += adaptive.chosenSize - size;
+  }
+
+  return { batches, deferred, sizeAdjustments };
+}
+
 export function chunkBatches(
   ordered: ReadySubscriber[],
   maxBatchSize: number,
@@ -399,6 +543,8 @@ export function chunkBatches(
       batch: batches.length + 1,
       users: slice.map((s) => s.address),
       estimated_success_count: slice.length,
+      chosen_size: slice.length,
+      resource_limit_fit: true,
     });
   }
 
@@ -409,6 +555,7 @@ export async function buildOptimizedBatches(options?: {
   maxBatches?: number;
   nowSeconds?: number;
   urgencyScores?: Record<string, number>;
+  adaptiveSizing?: boolean;
 }): Promise<OptimizerResult> {
   if (!CONTRACT_ID) {
     throw new Error("CONTRACT_ID environment variable is required");
@@ -438,7 +585,21 @@ export async function buildOptimizedBatches(options?: {
     maxCycle = Math.min(maxCycle, options.maxBatches * maxBatchSize);
   }
 
-  const { batches, deferred } = chunkBatches(ordered, maxBatchSize, maxCycle);
+  const adaptiveSizing = options?.adaptiveSizing ?? false;
+  let batches: OptimizedBatch[] = [];
+  let deferred: ReadySubscriber[] = [];
+  let sizeAdjustments: Array<{ original_size: number; adjusted_size: number; reason: string }> = [];
+
+  if (adaptiveSizing) {
+    const result = await chunkBatchesAdaptive(ordered, maxBatchSize, maxCycle);
+    batches = result.batches;
+    deferred = result.deferred;
+    sizeAdjustments = result.sizeAdjustments;
+  } else {
+    const result = chunkBatches(ordered, maxBatchSize, maxCycle);
+    batches = result.batches;
+    deferred = result.deferred;
+  }
 
   if (deferred.length > 0) {
     console.warn(
@@ -459,6 +620,8 @@ export async function buildOptimizedBatches(options?: {
     deferred_users: deferred.map((d) => d.address),
     max_batch_size: maxBatchSize,
     grace_period: gracePeriod,
+    adaptive_sizing_enabled: adaptiveSizing,
+    size_adjustments: sizeAdjustments,
   };
 }
 
@@ -503,8 +666,13 @@ async function main(): Promise<void> {
     }
   }
 
+  const adaptiveSizing = process.argv.includes("--adaptive-sizing");
   const fullJson = process.argv.includes("--json");
-  const result = await buildOptimizedBatches({ maxBatches, urgencyScores });
+  const result = await buildOptimizedBatches({ 
+    maxBatches, 
+    urgencyScores,
+    adaptiveSizing,
+  });
 
   if (fullJson) {
     console.log(JSON.stringify(result, null, 2));

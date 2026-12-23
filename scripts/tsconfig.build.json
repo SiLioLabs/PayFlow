@@ -6,5 +6,6 @@
     "module": "Node16",
     "moduleResolution": "node16"
   },
-  "include": ["keeper.ts"]
+  "include": ["keeper.ts", "batch-optimizer.ts", "rpc-client.ts"]
 }
+
