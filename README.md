@@ -312,3 +312,6 @@ All docs live under [`docs/`](docs/).
 
 <!-- handsoff-issue-1579 -->
 - #1579: [Contract] Emit events from `set_min_interval` and `set_keeper_tip_bps`
+
+<!-- handsoff-issue-1580 -->
+- #1580: [Contract] Emit an event from the admin-only `prune_charge_history`
