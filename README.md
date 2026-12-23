@@ -321,3 +321,6 @@ All docs live under [`docs/`](docs/).
 
 <!-- handsoff-issue-1582 -->
 - #1582: [Contract] Replace `initialize` with a `__constructor` to close the deploy-to-init window
+
+<!-- handsoff-issue-1576 -->
+- #1576: [Contract] Pick one naming convention for TTL maintenance entry points (`bump_*` vs `extend_*`)
