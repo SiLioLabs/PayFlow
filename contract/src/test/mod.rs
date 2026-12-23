@@ -32,3 +32,31 @@ include!("multi_subscription.rs");
 include!("reentrancy.rs");
 include!("spec_dump.rs");
 include!("merchant_revenue_aggregates.rs");
+
+/// Proves that documented alias pairs return equal results. See `docs/API.md`
+/// for the alias/deprecation policy and the removal version of each alias.
+#[test]
+fn alias_pairs_return_equal_results() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let client = setup_contract(&env);
+
+    // get_whitelist_enabled / is_whitelist_enabled
+    assert_eq!(
+        client.get_whitelist_enabled(),
+        client.is_whitelist_enabled()
+    );
+
+    // get_referral / get_referrer
+    let subscriber = Address::generate(&env);
+    assert_eq!(
+        client.get_referral(&subscriber),
+        client.get_referrer(&subscriber)
+    );
+
+    // get_metadata / get_subscription_label
+    assert_eq!(
+        client.get_metadata(&subscriber),
+        client.get_subscription_label(&subscriber)
+    );
+}

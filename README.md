@@ -321,3 +321,12 @@ All docs live under [`docs/`](docs/).
 
 <!-- handsoff-issue-1582 -->
 - #1582: [Contract] Replace `initialize` with a `__constructor` to close the deploy-to-init window
+
+<!-- handsoff-issue-1576 -->
+- #1576: [Contract] Pick one naming convention for TTL maintenance entry points (`bump_*` vs `extend_*`)
+
+<!-- handsoff-issue-1577 -->
+- #1577: [Contract] Add `batch_resume` to complement `batch_pause_subscriptions`
+
+<!-- handsoff-issue-1578 -->
+- #1578: [Contract] Add cancel functions for pending fee, grace-period and admin proposals
