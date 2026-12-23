@@ -315,3 +315,6 @@ All docs live under [`docs/`](docs/).
 
 <!-- handsoff-issue-1580 -->
 - #1580: [Contract] Emit an event from the admin-only `prune_charge_history`
+
+<!-- handsoff-issue-1581 -->
+- #1581: [Contract] Remove `get_charge_history_ttl` from the production interface
