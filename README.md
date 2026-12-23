@@ -324,3 +324,6 @@ All docs live under [`docs/`](docs/).
 
 <!-- handsoff-issue-1576 -->
 - #1576: [Contract] Pick one naming convention for TTL maintenance entry points (`bump_*` vs `extend_*`)
+
+<!-- handsoff-issue-1577 -->
+- #1577: [Contract] Add `batch_resume` to complement `batch_pause_subscriptions`
