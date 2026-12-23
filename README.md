@@ -307,3 +307,8 @@ All docs live under [`docs/`](docs/).
 ## License
 
 [MIT](LICENSE)
+
+## Handsoff notes
+
+<!-- handsoff-issue-1579 -->
+- #1579: [Contract] Emit events from `set_min_interval` and `set_keeper_tip_bps`
