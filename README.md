@@ -307,3 +307,17 @@ All docs live under [`docs/`](docs/).
 ## License
 
 [MIT](LICENSE)
+
+## Handsoff notes
+
+<!-- handsoff-issue-1579 -->
+- #1579: [Contract] Emit events from `set_min_interval` and `set_keeper_tip_bps`
+
+<!-- handsoff-issue-1580 -->
+- #1580: [Contract] Emit an event from the admin-only `prune_charge_history`
+
+<!-- handsoff-issue-1581 -->
+- #1581: [Contract] Remove `get_charge_history_ttl` from the production interface
+
+<!-- handsoff-issue-1582 -->
+- #1582: [Contract] Replace `initialize` with a `__constructor` to close the deploy-to-init window
