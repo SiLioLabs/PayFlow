@@ -6,7 +6,7 @@
 //
 //   node scripts/emit-caps-table.mjs           # print the table
 //   node scripts/emit-caps-table.mjs --check   # exit 1 if docs/LIMITS.md is stale
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -88,8 +88,8 @@ if (stale.length) {
 // did not exist.  These checks parse the setter bodies in the contract and
 // assert the docs agree, so a future revert cannot reintroduce the drift.
 
-const LIB = join(ROOT, "contract", "src", "lib.rs");
-const WHITELIST = join(ROOT, "contract", "src", "whitelist.rs");
+const SRC_DIR = join(ROOT, "contract", "src");
+const WHITELIST = join(SRC_DIR, "whitelist.rs");
 
 /** Extract a function body (first 500 chars after the opening brace). */
 function fnBody(src, name) {
@@ -98,7 +98,11 @@ function fnBody(src, name) {
   return m ? m[1] : "";
 }
 
-const libSrc = readFileSync(LIB, "utf8");
+const libSrc = readdirSync(SRC_DIR)
+  .filter((file) => file.endsWith(".rs"))
+  .filter((file) => readFileSync(join(SRC_DIR, file), "utf8").includes("#[contractimpl]"))
+  .map((file) => readFileSync(join(SRC_DIR, file), "utf8"))
+  .join("\n");
 const wlSrc = readFileSync(WHITELIST, "utf8");
 
 const chargeRejectsZero = /size == 0/.test(fnBody(libSrc, "set_max_batch_size"));
