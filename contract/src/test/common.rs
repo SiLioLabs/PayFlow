@@ -25,6 +25,15 @@ pub(crate) fn contract_events(
     events
 }
 
+pub(crate) fn setup_contract(env: &Env) -> FlowPayClient<'_> {
+    env.mock_all_auths();
+    let contract_id = env.register(FlowPay, ());
+    env.as_contract(&contract_id, || {
+        whitelist::set_whitelist_enabled(env, false);
+    });
+    FlowPayClient::new(env, &contract_id)
+}
+
 /// Returns (env, contract_id, token_addr, user, merchant)
 pub(crate) fn setup() -> (Env, Address, Address, Address, Address) {
     let env = Env::default();

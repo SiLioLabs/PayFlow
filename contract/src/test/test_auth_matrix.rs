@@ -1735,21 +1735,31 @@ const READ_ONLY: &[&str] = &[
     "get_charge_history_detailed",
 ];
 
-/// Extract the public contract entrypoints from the contract spec source.
+/// Extract the public contract entrypoints from every `#[contractimpl]` block.
 fn contract_entrypoints() -> std::vec::Vec<&'static str> {
-    let source = include_str!("../lib.rs");
-    let start = source
-        .find("#[contractimpl]")
-        .expect("lib.rs must contain a #[contractimpl] block");
-    let mut rest = &source[start..];
+    let sources = [
+        include_str!("../lib.rs"),
+        include_str!("../admin_api.rs"),
+        include_str!("../merchant_api.rs"),
+        include_str!("../subscription_api.rs"),
+        include_str!("../views.rs"),
+        include_str!("../referral_api.rs"),
+        include_str!("../migration_api.rs"),
+    ];
     let mut names = std::vec::Vec::new();
-    while let Some(idx) = rest.find("pub fn ") {
-        let after = &rest[idx + "pub fn ".len()..];
-        let end = after
-            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-            .expect("function name must end");
-        names.push(&after[..end]);
-        rest = &after[end..];
+    for source in sources {
+        let Some(start) = source.find("#[contractimpl]") else {
+            continue;
+        };
+        let mut rest = &source[start..];
+        while let Some(idx) = rest.find("pub fn ") {
+            let after = &rest[idx + "pub fn ".len()..];
+            let end = after
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .expect("function name must end");
+            names.push(&after[..end]);
+            rest = &after[end..];
+        }
     }
     names
 }
