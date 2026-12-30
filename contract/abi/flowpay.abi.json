@@ -1,0 +1,5911 @@
+[
+  {
+    "udt_union_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "ChargeSimResult",
+      "cases": [
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "WouldSucceed"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "NotDue"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Inactive"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "InsufficientAllowance"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "GracePeriodElapsed"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "ContractPaused"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "SubscriptionPaused"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "udt_union_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "PayPerUseSimResult",
+      "cases": [
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "WouldSucceed"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Inactive"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "InsufficientAllowance"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "ContractPaused"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "SubscriptionPaused"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "AmountMustBePositive"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "AmountExceedsMaximum"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "DailyLimitExceeded"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "InvalidRecipient"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "MerchantNotWhitelisted"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "AmountBelowMinimum"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "AdditionalSubscriptionPaid",
+      "prefix_topics": [
+        "sub_id_paid"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "token",
+          "type": "address",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "fee",
+          "type": "i128",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "pay_per_use",
+          "type": "bool",
+          "location": "data"
+        }
+      ],
+      "data_format": "map"
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "AdditionalSubscriptionPaused",
+      "prefix_topics": [
+        "sub_id_paused"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64",
+          "location": "topic_list"
+        }
+      ],
+      "data_format": "map"
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "AdditionalSubscriptionCreated",
+      "prefix_topics": [
+        "sub_id_created"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "token",
+          "type": "address",
+          "location": "data"
+        }
+      ],
+      "data_format": "map"
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "AdditionalSubscriptionResumed",
+      "prefix_topics": [
+        "sub_id_resumed"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64",
+          "location": "topic_list"
+        }
+      ],
+      "data_format": "map"
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "AdditionalSubscriptionRefunded",
+      "prefix_topics": [
+        "sub_id_refunded"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "fee",
+          "type": "i128",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "net",
+          "type": "i128",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "charged_at",
+          "type": "u64",
+          "location": "data"
+        }
+      ],
+      "data_format": "map"
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "AdditionalSubscriptionCancelled",
+      "prefix_topics": [
+        "sub_id_cancelled"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64",
+          "location": "topic_list"
+        }
+      ],
+      "data_format": "map"
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "AdditionalSubscriptionCompleted",
+      "prefix_topics": [
+        "sub_id_completed"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "charges_made",
+          "type": "u32",
+          "location": "data"
+        }
+      ],
+      "data_format": "map"
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "AdditionalSubscriptionPauseUntil",
+      "prefix_topics": [
+        "sub_id_pause_until"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "expiry",
+          "type": "u64",
+          "location": "data"
+        }
+      ],
+      "data_format": "map"
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "AdditionalSubscriptionAutoResumed",
+      "prefix_topics": [
+        "sub_id_auto_resumed"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64",
+          "location": "topic_list"
+        }
+      ],
+      "data_format": "map"
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "AdditionalSubscriptionAmountUpdated",
+      "prefix_topics": [
+        "sub_id_amount_updated"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "old_amount",
+          "type": "i128",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "new_amount",
+          "type": "i128",
+          "location": "data"
+        }
+      ],
+      "data_format": "map"
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "AdditionalSubscriptionIntervalUpdated",
+      "prefix_topics": [
+        "sub_id_interval_updated"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "old_interval",
+          "type": "u64",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "new_interval",
+          "type": "u64",
+          "location": "data"
+        }
+      ],
+      "data_format": "map"
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "AdditionalSubscriptionCancelledWithRefund",
+      "prefix_topics": [
+        "sub_id_cancelled_refund"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128",
+          "location": "data"
+        }
+      ],
+      "data_format": "map"
+    }
+  },
+  {
+    "udt_union_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "CancelResult",
+      "cases": [
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Cancelled"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "NoSubscription"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "AlreadyCancelled"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "PausedCancelled"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "MerchantFrozen"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "udt_union_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "ChargeResult",
+      "cases": [
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Charged"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Skipped"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "NoSubscription"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Inactive"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Paused"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "GracePeriodElapsed"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "AllowanceInsufficient"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "PlanCreated",
+      "prefix_topics": [
+        "plan_created"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "plan_id",
+          "type": "u64",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "interval",
+          "type": "u64",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "token",
+          "type": "address",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "version",
+          "type": "u32",
+          "location": "data"
+        }
+      ],
+      "data_format": "map"
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "PlanUpdated",
+      "prefix_topics": [
+        "plan_updated"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "plan_id",
+          "type": "u64",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "interval",
+          "type": "u64",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "token",
+          "type": "address",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "version",
+          "type": "u32",
+          "location": "data"
+        }
+      ],
+      "data_format": "map"
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "PlanDeprecated",
+      "prefix_topics": [
+        "plan_deprecated"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "plan_id",
+          "type": "u64",
+          "location": "topic_list"
+        }
+      ],
+      "data_format": "map"
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "PlanSubscribed",
+      "prefix_topics": [
+        "plan_subscribed"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "plan_id",
+          "type": "u64",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "version",
+          "type": "u32",
+          "location": "data"
+        }
+      ],
+      "data_format": "map"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "PlanBinding",
+      "fields": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "plan_id",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "version",
+          "type": "u32"
+        }
+      ]
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "ChargeRecord",
+      "fields": [
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "fee",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "timestamp",
+          "type": "u64"
+        }
+      ]
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "HealthReport",
+      "fields": [
+        {
+          "doc": "",
+          "name": "active_subscription_count",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "admin_configured",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "contract_paused",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "fee_collector_set",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "global_volume_utilization_pct",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "instance_bump_age_ledgers",
+          "type": {
+            "option": {
+              "value_type": "u32"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "is_healthy",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "pending_merchant_rev_count",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "schema_version",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "token_configured",
+          "type": "bool"
+        }
+      ]
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "Subscription",
+      "fields": [
+        {
+          "doc": "",
+          "name": "active",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "created_at",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "interval",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "label",
+          "type": "symbol"
+        },
+        {
+          "doc": "",
+          "name": "last_charged",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "paused",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "referrer",
+          "type": {
+            "option": {
+              "value_type": "address"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "token",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "trial_duration",
+          "type": "u64"
+        }
+      ]
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "ProtocolStats",
+      "fields": [
+        {
+          "doc": "",
+          "name": "active_count",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "contract_paused",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "fee_bps",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "fee_collector",
+          "type": {
+            "option": {
+              "value_type": "address"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "grace_period",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "schema_version",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "whitelist_enabled",
+          "type": "bool"
+        }
+      ]
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "ContractConfig",
+      "fields": [
+        {
+          "doc": "",
+          "name": "fee_bps",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "fee_collector",
+          "type": {
+            "option": {
+              "value_type": "address"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "global_volume_cap",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "grace_period",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "max_additional_subscriptions",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "max_batch_size",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "max_pause_seconds",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "min_amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "min_interval",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "paused",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "schema_version",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "version",
+          "type": "string"
+        },
+        {
+          "doc": "",
+          "name": "whitelist_enabled",
+          "type": "bool"
+        }
+      ]
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "MerchantProfile",
+      "fields": [
+        {
+          "doc": "",
+          "name": "metadata_hash",
+          "type": "string"
+        },
+        {
+          "doc": "",
+          "name": "name",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "SubscribeParams",
+      "fields": [
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "end_at",
+          "type": {
+            "option": {
+              "value_type": "u64"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "interval",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "label",
+          "type": {
+            "option": {
+              "value_type": "string"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "max_cycles",
+          "type": {
+            "option": {
+              "value_type": "u32"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "referrer",
+          "type": {
+            "option": {
+              "value_type": "address"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "token",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "trial_period",
+          "type": {
+            "option": {
+              "value_type": "u64"
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "DailyLimitStatus",
+      "fields": [
+        {
+          "doc": "",
+          "name": "day_start",
+          "type": {
+            "option": {
+              "value_type": "u64"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "type": {
+            "option": {
+              "value_type": "i128"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "remaining",
+          "type": {
+            "option": {
+              "value_type": "i128"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "spent",
+          "type": "i128"
+        }
+      ]
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "StorageFootprint",
+      "fields": [
+        {
+          "doc": "",
+          "name": "entries",
+          "type": {
+            "vec": {
+              "element_type": {
+                "udt": {
+                  "name": "StorageEntryFootprint"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "SubscriptionPlan",
+      "fields": [
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "created_at",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "deprecated",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "interval",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "plan_id",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "token",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "updated_at",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "version",
+          "type": "u32"
+        }
+      ]
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "SubscriptionTerms",
+      "fields": [
+        {
+          "doc": "",
+          "name": "charges_made",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "end_at",
+          "type": {
+            "option": {
+              "value_type": "u64"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "max_cycles",
+          "type": {
+            "option": {
+              "value_type": "u32"
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "SubscriptionHealth",
+      "fields": [
+        {
+          "doc": "",
+          "name": "active",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "charge_due",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "daily_limit_set",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "has_sufficient_allowance",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "is_paused",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "remaining_cycles",
+          "type": {
+            "option": {
+              "value_type": "u32"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "trial_active",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "within_grace",
+          "type": "bool"
+        }
+      ]
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "StorageEntryFootprint",
+      "fields": [
+        {
+          "doc": "",
+          "name": "key",
+          "type": "symbol"
+        },
+        {
+          "doc": "",
+          "name": "present",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "ttl_ledgers",
+          "type": "u32"
+        }
+      ]
+    }
+  },
+  {
+    "udt_error_enum_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "ContractError",
+      "cases": [
+        {
+          "doc": "",
+          "name": "AlreadyInitialized",
+          "value": 1
+        },
+        {
+          "doc": "",
+          "name": "AmountMustBePositive",
+          "value": 2
+        },
+        {
+          "doc": "",
+          "name": "IntervalMustBePositive",
+          "value": 3
+        },
+        {
+          "doc": "",
+          "name": "NoSubscriptionFound",
+          "value": 4
+        },
+        {
+          "doc": "",
+          "name": "SubscriptionInactive",
+          "value": 5
+        },
+        {
+          "doc": "",
+          "name": "IntervalNotElapsed",
+          "value": 6
+        },
+        {
+          "doc": "",
+          "name": "NotInitialized",
+          "value": 7
+        },
+        {
+          "doc": "",
+          "name": "InsufficientAllowance",
+          "value": 8
+        },
+        {
+          "doc": "",
+          "name": "GracePeriodElapsed",
+          "value": 9
+        },
+        {
+          "doc": "",
+          "name": "MerchantNotWhitelisted",
+          "value": 10
+        },
+        {
+          "doc": "",
+          "name": "SelfReferral",
+          "value": 11
+        },
+        {
+          "doc": "",
+          "name": "InvalidTokenAddress",
+          "value": 12
+        },
+        {
+          "doc": "",
+          "name": "InvalidFeeBps",
+          "value": 13
+        },
+        {
+          "doc": "",
+          "name": "MetadataLabelTooLong",
+          "value": 14
+        },
+        {
+          "doc": "",
+          "name": "AmountExceedsMaximum",
+          "value": 15
+        },
+        {
+          "doc": "",
+          "name": "SubscriptionNotActive",
+          "value": 16
+        },
+        {
+          "doc": "",
+          "name": "SubscriptionPaused",
+          "value": 17
+        },
+        {
+          "doc": "",
+          "name": "ContractPaused",
+          "value": 18
+        },
+        {
+          "doc": "",
+          "name": "IntervalTooShort",
+          "value": 19
+        },
+        {
+          "doc": "",
+          "name": "BatchTooLarge",
+          "value": 20
+        },
+        {
+          "doc": "",
+          "name": "ZeroBalanceAvailable",
+          "value": 21
+        },
+        {
+          "doc": "",
+          "name": "MerchantFrozen",
+          "value": 22
+        },
+        {
+          "doc": "",
+          "name": "NoPendingProposal",
+          "value": 23
+        },
+        {
+          "doc": "",
+          "name": "SubscriptionAlreadyActive",
+          "value": 24
+        },
+        {
+          "doc": "",
+          "name": "DailyLimitExceeded",
+          "value": 25
+        },
+        {
+          "doc": "",
+          "name": "InvalidFeeCollector",
+          "value": 26
+        },
+        {
+          "doc": "",
+          "name": "InvalidPauseExpiry",
+          "value": 27
+        },
+        {
+          "doc": "",
+          "name": "GlobalVolumeExceeded",
+          "value": 28
+        },
+        {
+          "doc": "",
+          "name": "InvalidBatchSize",
+          "value": 29
+        },
+        {
+          "doc": "",
+          "name": "ContractPausedError",
+          "value": 30
+        },
+        {
+          "doc": "",
+          "name": "Reserved31",
+          "value": 31
+        },
+        {
+          "doc": "",
+          "name": "InvalidRecipient",
+          "value": 32
+        },
+        {
+          "doc": "",
+          "name": "InvalidVolumeCap",
+          "value": 33
+        },
+        {
+          "doc": "",
+          "name": "InvalidFeeBounds",
+          "value": 34
+        },
+        {
+          "doc": "",
+          "name": "FeeOutOfBoundsAtCommit",
+          "value": 35
+        },
+        {
+          "doc": "",
+          "name": "ArithmeticOverflow",
+          "value": 36
+        },
+        {
+          "doc": "",
+          "name": "Reserved37",
+          "value": 37
+        },
+        {
+          "doc": "",
+          "name": "RefundMerchantMismatch",
+          "value": 38
+        },
+        {
+          "doc": "",
+          "name": "RefundAmountMustBePositive",
+          "value": 39
+        },
+        {
+          "doc": "",
+          "name": "InsufficientMerchantBalance",
+          "value": 40
+        },
+        {
+          "doc": "",
+          "name": "CannotClearActiveSubscriber",
+          "value": 41
+        },
+        {
+          "doc": "",
+          "name": "SchemaMigrationRequired",
+          "value": 42
+        },
+        {
+          "doc": "",
+          "name": "ResumeGraceLapsed",
+          "value": 43
+        },
+        {
+          "doc": "",
+          "name": "AdminAlreadySet",
+          "value": 44
+        },
+        {
+          "doc": "",
+          "name": "NoPendingAdmin",
+          "value": 45
+        },
+        {
+          "doc": "",
+          "name": "IntervalExceedsMaximum",
+          "value": 46
+        },
+        {
+          "doc": "",
+          "name": "FreezeReasonTooLong",
+          "value": 47
+        },
+        {
+          "doc": "",
+          "name": "TrialExtensionExceedsMaximum",
+          "value": 48
+        },
+        {
+          "doc": "",
+          "name": "SkipCooldownActive",
+          "value": 49
+        },
+        {
+          "doc": "",
+          "name": "NoLastChargeToRefund",
+          "value": 50
+        },
+        {
+          "doc": "",
+          "name": "InvalidAdminAddress",
+          "value": 54
+        }
+      ]
+    }
+  },
+  {
+    "udt_error_enum_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "ContractErrorExt",
+      "cases": [
+        {
+          "doc": "",
+          "name": "TrialAlreadyUsed",
+          "value": 51
+        },
+        {
+          "doc": "",
+          "name": "MigrationIncomplete",
+          "value": 52
+        },
+        {
+          "doc": "",
+          "name": "InvalidKeeperTipBps",
+          "value": 53
+        },
+        {
+          "doc": "",
+          "name": "InvalidMerchantFeeBps",
+          "value": 55
+        },
+        {
+          "doc": "",
+          "name": "SubscriptionIdAlreadyExists",
+          "value": 56
+        },
+        {
+          "doc": "",
+          "name": "Unauthorized",
+          "value": 57
+        },
+        {
+          "doc": "",
+          "name": "NonceAlreadyUsed",
+          "value": 58
+        },
+        {
+          "doc": "",
+          "name": "InvalidOperatorAddress",
+          "value": 59
+        },
+        {
+          "doc": "",
+          "name": "PauseExceedsMaxDuration",
+          "value": 60
+        },
+        {
+          "doc": "",
+          "name": "InvalidEndCondition",
+          "value": 61
+        },
+        {
+          "doc": "",
+          "name": "PlanNotFound",
+          "value": 62
+        },
+        {
+          "doc": "",
+          "name": "PlanAlreadyExists",
+          "value": 63
+        },
+        {
+          "doc": "",
+          "name": "PlanDeprecated",
+          "value": 64
+        },
+        {
+          "doc": "",
+          "name": "MerchantNameTooLong",
+          "value": 65
+        },
+        {
+          "doc": "",
+          "name": "MerchantMetadataHashTooLong",
+          "value": 66
+        },
+        {
+          "doc": "",
+          "name": "AdditionalSubscriptionLimitReached",
+          "value": 67
+        },
+        {
+          "doc": "",
+          "name": "AmountBelowMinimum",
+          "value": 68
+        },
+        {
+          "doc": "",
+          "name": "PendingProposalExpired",
+          "value": 69
+        },
+        {
+          "doc": "",
+          "name": "PauseReasonTooLong",
+          "value": 70
+        },
+        {
+          "doc": "",
+          "name": "ReferralRewardAlreadyWithdrawn",
+          "value": 71
+        },
+        {
+          "doc": "",
+          "name": "InvalidGracePeriodBounds",
+          "value": 72
+        },
+        {
+          "doc": "",
+          "name": "MerchantGracePeriodOutOfBounds",
+          "value": 73
+        }
+      ]
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "",
+      "lib": "",
+      "name": "MigrationProgress",
+      "fields": [
+        {
+          "doc": "",
+          "name": "complete",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "migrated_accounts",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "schema_version",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "target_version",
+          "type": "u32"
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "add_merchant",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "freeze_merchant",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "reason",
+          "type": {
+            "option": {
+              "value_type": "string"
+            }
+          }
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "remove_merchant",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_merchant_page",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "offset",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "type": "u32"
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "unfreeze_merchant",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "freeze_merchant_as",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "actor",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "reason",
+          "type": {
+            "option": {
+              "value_type": "string"
+            }
+          }
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_whitelist_page",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "offset",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "type": "u32"
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_whitelist_size",
+      "inputs": [],
+      "outputs": [
+        "u32"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "is_merchant_frozen",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        "bool"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "whitelist_batch_add",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchants",
+          "type": {
+            "vec": {
+              "element_type": "address"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        "u32"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_merchant_fee_bps",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "u32"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_merchant_profile",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": {
+              "udt": {
+                "name": "MerchantProfile"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_merchant_revenue",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        "i128"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "is_whitelist_enabled",
+      "inputs": [],
+      "outputs": [
+        "bool"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_merchant_fee_bps",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "bps",
+          "type": {
+            "option": {
+              "value_type": "u32"
+            }
+          }
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_merchant_profile",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "doc": "",
+          "name": "metadata_hash",
+          "type": "string"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "unfreeze_merchant_as",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "actor",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_effective_fee_bps",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        "u32"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_merchant_statuses",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchants",
+          "type": {
+            "vec": {
+              "element_type": "address"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": {
+              "tuple": {
+                "value_types": [
+                  "address",
+                  "bool",
+                  "bool"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_whitelist_enabled",
+      "inputs": [],
+      "outputs": [
+        "bool"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_whitelist_enabled",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "enabled",
+          "type": "bool"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_merchant_sub_count",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        "u64"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "reset_merchant_revenue",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "whitelist_batch_remove",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchants",
+          "type": {
+            "vec": {
+              "element_type": "address"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        "u32"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_merchant_sub_counts",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchants",
+          "type": {
+            "vec": {
+              "element_type": "address"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": {
+              "tuple": {
+                "value_types": [
+                  "address",
+                  "u64"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_subscriber_merchant",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "is_merchant_whitelisted",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        "bool"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_merchant_max_per_use",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "i128"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_merchant_revenue_day",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "day",
+          "type": "u64"
+        }
+      ],
+      "outputs": [
+        "i128"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_merchant_subscribers",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "offset",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "type": "u32"
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_merchant_max_per_use",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "max_amount",
+          "type": "i128"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "bump_merchant_revenue_day",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "day",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_settled_token_revenue",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "token",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        "i128"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_top_merchants_by_subs",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "limit",
+          "type": "u32"
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": {
+              "tuple": {
+                "value_types": [
+                  "address",
+                  "u32"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "withdraw_merchant_revenue",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_merchant_fee_recipient",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_merchant_freeze_reason",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "string"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_merchant_fee_recipient",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "recipient",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "prune_merchant_revenue_days",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "days",
+          "type": {
+            "vec": {
+              "element_type": "u64"
+            }
+          }
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_merchant_revenue_history",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "days",
+          "type": "u32"
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": "i128"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_merchant_revenue_summary",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "tuple": {
+            "value_types": [
+              "i128",
+              "i128",
+              "i128",
+              "i128"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_merchant_revenue_day_page",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "offset",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "type": "u32"
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": {
+              "tuple": {
+                "value_types": [
+                  "u64",
+                  "i128"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_merchant_subscriber_count",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        "u64"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "clear_merchant_revenue_history",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_referral",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_referrer",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "withdraw_referral_rewards",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "token",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "referrer",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        "i128"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_referral_reward_policy",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "bps",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "max_charges",
+          "type": "u32"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_referral_reward_balance",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "token",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "referrer",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        "i128"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "migrate",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "users",
+          "type": {
+            "vec": {
+              "element_type": "address"
+            }
+          }
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_version",
+      "inputs": [],
+      "outputs": [
+        "string"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "finalize_migration",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "expected_total",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_schema_version",
+      "inputs": [],
+      "outputs": [
+        "u32"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_migration_progress",
+      "inputs": [],
+      "outputs": [
+        {
+          "udt": {
+            "name": "MigrationProgress"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "pause",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "cancel",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "charge",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "resume",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "subscribe",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "interval",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "token",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "trial_period",
+          "type": {
+            "option": {
+              "value_type": "u64"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "referrer",
+          "type": {
+            "option": {
+              "value_type": "address"
+            }
+          }
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "create_plan",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "plan_id",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "interval",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "token",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "udt": {
+            "name": "SubscriptionPlan"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "pause_until",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "expiry",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "pay_per_use",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "update_plan",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "plan_id",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "interval",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "token",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "udt": {
+            "name": "SubscriptionPlan"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "batch_cancel",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "users",
+          "type": {
+            "vec": {
+              "element_type": "address"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": {
+              "udt": {
+                "name": "CancelResult"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "batch_charge",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "users",
+          "type": {
+            "vec": {
+              "element_type": "address"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": {
+              "udt": {
+                "name": "ChargeResult"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "extend_trial",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "additional_seconds",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_metadata",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "label",
+          "type": "string"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "clear_metadata",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "deprecate_plan",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "plan_id",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "pay_per_use_to",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "recipient",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "charge_with_tip",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "keeper",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_daily_limit",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "type": "i128"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "skip_next_charge",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "bump_subscription",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "subscribe_to_plan",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "plan_id",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "pause_subscription",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "refund_last_charge",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "remove_daily_limit",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "cancel_subscription",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "charge_subscription",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "resume_subscription",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "clear_charge_history",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "prune_charge_history",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "subscribe_additional",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "interval",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "token",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "trial_period",
+          "type": {
+            "option": {
+              "value_type": "u64"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        "u64"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "subscribe_with_params",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "params",
+          "type": {
+            "udt": {
+              "name": "SubscribeParams"
+            }
+          }
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "transfer_subscription",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "new_user",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "pay_per_use_with_nonce",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "nonce",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "bump_subscription_by_id",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "extend_subscription_ttl",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_subscription_amount",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "new_amount",
+          "type": "i128"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "subscribe_with_metadata",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "interval",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "token",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "trial_period",
+          "type": {
+            "option": {
+              "value_type": "u64"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "referrer",
+          "type": {
+            "option": {
+              "value_type": "address"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "label",
+          "type": "string"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "pause_subscription_until",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "expiry",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "pay_per_use_subscription",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "refund_last_charge_by_id",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "batch_pause_subscriptions",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "users",
+          "type": {
+            "vec": {
+              "element_type": "address"
+            }
+          }
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_subscription_interval",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "new_interval",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "batch_charge_subscriptions",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "keeper",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "items",
+          "type": {
+            "vec": {
+              "element_type": {
+                "tuple": {
+                  "value_types": [
+                    "address",
+                    "u64"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": {
+              "udt": {
+                "name": "ChargeResult"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "cancel_and_refund_prorated",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "batch_extend_subscription_ttl",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "users",
+          "type": {
+            "vec": {
+              "element_type": "address"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_subscription_amount_by_id",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "new_amount",
+          "type": "i128"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "subscribe_with_end_conditions",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "interval",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "token",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "trial_period",
+          "type": {
+            "option": {
+              "value_type": "u64"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "referrer",
+          "type": {
+            "option": {
+              "value_type": "address"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "max_cycles",
+          "type": {
+            "option": {
+              "value_type": "u32"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "end_at",
+          "type": {
+            "option": {
+              "value_type": "u64"
+            }
+          }
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_subscription_interval_by_id",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "new_interval",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "cancel_and_refund_prorated_by_id",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "subscribe_additional_with_params",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "params",
+          "type": {
+            "udt": {
+              "name": "SubscribeParams"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        "u64"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_plan",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "plan_id",
+          "type": "u64"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": {
+              "udt": {
+                "name": "SubscriptionPlan"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_metadata",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "string"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_day_start",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "u64"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_trial_end",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "u64"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "is_charge_due",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        "bool"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "next_charge_at",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "u64"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_daily_limit",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "i128"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_daily_spent",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        "i128"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "simulate_charge",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "udt": {
+            "name": "ChargeSimResult"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_active_count",
+      "inputs": [],
+      "outputs": [
+        "u64"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_subscription",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": {
+              "udt": {
+                "name": "Subscription"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_subscriber_at",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "index",
+          "type": "u64"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_subscriptions",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "users",
+          "type": {
+            "vec": {
+              "element_type": "address"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": {
+              "option": {
+                "value_type": {
+                  "udt": {
+                    "name": "Subscription"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_charge_history",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": "u64"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_subscriber_page",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "offset",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "type": "u32"
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_subscriber_count",
+      "inputs": [],
+      "outputs": [
+        "u64"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_subscription_age",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "u64"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_subscription_ids",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "from",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "type": "u32"
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": "u64"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "next_charge_at_by_id",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "u64"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "simulate_pay_per_use",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        }
+      ],
+      "outputs": [
+        {
+          "udt": {
+            "name": "PayPerUseSimResult"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_next_charge_batch",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "offset",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "exclude_lapsed",
+          "type": {
+            "option": {
+              "value_type": "bool"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_storage_footprint",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "udt": {
+            "name": "StorageFootprint"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_subscription_plan",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": {
+              "udt": {
+                "name": "PlanBinding"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "simulate_charge_by_id",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        }
+      ],
+      "outputs": [
+        {
+          "udt": {
+            "name": "ChargeSimResult"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_daily_limit_status",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "udt": {
+            "name": "DailyLimitStatus"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_required_allowance",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "cycles",
+          "type": "u32"
+        }
+      ],
+      "outputs": [
+        "i128"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_subscription_by_id",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": {
+              "udt": {
+                "name": "Subscription"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_subscription_label",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "string"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_subscription_terms",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": {
+              "udt": {
+                "name": "SubscriptionTerms"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_subscription_token",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_charge_history_page",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "offset",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "ascending",
+          "type": "bool"
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": "u64"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_charges_due_between",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "from",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "to",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "offset",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "type": "u32"
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": {
+              "tuple": {
+                "value_types": [
+                  "address",
+                  "u64"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_subscription_health",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "udt": {
+            "name": "SubscriptionHealth"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "simulate_pay_per_use_to",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        },
+        {
+          "doc": "",
+          "name": "recipient",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "udt": {
+            "name": "PayPerUseSimResult"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_charge_history_count",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        "u32"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_batch_charge_estimate",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "users",
+          "type": {
+            "vec": {
+              "element_type": "address"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": {
+              "udt": {
+                "name": "ChargeResult"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_active_subscriber_page",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "offset",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "type": "u32"
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_charge_history_detailed",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": {
+              "udt": {
+                "name": "ChargeRecord"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_next_charge_batch_by_id",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "offset",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "exclude_lapsed",
+          "type": {
+            "option": {
+              "value_type": "bool"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": {
+              "tuple": {
+                "value_types": [
+                  "address",
+                  "u64"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_storage_footprint_by_id",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        }
+      ],
+      "outputs": [
+        {
+          "udt": {
+            "name": "StorageFootprint"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_required_allowance_by_id",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "cycles",
+          "type": "u32"
+        }
+      ],
+      "outputs": [
+        "i128"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_subscription_terms_by_id",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": {
+              "udt": {
+                "name": "SubscriptionTerms"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_subscription_health_by_id",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        }
+      ],
+      "outputs": [
+        {
+          "udt": {
+            "name": "SubscriptionHealth"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_subscription_metadata_by_id",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "user",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "id",
+          "type": "u64"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "string"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_fee",
+      "inputs": [],
+      "outputs": [
+        {
+          "option": {
+            "value_type": {
+              "tuple": {
+                "value_types": [
+                  "address",
+                  "u32"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "clear_fee",
+      "inputs": [],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_admin",
+      "inputs": [],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_token",
+      "inputs": [],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "commit_fee",
+      "inputs": [],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "initialize",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "token",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "admin",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "propose_fee",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "collector",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "bps",
+          "type": "u32"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "accept_admin",
+      "inputs": [],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_operator",
+      "inputs": [],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_operator",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "operator",
+          "type": {
+            "option": {
+              "value_type": "address"
+            }
+          }
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "commit_upgrade",
+      "inputs": [],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_fee_bounds",
+      "inputs": [],
+      "outputs": [
+        {
+          "tuple": {
+            "value_types": [
+              "u32",
+              "u32"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_min_amount",
+      "inputs": [],
+      "outputs": [
+        "i128"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "pause_contract",
+      "inputs": [],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_fee_bounds",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "min_bps",
+          "type": "u32"
+        },
+        {
+          "doc": "",
+          "name": "max_bps",
+          "type": "u32"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_min_amount",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "amount",
+          "type": "i128"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "transfer_admin",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "new_admin",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "result": {
+            "ok_type": "void",
+            "error_type": {
+              "udt": {
+                "name": "ContractError"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "propose_upgrade",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "new_wasm_hash",
+          "type": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_grace_period",
+      "inputs": [],
+      "outputs": [
+        "u64"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_min_interval",
+      "inputs": [],
+      "outputs": [
+        "u64"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_pause_reason",
+      "inputs": [],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "string"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_min_interval",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "seconds",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "unpause_contract",
+      "inputs": [],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "bump_instance_ttl",
+      "inputs": [],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_fee_collector",
+      "inputs": [],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_pending_admin",
+      "inputs": [],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "address"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_initial_admin",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "admin",
+          "type": "address"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_keeper_tip_bps",
+      "inputs": [],
+      "outputs": [
+        "u32"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_max_batch_size",
+      "inputs": [],
+      "outputs": [
+        "u32"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_protocol_stats",
+      "inputs": [],
+      "outputs": [
+        {
+          "udt": {
+            "name": "ProtocolStats"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "is_contract_paused",
+      "inputs": [],
+      "outputs": [
+        "bool"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_keeper_tip_bps",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "bps",
+          "type": "u32"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_max_batch_size",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "size",
+          "type": "u32"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "commit_grace_period",
+      "inputs": [],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_contract_config",
+      "inputs": [],
+      "outputs": [
+        {
+          "udt": {
+            "name": "ContractConfig"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_pending_upgrade",
+      "inputs": [],
+      "outputs": [
+        {
+          "option": {
+            "value_type": {
+              "bytes_n": {
+                "n": 32
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "propose_grace_period",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "seconds",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "contract_health_check",
+      "inputs": [],
+      "outputs": [
+        {
+          "udt": {
+            "name": "HealthReport"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_global_volume_cap",
+      "inputs": [],
+      "outputs": [
+        "i128"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_max_pause_seconds",
+      "inputs": [],
+      "outputs": [
+        "u64"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_global_volume_cap",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "new_cap",
+          "type": "i128"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_max_pause_seconds",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "max_seconds",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "cancel_pending_upgrade",
+      "inputs": [],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_contract_paused_as",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "actor",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "paused",
+          "type": "bool"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_grace_period_bounds",
+      "inputs": [],
+      "outputs": [
+        {
+          "tuple": {
+            "value_types": [
+              "u64",
+              "u64"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_total_protocol_fees",
+      "inputs": [],
+      "outputs": [
+        "i128"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_grace_period_bounds",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "min_seconds",
+          "type": "u64"
+        },
+        {
+          "doc": "",
+          "name": "max_seconds",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_global_volume_window",
+      "inputs": [],
+      "outputs": [
+        {
+          "tuple": {
+            "value_types": [
+              "i128",
+              "u64"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "extend_merchant_state_ttl",
+      "inputs": [],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_merchant_grace_period",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": "u64"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_merchant_grace_period",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "seconds",
+          "type": {
+            "option": {
+              "value_type": "u64"
+            }
+          }
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_paused_as_with_reason",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "actor",
+          "type": "address"
+        },
+        {
+          "doc": "",
+          "name": "paused",
+          "type": "bool"
+        },
+        {
+          "doc": "",
+          "name": "reason",
+          "type": {
+            "option": {
+              "value_type": "string"
+            }
+          }
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_effective_grace_period",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "merchant",
+          "type": "address"
+        }
+      ],
+      "outputs": [
+        "u64"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "pause_contract_with_reason",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "reason",
+          "type": {
+            "option": {
+              "value_type": "string"
+            }
+          }
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "extend_subscriber_index_ttl",
+      "inputs": [],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "clear_subscriber_index_entry",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "index",
+          "type": "u64"
+        }
+      ],
+      "outputs": []
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "get_max_whitelist_batch_size",
+      "inputs": [],
+      "outputs": [
+        "u32"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "",
+      "name": "set_max_whitelist_batch_size",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "size",
+          "type": "u32"
+        }
+      ],
+      "outputs": []
+    }
+  }
+]

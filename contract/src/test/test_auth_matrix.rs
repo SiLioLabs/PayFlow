@@ -282,7 +282,7 @@ fn prepared_world(row: &Row, capture_snapshot: bool) -> World {
     w
 }
 
-fn expected_addresses<'a>(w: &'a World, signer: Signer) -> std::vec::Vec<&'a Address> {
+fn expected_addresses(w: &World, signer: Signer) -> std::vec::Vec<&Address> {
     match signer {
         Signer::None => std::vec::Vec::new(),
         Signer::Admin => std::vec![&w.admin],

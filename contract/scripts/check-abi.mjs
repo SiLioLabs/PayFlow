@@ -19,9 +19,11 @@
 //   1 — snapshot missing, build/CLI failed, or ABI drifted from snapshot
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { stripSpecDocs } from "./strip-spec-docs.mjs";
 
 const contractDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repoDir = resolve(contractDir, "..");
@@ -94,15 +96,25 @@ function runBuild() {
 }
 
 function readInterfaceJson(wasmPath) {
-  const raw = execFileSync(
-    "stellar",
-    ["contract", "info", "interface", "--wasm", wasmPath, "--output", "json-formatted"],
-    {
-      cwd: contractDir,
-      encoding: "utf8",
-      maxBuffer: 32 * 1024 * 1024,
-    }
-  );
+  // The snapshot describes the deployable artifact, whose embedded spec has no
+  // doc text (see strip-spec-docs.mjs), so doc edits never count as ABI drift.
+  const tmp = mkdtempSync(join(tmpdir(), "flowpay-abi-"));
+  let raw;
+  try {
+    const stripped = join(tmp, "flowpay.stripped.wasm");
+    writeFileSync(stripped, stripSpecDocs(readFileSync(wasmPath)).wasm);
+    raw = execFileSync(
+      "stellar",
+      ["contract", "info", "interface", "--wasm", stripped, "--output", "json-formatted"],
+      {
+        cwd: contractDir,
+        encoding: "utf8",
+        maxBuffer: 32 * 1024 * 1024,
+      }
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
   try {
     return JSON.parse(raw);
   } catch (error) {

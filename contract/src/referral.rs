@@ -161,7 +161,7 @@ pub fn accrue_charge_reward_for_referrer(
             SUBSCRIPTION_TTL_LEDGERS / 2,
             SUBSCRIPTION_TTL_LEDGERS,
         );
-        events::publish_referral_reward_accrued(env, user, &referrer, reward);
+        events::publish_referral_reward_accrued(env, user, referrer, reward);
     }
     reward
 }

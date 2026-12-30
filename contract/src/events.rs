@@ -184,6 +184,7 @@ pub fn publish_pay_per_use(env: &Env, user: &Address, merchant: &Address, amount
 }
 
 /// Publishes the same checked net amount used for the merchant transfer and revenue.
+#[allow(clippy::too_many_arguments)]
 pub fn publish_charged(
     env: &Env,
     user: &Address,

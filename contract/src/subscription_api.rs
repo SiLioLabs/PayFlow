@@ -1,5 +1,9 @@
 //! Subscription, charging, and cancellation entrypoints for `FlowPay`.
 
+// Contract entry points take one parameter per ABI argument, so their arity is
+// part of the public interface and cannot be reduced without breaking callers.
+#![allow(clippy::too_many_arguments)]
+
 use crate::*;
 use soroban_sdk::{contractimpl, token, Address, Env, String, Vec};
 
