@@ -160,9 +160,9 @@ const clampChecks = [
   ["get_subscriber_page", clampEntrypts],
   ["get_active_subscriber_page", clampEntrypts],
   ["get_charge_history_page", clampEntrypts],
+  ["get_whitelist_page", clampEntrypts],
 ];
 const noLimitChecks = [
-  ["get_whitelist_page", noLimitEntrypts],
   ["get_merchant_revenue_history", noLimitEntrypts],
 ];
 

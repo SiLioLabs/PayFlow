@@ -256,7 +256,7 @@ describe("KeeperCoordinator", () => {
     it("concurrent acquisition never yields two simultaneous holders", async () => {
       // Race N coordinators; at most one should hold the lock at any instant.
       const N = 8;
-      const coordinators = Array.from({ length: N }, (_, i) =>
+      const coordinators = Array.from({ length: N }, () =>
         new FileCoordinator({
           totalKeepers: 1,
           keeperId: 0,

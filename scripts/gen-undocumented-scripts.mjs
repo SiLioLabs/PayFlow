@@ -55,7 +55,7 @@ const SCRIPTS = [
     name: "migrate-contract.ts",
     file: "scripts/migrate-contract.ts",
     flags: ["--dry-run"],
-    env: ["VITE_CONTRACT_ID", "VITE_NETWORK_PASSPHRASE", "VITE_RPC_URL"],
+    env: ["VITE_CONTRACT_ID", "VITE_NETWORK_PASSPHRASE"],
   },
   {
     name: "onboard-merchant.ts",

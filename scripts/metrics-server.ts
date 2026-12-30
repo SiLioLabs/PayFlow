@@ -157,20 +157,6 @@ const indexerOldestAvailableLedger = new Gauge({
   registers: [registry],
 });
 
-/** How many ledgers the indexer cursor is behind the RPC head. */
-const indexerLagLedgers = new Gauge({
-  name: "indexer_lag_ledgers",
-  help: "Number of ledgers the indexer cursor is behind the latest RPC ledger",
-  registers: [registry],
-});
-
-/** How many seconds the indexer cursor is behind the RPC head. */
-const indexerLagSeconds = new Gauge({
-  name: "indexer_lag_seconds",
-  help: "Estimated seconds the indexer cursor is behind the latest RPC ledger",
-  registers: [registry],
-});
-
 /** Total RPC failovers across multiple endpoints. */
 const rpcFailoversTotal = new Counter({
   name: "keeper_rpc_failovers_total",
@@ -187,9 +173,9 @@ const chargeResultsTotal = new Counter({
 });
 
 // ── payflow_keeper_* metrics (fee + alerting series) ────────────────────────
-// These names are queried by scripts/alerts.yml and
-// scripts/grafana/dashboards/payflow-keeper-fees-alerts.json. They use a
-// minimal text-format implementation and are appended by metricsText().
+// These names are what scripts/alerts.yml and scripts/grafana-dashboard-keeper-fees.json
+// query. They use a minimal text-format implementation (no extra registry) and are
+// appended to the prom-client output by metricsText().
 
 interface LabelSet {
   [key: string]: string | number;
@@ -623,18 +609,6 @@ export function setIndexerLedgerPosition(pos: {
 }): void {
   if (pos.lastProcessed !== undefined) indexerLastProcessedLedger.set(pos.lastProcessed);
   if (pos.oldestAvailable !== undefined) indexerOldestAvailableLedger.set(pos.oldestAvailable);
-}
-
-/**
- * Record the indexer lag relative to the latest RPC ledger. These are the same
- * values reported by the API `/health` endpoint so dashboards and alerts agree.
- */
-export function setIndexerLag(lag: {
-  lagLedgers: number;
-  lagSeconds: number;
-}): void {
-  indexerLagLedgers.set(Math.max(0, lag.lagLedgers));
-  indexerLagSeconds.set(Math.max(0, lag.lagSeconds));
 }
 
 /**
