@@ -2429,3 +2429,30 @@ export function getKeeperTipBps(sourcePublicKey: string): Promise<number> {
     }
   });
 }
+
+/** Subset of `ContractConfig` (see `get_contract_config`) that the admin UI edits. */
+export interface ProtocolLimits {
+  maxBatchSize: number;
+  minInterval: bigint;
+  maxPauseSeconds: bigint;
+  globalVolumeCap: bigint;
+}
+
+/** `get_contract_config()`; `null` when the read fails or the shape is unexpected. */
+export function getProtocolLimits(sourcePublicKey: string): Promise<ProtocolLimits | null> {
+  return dedupedCall(`getProtocolLimits:${sourcePublicKey}`, async () => {
+    try {
+      const retval = await simulateContractRead(sourcePublicKey, "get_contract_config", []);
+      if (!retval) return null;
+      const cfg = scValToNative(retval) as Record<string, unknown>;
+      return {
+        maxBatchSize: Number(cfg.max_batch_size),
+        minInterval: BigInt(cfg.min_interval as bigint | number),
+        maxPauseSeconds: BigInt(cfg.max_pause_seconds as bigint | number),
+        globalVolumeCap: BigInt(cfg.global_volume_cap as bigint | number),
+      };
+    } catch {
+      return null;
+    }
+  });
+}

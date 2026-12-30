@@ -8,6 +8,8 @@ import BatchWhitelistPanel from "../components/admin/BatchWhitelistPanel";
 import AdminTransferPanel from "../components/admin/AdminTransferPanel";
 
 import FeeAdminPanel from "../components/admin/FeeAdminPanel";
+import LimitsPanel from "../components/admin/LimitsPanel";
+import OperatorAdminPanel from "../components/admin/OperatorAdminPanel";
 import { useAdmin } from "../hooks/useAdmin";
 import Spinner from "../components/Spinner";
 
@@ -71,6 +73,14 @@ export default function AdminDashboard({ publicKey, onSign, gatePassed = true }:
           </div>
         )}
         <FeeAdminPanel adminKey={publicKey} onSign={onSign} isAdmin={effectiveAdmin} />
+      </div>
+
+      <div className="card admin-dashboard__section mb-4">
+        <LimitsPanel adminKey={publicKey} onSign={onSign} isAdmin={effectiveAdmin} />
+      </div>
+
+      <div className="card admin-dashboard__section mb-4">
+        <OperatorAdminPanel adminKey={publicKey} onSign={onSign} isAdmin={effectiveAdmin} />
       </div>
 
       <div
