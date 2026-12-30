@@ -148,9 +148,14 @@ export default function ReferralPanel({ publicKey, merchant, onSign, token = DEF
   useEffect(() => {
     if (!canWithdraw || !publicKey) return;
     let cancelled = false;
-    getReferralRewardBalance(token, publicKey).then((balance) => {
-      if (!cancelled) setRewardBalance(balance);
-    });
+    void (async () => {
+      try {
+        const balance = await getReferralRewardBalance(token, publicKey);
+        if (!cancelled) setRewardBalance(balance ?? null);
+      } catch {
+        if (!cancelled) setRewardBalance(null);
+      }
+    })();
     return () => {
       cancelled = true;
     };
