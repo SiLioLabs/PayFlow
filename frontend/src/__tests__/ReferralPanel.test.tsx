@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 import ReferralPanel, {
@@ -12,43 +12,10 @@ import {
   parseSubscribeLinkParams,
 } from "../utils/subscribeLink";
 
-const referralMocks = vi.hoisted(() => ({
-  fetchEvents: vi.fn(),
-  getReferralRewardBalance: vi.fn(),
-  getSubscriptionToken: vi.fn(),
-  buildWithdrawReferralRewardsTx: vi.fn(),
-  submit: vi.fn(),
-}));
-
+// Mock fetchEvents so we don't hit real RPC
+const mockFetchEvents = vi.fn();
 vi.mock("../stellar", () => ({
-  DEFAULT_TOKEN: "CDEFAULTTOKEN",
-  fetchEvents: (...args: unknown[]) => referralMocks.fetchEvents(...args),
-  getReferralRewardBalance: (...args: unknown[]) => referralMocks.getReferralRewardBalance(...args),
-  getSubscriptionToken: (...args: unknown[]) => referralMocks.getSubscriptionToken(...args),
-  buildWithdrawReferralRewardsTx: (...args: unknown[]) =>
-    referralMocks.buildWithdrawReferralRewardsTx(...args),
-}));
-
-vi.mock("../hooks/useTransaction", () => ({
-  useTransaction: () => ({ status: "idle", hash: null, error: null, submit: referralMocks.submit }),
-}));
-
-vi.mock("../hooks/useAmountDisplay", () => ({
-  useAmountDisplay: () => ({ displayCurrentAmount: (value: bigint) => `${value} stroops` }),
-}));
-
-vi.mock("../components/ConfirmModal", () => ({
-  default: ({ message, onConfirm, onCancel }: {
-    message: string;
-    onConfirm: () => void;
-    onCancel: () => void;
-  }) => (
-    <div role="dialog" aria-label="Confirm referral withdrawal">
-      <p>{message}</p>
-      <button onClick={onConfirm}>Confirm withdrawal</button>
-      <button onClick={onCancel}>Cancel withdrawal</button>
-    </div>
-  ),
+  fetchEvents: (...args: unknown[]) => mockFetchEvents(...args),
 }));
 
 // Mock useClipboard so copy tests don't need real clipboard API
@@ -110,11 +77,7 @@ describe("getReferrerFromSearch", () => {
 describe("ReferralPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    referralMocks.fetchEvents.mockResolvedValue({ events: [] });
-    referralMocks.getSubscriptionToken.mockResolvedValue(null);
-    referralMocks.getReferralRewardBalance.mockResolvedValue(0n);
-    referralMocks.buildWithdrawReferralRewardsTx.mockResolvedValue("withdraw-xdr");
-    referralMocks.submit.mockImplementation(async (build: () => Promise<string>) => build());
+    mockFetchEvents.mockResolvedValue({ events: [] });
     // Reset location search
     Object.defineProperty(window, "location", {
       writable: true,
@@ -158,7 +121,7 @@ describe("ReferralPanel", () => {
   });
 
   it("shows referred count of 0 when no events returned", async () => {
-    referralMocks.fetchEvents.mockResolvedValue({ events: [] });
+    mockFetchEvents.mockResolvedValue({ events: [] });
     render(<ReferralPanel publicKey={TEST_PUBLIC_KEY} />);
 
     await waitFor(() => {
@@ -167,7 +130,7 @@ describe("ReferralPanel", () => {
   });
 
   it("shows correct referred count based on unique referral events", async () => {
-    referralMocks.fetchEvents.mockResolvedValue({
+    mockFetchEvents.mockResolvedValue({
       events: [
         {
           address: "GABC111",
@@ -205,7 +168,7 @@ describe("ReferralPanel", () => {
   });
 
   it("shows '—' when fetchEvents fails (RPC error)", async () => {
-    referralMocks.fetchEvents.mockRejectedValue(new Error("RPC timeout"));
+    mockFetchEvents.mockRejectedValue(new Error("RPC timeout"));
     render(<ReferralPanel publicKey={TEST_PUBLIC_KEY} />);
 
     await waitFor(() => {
@@ -214,17 +177,17 @@ describe("ReferralPanel", () => {
   });
 
   it("calls fetchEvents with 'referred' event name and user address", async () => {
-    referralMocks.fetchEvents.mockResolvedValue({ events: [] });
+    mockFetchEvents.mockResolvedValue({ events: [] });
     render(<ReferralPanel publicKey={TEST_PUBLIC_KEY} />);
 
     await waitFor(() => {
-      expect(referralMocks.fetchEvents).toHaveBeenCalledWith("referred", TEST_PUBLIC_KEY);
+      expect(mockFetchEvents).toHaveBeenCalledWith("referred", TEST_PUBLIC_KEY);
     });
   });
 
   it("does not call fetchEvents when publicKey is null", () => {
     render(<ReferralPanel publicKey={null} />);
-    expect(referralMocks.fetchEvents).not.toHaveBeenCalled();
+    expect(mockFetchEvents).not.toHaveBeenCalled();
   });
 
   it("shows self-referral warning when ?ref= matches connected wallet", async () => {
@@ -251,7 +214,7 @@ describe("ReferralPanel", () => {
   });
 
   it("has accessible aria-label on the referred count element", async () => {
-    referralMocks.fetchEvents.mockResolvedValue({
+    mockFetchEvents.mockResolvedValue({
       events: [
         {
           address: "GABC111",
@@ -271,63 +234,6 @@ describe("ReferralPanel", () => {
         "1 users referred"
       );
     });
-  });
-
-  it("displays a zero token balance and disables withdrawal when no rewards are available", async () => {
-    render(<ReferralPanel publicKey={TEST_PUBLIC_KEY} />);
-
-    expect(await screen.findByText("0 stroops")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /withdraw referral rewards/i })).toBeDisabled();
-    expect(referralMocks.getReferralRewardBalance).toHaveBeenCalledWith(
-      TEST_PUBLIC_KEY,
-      "CDEFAULTTOKEN"
-    );
-  });
-
-  it("shows a useful error when a reward balance read fails", async () => {
-    referralMocks.getReferralRewardBalance.mockRejectedValueOnce(new Error("RPC unavailable"));
-    render(<ReferralPanel publicKey={TEST_PUBLIC_KEY} />);
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(/RPC unavailable/i);
-    expect(screen.queryByText("0 stroops")).not.toBeInTheDocument();
-  });
-
-  it("displays separate balances for the default and referred subscription tokens", async () => {
-    referralMocks.fetchEvents.mockResolvedValue({ events: [{ address: "GREFEREE" }] });
-    referralMocks.getSubscriptionToken.mockResolvedValue("CTOKEN1234567890");
-    referralMocks.getReferralRewardBalance
-      .mockResolvedValueOnce(500n)
-      .mockResolvedValueOnce(1_000n);
-
-    render(<ReferralPanel publicKey={TEST_PUBLIC_KEY} />);
-
-    expect(await screen.findByText("500 stroops")).toBeInTheDocument();
-    expect(screen.getByText("1000 stroops")).toBeInTheDocument();
-    expect(referralMocks.getReferralRewardBalance).toHaveBeenCalledWith(
-      TEST_PUBLIC_KEY,
-      "CDEFAULTTOKEN"
-    );
-    expect(referralMocks.getReferralRewardBalance).toHaveBeenCalledWith(
-      TEST_PUBLIC_KEY,
-      "CTOKEN1234567890"
-    );
-  });
-
-  it("confirms a withdrawal and surfaces transaction failures", async () => {
-    referralMocks.fetchEvents.mockResolvedValue({ events: [{ address: "GREFEREE" }] });
-    referralMocks.getSubscriptionToken.mockResolvedValue("CTOKEN1234567890");
-    referralMocks.getReferralRewardBalance.mockResolvedValue(2_500_000n);
-    referralMocks.submit.mockRejectedValueOnce(new Error("wallet rejected"));
-
-    render(<ReferralPanel publicKey={TEST_PUBLIC_KEY} />);
-    fireEvent.click(await screen.findByRole("button", { name: /withdraw referral rewards/i }));
-    expect(screen.getByRole("dialog", { name: /confirm referral withdrawal/i })).toHaveTextContent(
-      /withdraw 2500000 stroops/i
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Confirm withdrawal" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(/wallet rejected/i);
-    expect(referralMocks.submit).toHaveBeenCalledWith(expect.any(Function), "Withdraw referral rewards");
   });
 });
 

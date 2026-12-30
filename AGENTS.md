@@ -48,7 +48,7 @@ PayFlow is the product and repository name. It is a decentralized subscription a
 
 ### Contract (`/contract`)
 
-- **Build:** `stellar contract build`
+- **Build:** `npm run build:wasm` (`stellar contract build` + strip embedded spec docs to fit the 128 KiB limit)
 - **Test:** `cargo test`
 
 ### Frontend (`/frontend`)

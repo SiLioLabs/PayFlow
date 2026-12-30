@@ -1,6 +1,5 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import ErrorBoundary, { type ErrorReporter } from "./components/ErrorBoundary";
 import { RpcHealthProvider } from "./context/RpcHealthContext";
@@ -36,9 +35,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <RpcHealthProvider>
       <ShortcutRegistryProvider>
         <ErrorBoundary onError={errorReporter}>
-          <BrowserRouter>
-            <App />
-          </BrowserRouter>
+          <App />
         </ErrorBoundary>
       </ShortcutRegistryProvider>
     </RpcHealthProvider>

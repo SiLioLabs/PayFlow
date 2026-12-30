@@ -50,7 +50,7 @@ configuration.
   request is rejected with `429 rate_limited` and a `Retry-After` header (seconds until
   the next token is available). Set both variables to enable it; leaving either empty
   or `0` disables limiting.
-=======
+
 
 ## Endpoints
 

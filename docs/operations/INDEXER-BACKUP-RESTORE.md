@@ -96,7 +96,7 @@ command does not support reading back) and compares its SHA-256 against the chec
 written locally. A mismatch is reported as an error and the backup is marked as **not
 verified off-host** — do not rely on it until the upload is repeated. The summary line
 `✓ Upload verified` confirms the remote copy matches.
-=======
+
 
 ## Verifying a backup without restoring
 
@@ -174,7 +174,7 @@ On any refusal or failure the existing database is left untouched and temporary 
      If `sha256sum -c` fails, the download is incomplete — re-download rather than restoring.
   3. Restore as usual with `--from ./events-2026-11-20.db` (add `--force` to replace the live database), following
      the steps above. Use `--require-checksum` so a missing `.sha256` is an error rather than a warning.
-=======
+
 - **Rolling back a bad restore**: stop the indexer and restore the `*.pre-restore-*` file with
   `restore-indexer-db.ts --from <that file> --force` (no checksum file → a warning, which is expected).
 

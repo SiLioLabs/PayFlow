@@ -3,7 +3,7 @@
  *
  * Wraps the useTheme hook and renders a single icon-button that flips between
  * sun (light mode) and moon (dark mode) icons. The current theme is persisted
- * through the shared storage helper (via useTheme) so the preference survives
+ * in localStorage via useTheme → useLocalStorage so the preference survives
  * page reloads.
  *
  * Usage:
@@ -12,7 +12,6 @@
  */
 import React from "react";
 import { useTheme } from "../hooks/useTheme";
-import { useI18n } from "../i18n";
 
 function SunIcon() {
   return (
@@ -65,21 +64,17 @@ interface ThemeToggleProps {
 
 export default function ThemeToggle({ className }: ThemeToggleProps) {
   const { theme, toggle } = useTheme();
-  const { t } = useI18n();
-  const label = theme === "dark" ? t("common.theme.switchToLight") : t("common.theme.switchToDark");
 
   return (
     <button
       className={`btn-secondary theme-toggle${className ? ` ${className}` : ""}`}
       onClick={toggle}
-      aria-label={label}
-      title={label}
+      aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+      title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
       type="button"
     >
       {theme === "dark" ? <SunIcon /> : <MoonIcon />}
-      <span className="theme-toggle__label">
-        {theme === "dark" ? t("common.theme.light") : t("common.theme.dark")}
-      </span>
+      <span className="theme-toggle__label">{theme === "dark" ? "Light" : "Dark"}</span>
     </button>
   );
 }

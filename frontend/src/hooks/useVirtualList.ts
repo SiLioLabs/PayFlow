@@ -61,14 +61,6 @@ interface VirtualListResult<T> {
   offsetY: number;
   onScroll: (event: UIEvent) => void;
   resetScroll: () => void;
-  /** Number of rows currently rendered (visible + overscan). */
-  visibleCount: number;
-  /** Index of the first rendered row (including overscan). */
-  startIndex: number;
-  /** Index of the last rendered row (exclusive). */
-  endIndex: number;
-  /** Total number of rows in the list. */
-  totalCount: number;
 }
 
 export function useVirtualList<T>(
@@ -79,19 +71,16 @@ export function useVirtualList<T>(
 ): VirtualListResult<T> {
   const [scrollTop, setScrollTop] = useState(0);
   const scrollElementRef = useRef<HTMLElement | null>(null);
-  const containerRefRef = useRef(containerRef);
-  containerRefRef.current = containerRef;
 
   const resetScroll = useCallback(() => {
     setScrollTop(0);
     if (scrollElementRef.current) {
       scrollElementRef.current.scrollTop = 0;
     }
-    const external = containerRefRef.current?.current;
-    if (external) {
-      external.scrollTop = 0;
+    if (containerRef?.current) {
+      containerRef.current.scrollTop = 0;
     }
-  }, []);
+  }, [containerRef]);
 
   const onScroll = useCallback((event: UIEvent) => {
     const el = event.currentTarget as HTMLElement;
@@ -105,44 +94,24 @@ export function useVirtualList<T>(
     resetScroll();
   }, [items, resetScroll]);
 
-  // Clamp stale scroll offsets when the list shrinks or the row height changes.
-  useEffect(() => {
-    const maxScrollTop = Math.max(items.length * itemHeight - containerHeight, 0);
-    if (scrollTop > maxScrollTop) {
-      setScrollTop(maxScrollTop);
-      if (scrollElementRef.current) {
-        scrollElementRef.current.scrollTop = maxScrollTop;
-      }
-      const external = containerRefRef.current?.current;
-      if (external) {
-        external.scrollTop = maxScrollTop;
-      }
-    }
-  }, [containerHeight, itemHeight, items.length, scrollTop]);
-
   return useMemo(() => {
-    const totalCount = items.length;
-    const totalHeight = totalCount * itemHeight;
+    const totalHeight = items.length * itemHeight;
 
-    if (totalCount === 0 || itemHeight <= 0 || containerHeight <= 0) {
+    if (items.length === 0 || itemHeight <= 0 || containerHeight <= 0) {
       return {
         visibleItems: [],
         totalHeight,
         offsetY: 0,
         onScroll,
         resetScroll,
-        visibleCount: 0,
-        startIndex: 0,
-        endIndex: 0,
-        totalCount,
       };
     }
 
-    const maxFirstVisibleIndex = Math.max(totalCount - 1, 0);
+    const maxFirstVisibleIndex = Math.max(items.length - 1, 0);
     const firstVisibleIndex = Math.min(Math.floor(scrollTop / itemHeight), maxFirstVisibleIndex);
     const visibleCount = Math.ceil(containerHeight / itemHeight);
     const startIndex = Math.max(firstVisibleIndex - OVERSCAN_ROWS, 0);
-    const endIndex = Math.min(firstVisibleIndex + visibleCount + OVERSCAN_ROWS, totalCount);
+    const endIndex = Math.min(firstVisibleIndex + visibleCount + OVERSCAN_ROWS, items.length);
     const visibleItems = items
       .slice(startIndex, endIndex)
       .map((item, offset) => ({ item, index: startIndex + offset }));
@@ -153,10 +122,6 @@ export function useVirtualList<T>(
       offsetY: startIndex * itemHeight,
       onScroll,
       resetScroll,
-      visibleCount: visibleItems.length,
-      startIndex,
-      endIndex,
-      totalCount,
     };
   }, [containerHeight, itemHeight, items, onScroll, resetScroll, scrollTop]);
 }

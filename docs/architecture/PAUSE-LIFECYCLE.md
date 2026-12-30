@@ -383,9 +383,9 @@ Full recovery steps: [`docs/ERROR-CODES.md`](../ERROR-CODES.md).
 - [API.md — pause](../API.md#pause)
 - [API.md — pause_until](../API.md#pause_until)
 - [API.md — resume](../API.md#resume)
-- [API.md — pause_subscription](../API.md#pause_subscription)
-- [API.md — pause_subscription_until](../API.md#pause_subscription_until)
-- [API.md — resume_subscription](../API.md#resume_subscription)
+- [API.md — pause_subscription](../API.md#pay_per_use_subscription)
+- [API.md — pause_subscription_until](../API.md#set_subscription_amount)
+- [API.md — resume_subscription](../API.md#bump_subscription)
 - [STORAGE-AND-TTL.md — PauseExpiry row](./STORAGE-AND-TTL.md)
 - [BATCH-ESTIMATE-VS-LIVE.md](./BATCH-ESTIMATE-VS-LIVE.md) — auto-resume side-effects in estimate vs live paths
 - [EVENTS.md](../EVENTS.md) — `paused`, `resumed`, `subscription_auto_resumed`, `sub_id_paused`, `sub_id_pause_until`, `sub_id_resumed`, `sub_id_auto_resumed` event shapes

@@ -145,6 +145,7 @@ pub fn migrate_charge_history(env: &Env, user: &Address) -> bool {
 ///   first, then legacy `ChargeHistory`), or `0` if neither exists.
 /// - Production: always `0`. Soroban does not expose `get_ttl()` on-chain;
 ///   callers must not treat `0` as “expired” or as a measured remaining TTL.
+#[cfg(any(test, feature = "testutils"))]
 pub fn get_charge_history_ttl(_env: &Env, _user: &Address) -> u32 {
     #[cfg(any(test, feature = "testutils"))]
     {

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // FlowPay WASM upload-size guard (issue #1607).
 //
-// Builds the release contract with `stellar contract build`, then checks the
-// artifact against Soroban's 128 KiB (131,072-byte) upload limit:
+// Builds the release contract with `stellar contract build`, strips the doc text
+// from the embedded spec (strip-spec-docs.mjs), then checks the artifact against Soroban's 128 KiB (131,072-byte) upload limit:
 //
 //   - prints the artifact size, the limit and the remaining headroom;
 //   - warns when the artifact is above 90% of the limit;
@@ -34,6 +34,17 @@ if (build.error) {
 }
 if (build.status !== 0) {
   console.error(`[check-wasm-size] stellar contract build failed (exit ${build.status})`);
+  process.exit(1);
+}
+
+// Docs embedded in the contract spec are stripped from the deployable artifact
+// (see strip-spec-docs.mjs); this is what actually has to fit in 128 KiB.
+const strip = spawnSync(process.execPath, [join(root, "contract", "scripts", "strip-spec-docs.mjs"), wasmPath], {
+  cwd: root,
+  stdio: "inherit",
+});
+if (strip.status !== 0) {
+  console.error("[check-wasm-size] strip-spec-docs failed");
   process.exit(1);
 }
 

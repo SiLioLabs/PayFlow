@@ -2,7 +2,7 @@
  * RpcSettings — modal that lets users configure a custom RPC endpoint.
  *
  * - Validates the URL (must be HTTP/HTTPS; HTTPS preferred)
- * - Persists the choice via RpcHealthContext (which routes through the storage helper)
+ * - Persists the choice to localStorage via RpcHealthContext
  * - Shows a warning for HTTP (non-HTTPS) URLs
  * - "Reset to default" clears the custom URL and falls back to VITE_RPC_URL
  */
@@ -10,14 +10,12 @@ import React, { useRef, useState, useEffect } from "react";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import { useRpcHealthContext, validateRpcUrl, normalizeRpcUrl } from "../context/RpcHealthContext";
 import { RPC_URL } from "../stellar";
-import { useI18n } from "../i18n";
 
 interface Props {
   onClose: () => void;
 }
 
 export default function RpcSettings({ onClose }: Props) {
-  const { t } = useI18n();
   const { customRpcUrl, setCustomRpcUrl, activeRpcUrl } = useRpcHealthContext();
 
   const [inputValue, setInputValue] = useState(customRpcUrl ?? "");
@@ -87,10 +85,11 @@ export default function RpcSettings({ onClose }: Props) {
         aria-modal="true"
         aria-labelledby="rpc-settings-title"
       >
-        <h3 id="rpc-settings-title">{t("rpc.title")}</h3>
+        <h3 id="rpc-settings-title">RPC Endpoint Settings</h3>
 
         <p className="text-muted" style={{ fontSize: "13px", marginTop: 0 }}>
-          {t("rpc.description")}
+          The app connects to a Stellar Soroban RPC node to submit and query transactions. You can
+          override the default endpoint if it is down or unreachable.
         </p>
 
         <div
@@ -102,7 +101,7 @@ export default function RpcSettings({ onClose }: Props) {
             marginBottom: "12px",
           }}
         >
-          <span className="text-muted">{t("rpc.currentActiveUrl")} </span>
+          <span className="text-muted">Current active URL: </span>
           <code style={{ wordBreak: "break-all", fontSize: "11px" }} data-testid="active-rpc-url">
             {activeRpcUrl}
           </code>
@@ -114,14 +113,14 @@ export default function RpcSettings({ onClose }: Props) {
                 color: "var(--color-success, #22c55e)",
               }}
             >
-              {t("rpc.defaultBadge")}
+              (default)
             </span>
           )}
         </div>
 
         <label className="form-group">
           <span className="form-label" id="rpc-url-label">
-            {t("rpc.customUrlLabel")}
+            Custom RPC URL
           </span>
           <input
             type="url"
@@ -165,7 +164,7 @@ export default function RpcSettings({ onClose }: Props) {
               color: "var(--color-warning, #eab308)",
             }}
           >
-            {t("rpc.httpWarning")}
+            ⚠️ HTTP (non-HTTPS) connections are insecure. Use HTTPS when possible.
           </p>
         )}
 
@@ -179,12 +178,12 @@ export default function RpcSettings({ onClose }: Props) {
               color: "var(--color-success, #22c55e)",
             }}
           >
-            {t("rpc.saved")}
+            ✓ Saved — reconnecting…
           </p>
         )}
 
         <p style={{ fontSize: "12px", color: "var(--color-muted)", marginTop: "8px" }}>
-          {t("rpc.blankHint")}
+          Leave blank to use the default endpoint. Changes take effect immediately.
         </p>
 
         <div className="modal-actions">
@@ -193,22 +192,22 @@ export default function RpcSettings({ onClose }: Props) {
               className="btn-secondary"
               onClick={handleReset}
               data-testid="rpc-reset-btn"
-              aria-label={t("rpc.resetAriaLabel")}
+              aria-label="Reset to default RPC URL"
             >
-              {t("rpc.resetButton")}
+              Reset to default
             </button>
           )}
           <button className="btn-secondary" onClick={onClose} data-testid="rpc-cancel-btn">
-            {t("rpc.cancelButton")}
+            Cancel
           </button>
           <button
             className="btn-primary"
             onClick={handleSave}
             disabled={!!validationError}
             data-testid="rpc-save-btn"
-            aria-label={t("rpc.saveAriaLabel")}
+            aria-label="Save custom RPC URL"
           >
-            {t("rpc.saveButton")}
+            Save
           </button>
         </div>
       </div>

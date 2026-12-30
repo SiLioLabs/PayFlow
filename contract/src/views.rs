@@ -288,8 +288,8 @@ pub fn get_subscriber_page(env: &Env, offset: u64, limit: u32) -> Vec<Address> {
     subscriber_scan::scan_subscriber_slots(env, offset, cap as u64)
 }
 
-use soroban_sdk::contractimpl;
 use crate::*;
+use soroban_sdk::contractimpl;
 
 #[contractimpl]
 impl FlowPay {
@@ -736,9 +736,10 @@ impl FlowPay {
         subscription_history::get_charge_history_detailed(&env, &user)
     }
 
-    /// Returns ChargeHistory TTL in ledgers in test/testutils builds.
-    /// On-chain always returns `0` because `get_ttl()` is unavailable; `0`
-    /// also means the entry is absent in test builds. Not a live production TTL.
+    /// Returns ChargeHistory TTL in ledgers. Test and testutils builds only: it is
+    /// not part of the deployed contract interface because `get_ttl()` is
+    /// unavailable on-chain.
+    #[cfg(any(test, feature = "testutils"))]
     pub fn get_charge_history_ttl(env: Env, user: Address) -> u32 {
         subscription_history::get_charge_history_ttl(&env, &user)
     }

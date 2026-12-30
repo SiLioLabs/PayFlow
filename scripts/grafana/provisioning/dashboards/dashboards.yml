@@ -1,5 +1,4 @@
-# Grafana dashboard provisioning — dashboard JSON is mounted separately from
-# scripts/grafana/dashboards into /var/lib/grafana/dashboards.
+# Grafana dashboard provisioning — loads dashboards from /etc/grafana/provisioning/dashboards.
 apiVersion: 1
 
 providers:
@@ -10,5 +9,5 @@ providers:
     updateIntervalSeconds: 30
     allowUiUpdates: true
     options:
-      path: /var/lib/grafana/dashboards
+      path: /etc/grafana/provisioning/dashboards
       foldersFromFilesStructure: false

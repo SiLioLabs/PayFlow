@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
 import { formatDateTime } from "../utils/format";
-import { useI18n } from "../i18n";
 
 interface Props {
   nextChargeTimestamp: number; // Unix seconds
@@ -32,7 +31,6 @@ function computeCountdown(nextChargeTimestamp: number): Countdown {
 }
 
 export default function NextChargeCountdown({ nextChargeTimestamp }: Props) {
-  const { t } = useI18n();
   const [countdown, setCountdown] = useState<Countdown>(() =>
     computeCountdown(nextChargeTimestamp)
   );
@@ -52,20 +50,20 @@ export default function NextChargeCountdown({ nextChargeTimestamp }: Props) {
     return (
       <span
         className="badge badge-warning"
-        aria-label={t("cards.countdown.overdueAria")}
+        aria-label="Subscription is overdue"
         data-testid="next-charge-overdue"
       >
-        {t("cards.countdown.overdue")}
+        Overdue
       </span>
     );
   }
 
   const { days, hours, minutes } = countdown;
   const exactDate = formatDateTime(new Date(nextChargeTimestamp * 1000));
-  const label = t("cards.countdown.nextChargeIn", { days, hours, minutes });
+  const label = `Next charge in ${days} days, ${hours} hours, and ${minutes} minutes`;
   return (
     <span className="text-mono" title={exactDate} aria-label={label}>
-      {t("cards.countdown.compact", { days, hours, minutes })}
+      {days}d {hours}h {minutes}m
     </span>
   );
 }

@@ -118,6 +118,9 @@ Start here. Documents are grouped by what you are trying to do; every Markdown f
   - [Storage and TTL management](architecture/STORAGE-AND-TTL.md)
   - [Two-step authorization flows](architecture/TWO-STEP-AUTH.md)
   - [Pause lifecycle](architecture/PAUSE-LIFECYCLE.md)
+  - [Authorization matrix](architecture/AUTH-MATRIX.md)
+  - [Merchant freeze behaviour](architecture/MERCHANT-FREEZE.md)
+  - [Plan subscriptions](architecture/PLAN-SUBSCRIPTIONS.md)
   - [`batch_charge` estimate vs live execution](architecture/BATCH-ESTIMATE-VS-LIVE.md)
 - [Architecture Decision Records](adr/README.md) — why key design choices were made
 - Design notes (each carries an implementation status line):
@@ -190,9 +193,6 @@ node scripts/emit-caps-table.mjs --check
 node scripts/gen-undocumented-scripts.mjs --check
 node scripts/check-quicklinks.mjs
 node scripts/check-error-codes.mjs
-<<<<<<< HEAD
 npm run check:env-docs
-=======
 npm run check:contract-api
->>>>>>> origin/master
 ```

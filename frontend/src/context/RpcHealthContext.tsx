@@ -3,7 +3,6 @@ import { Server } from "@stellar/stellar-sdk/rpc";
 import { RPC_URL } from "../stellar";
 import { clearCache as clearRpcCache } from "../services/rpcCache";
 import { CUSTOM_RPC_URL_KEY, readCustomRpcUrl } from "../constants";
-import { useI18n } from "../i18n";
 
 const POLL_INTERVAL_MS = 30_000;
 const CIRCUIT_FAILURE_THRESHOLD = 3;
@@ -19,22 +18,19 @@ export function normalizeRpcUrl(url: string): string {
 }
 
 /** Validate that a URL is a plausible HTTP/HTTPS endpoint. */
-export function validateRpcUrl(
-  url: string,
-  t: (key: string) => string = (key) => key,
-): { valid: boolean; error: string | null } {
+export function validateRpcUrl(url: string): { valid: boolean; error: string | null } {
   const trimmed = url.trim();
-  if (!trimmed) return { valid: false, error: t("rpc.health.urlRequired") };
+  if (!trimmed) return { valid: false, error: "URL is required." };
 
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
   } catch {
-    return { valid: false, error: t("rpc.health.urlInvalid") };
+    return { valid: false, error: "Enter a valid URL (e.g. https://soroban-testnet.stellar.org)." };
   }
 
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    return { valid: false, error: t("rpc.health.urlProtocol") };
+    return { valid: false, error: "URL must use the https:// or http:// protocol." };
   }
 
   return { valid: true, error: null };
@@ -68,7 +64,6 @@ export function useRpcHealthContext(): RpcHealthState {
 }
 
 export function RpcHealthProvider({ children }: { children: React.ReactNode }) {
-  const { t } = useI18n();
   const [customRpcUrl, setCustomRpcUrlState] = useState<string | null>(() => readCustomRpcUrl());
 
   const activeRpcUrl = customRpcUrl ?? RPC_URL;
@@ -132,7 +127,7 @@ export function RpcHealthProvider({ children }: { children: React.ReactNode }) {
         consecutiveFailures.current += 1;
         const failures = consecutiveFailures.current;
         const circuitOpen = failures >= CIRCUIT_FAILURE_THRESHOLD;
-        const error = e instanceof Error ? e.message : t("rpc.health.unreachable");
+        const error = e instanceof Error ? e.message : "RPC endpoint unreachable";
         setHealthState({ healthy: false, circuitOpen, error });
         timerRef.current = setTimeout(check, nextInterval(failures));
       }
@@ -144,7 +139,7 @@ export function RpcHealthProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, [activeRpcUrl, t]); // Re-run whenever the active URL changes
+  }, [activeRpcUrl]); // Re-run whenever the active URL changes
 
   const value: RpcHealthState = {
     ...healthState,

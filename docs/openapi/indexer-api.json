@@ -3,16 +3,8 @@
   "info": {
     "title": "FlowPay Indexer API",
     "version": "1.0.0",
-    "description": "Read-only HTTP API over the FlowPay event indexer database. All amounts are stroop strings. Authentication (API_KEYS) and per-client rate limiting are optional and disabled by default; when enabled, requests must supply a valid API key and are subject to token-bucket limits."
+    "description": "Read-only HTTP API over the FlowPay event indexer database. All amounts are stroop strings."
   },
-  "security": [
-    {
-      "ApiKeyAuth": []
-    },
-    {
-      "ApiKeyHeader": []
-    }
-  ],
   "paths": {
     "/health": {
       "get": {
@@ -80,35 +72,6 @@
           },
           "400": {
             "description": "Invalid path or query parameter.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid API key (only when API_KEYS is configured).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Rate limit exceeded (only when rate limiting is enabled).",
-            "headers": {
-              "Retry-After": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            },
             "content": {
               "application/json": {
                 "schema": {
@@ -206,35 +169,6 @@
               }
             }
           },
-          "401": {
-            "description": "Missing or invalid API key (only when API_KEYS is configured).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Rate limit exceeded (only when rate limiting is enabled).",
-            "headers": {
-              "Retry-After": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "500": {
             "description": "Internal error.",
             "content": {
@@ -286,35 +220,6 @@
           },
           "400": {
             "description": "Invalid path or query parameter.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid API key (only when API_KEYS is configured).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Rate limit exceeded (only when rate limiting is enabled).",
-            "headers": {
-              "Retry-After": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            },
             "content": {
               "application/json": {
                 "schema": {
@@ -412,35 +317,6 @@
               }
             }
           },
-          "401": {
-            "description": "Missing or invalid API key (only when API_KEYS is configured).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Rate limit exceeded (only when rate limiting is enabled).",
-            "headers": {
-              "Retry-After": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "500": {
             "description": "Internal error.",
             "content": {
@@ -466,20 +342,6 @@
     }
   },
   "components": {
-    "securitySchemes": {
-      "ApiKeyAuth": {
-        "type": "apiKey",
-        "in": "header",
-        "name": "X-API-Key",
-        "description": "API key sent in the X-API-Key header. Required only when API_KEYS is configured."
-      },
-      "ApiKeyHeader": {
-        "type": "apiKey",
-        "in": "header",
-        "name": "Authorization",
-        "description": "API key sent as a Bearer token in the Authorization header. Required only when API_KEYS is configured."
-      }
-    },
     "schemas": {
       "Error": {
         "type": "object",
@@ -506,9 +368,6 @@
       },
       "Health": {
         "type": "object",
-        "required": [
-          "status"
-        ],
         "properties": {
           "status": {
             "type": "string",
@@ -520,14 +379,6 @@
       },
       "Event": {
         "type": "object",
-        "required": [
-          "id",
-          "event_name",
-          "address",
-          "ledger",
-          "timestamp",
-          "tx_hash"
-        ],
         "properties": {
           "id": {
             "type": "string"
@@ -575,10 +426,6 @@
       },
       "EventPage": {
         "type": "object",
-        "required": [
-          "data",
-          "pagination"
-        ],
         "properties": {
           "data": {
             "type": "array",
@@ -588,12 +435,6 @@
           },
           "pagination": {
             "type": "object",
-            "required": [
-              "limit",
-              "offset",
-              "total",
-              "has_more"
-            ],
             "properties": {
               "limit": {
                 "type": "integer"
@@ -611,36 +452,8 @@
           }
         }
       },
-      "Freshness": {
-        "type": "object",
-        "required": [
-          "last_ledger",
-          "is_fresh",
-          "staleness_seconds"
-        ],
-        "properties": {
-          "last_ledger": {
-            "type": "integer",
-            "nullable": true
-          },
-          "is_fresh": {
-            "type": "boolean"
-          },
-          "staleness_seconds": {
-            "type": "number",
-            "nullable": true
-          }
-        }
-      },
       "Revenue": {
         "type": "object",
-        "required": [
-          "merchant",
-          "total_net_revenue",
-          "subscriber_count",
-          "daily_revenue_last_30_days",
-          "freshness"
-        ],
         "properties": {
           "merchant": {
             "type": "string"
@@ -655,10 +468,6 @@
             "type": "array",
             "items": {
               "type": "object",
-              "required": [
-                "date",
-                "net_revenue"
-              ],
               "properties": {
                 "date": {
                   "type": "string"
@@ -670,23 +479,25 @@
             }
           },
           "freshness": {
-            "$ref": "#/components/schemas/Freshness"
+            "type": "object",
+            "properties": {
+              "last_ledger": {
+                "type": "integer",
+                "nullable": true
+              },
+              "is_fresh": {
+                "type": "boolean"
+              },
+              "staleness_seconds": {
+                "type": "number",
+                "nullable": true
+              }
+            }
           }
         }
       },
       "Churn": {
         "type": "object",
-        "required": [
-          "merchant",
-          "window_days",
-          "found",
-          "subscriber_count",
-          "churn_rate_percent",
-          "growth_rate_percent",
-          "revenue_in_window",
-          "is_new",
-          "freshness"
-        ],
         "properties": {
           "merchant": {
             "type": "string"
@@ -716,7 +527,20 @@
             "nullable": true
           },
           "freshness": {
-            "$ref": "#/components/schemas/Freshness"
+            "type": "object",
+            "properties": {
+              "last_ledger": {
+                "type": "integer",
+                "nullable": true
+              },
+              "is_fresh": {
+                "type": "boolean"
+              },
+              "staleness_seconds": {
+                "type": "number",
+                "nullable": true
+              }
+            }
           }
         }
       }

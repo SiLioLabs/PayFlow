@@ -42,9 +42,15 @@ if (functionsStart === -1 || functionsEnd === -1) {
 
 const functionDocs = api.slice(functionsStart, functionsEnd);
 
+const TEST_ONLY_CFG = /#\[cfg\(any\(test, feature = "testutils"\)\)\]\s*$/;
+
+// Functions compiled only for tests/testutils are not part of the deployed
+// interface, so they need no API entry.
 const declarations = [...source.matchAll(
   /^\s*pub fn\s+([A-Za-z0-9_]+)\s*\(([\s\S]*?)\)\s*(?:->\s*[^\n{]+)?\s*\{/gm,
-)].map((match) => ({
+)]
+  .filter((match) => !TEST_ONLY_CFG.test(source.slice(Math.max(0, match.index - 160), match.index)))
+  .map((match) => ({
   name: match[1],
   signature: `pub fn ${match[1]}(${match[2].replace(/\s+/g, " ").trim()})`,
 }));

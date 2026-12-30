@@ -47,6 +47,9 @@ const LEGACY_ALLOWLIST = new Set([
   "top-merchants.ts",
   "watch-events.ts",
   "lib/keeper-coordinator.ts",
+  // Shared CLI/report framework: their default sinks are stdout/stderr by design.
+  "lib/cli.ts",
+  "lib/report.ts",
 ]);
 const SKIP_DIRS = new Set(["node_modules", "__tests__", "test", "tests", "examples"]);
 

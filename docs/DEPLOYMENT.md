@@ -41,7 +41,7 @@ cd scripts && npm install && cd ..
 From the repository root:
 
 ```bash
-stellar contract build
+npm run build:wasm   # stellar contract build + strip embedded spec docs
 ```
 
 The artifact used by [`deployments/config.json`](../deployments/config.json) and `scripts/deploy-pipeline.ts` is:
@@ -52,7 +52,12 @@ target/wasm32v1-none/release/flowpay.wasm
 
 The pipeline also runs this build as its first step unless `deployments/manifest.json` already records `steps.build = true`.
 
-**Size limit.** Soroban rejects contract uploads above 128 KiB (131,072 bytes); `flowpay.wasm` is about 116 KB. Rustdoc comments on `#[contractimpl]` functions are embedded in the on-chain contract spec and count toward that size, so keep the `///` doc to a short summary paragraph there and put long explanations in `docs/API.md` (the published long-form source of truth) or in `//` implementation notes. Check the size after `stellar contract build` before deploying:
+**Size limit.** Soroban rejects contract uploads above 128 KiB (131,072 bytes). The contract is built in two steps, which `npm run build:wasm` runs for you:
+
+1. `stellar contract build` compiles and optimises the wasm.
+2. `node contract/scripts/strip-spec-docs.mjs` removes the rustdoc text that soroban-sdk embeds in the on-chain contract spec (about 33 KB). Function signatures, types, error codes and behaviour are unchanged; the script decodes every spec entry, blanks only the `doc` fields, re-encodes, and refuses to write unless the result differs from the original in nothing but docs. The documentation remains in the source and in [API.md](API.md).
+
+Deploy the stripped artifact (`flowpay.wasm` is about 116 KiB after stripping, roughly 152 KB before). Check the size before deploying:
 
 ```bash
 node contract/scripts/check-wasm-size.mjs   # or: npm run check:wasm-size
@@ -107,7 +112,7 @@ npx tsx scripts/deploy-pipeline.ts
 
 The pipeline, in order:
 
-1. **Build** — `stellar contract build` from the repository root.
+1. **Build** — `npm run build:wasm` from the repository root.
 2. **Deploy** — `stellar contract deploy --wasm <wasmPath> --source <DEPLOYER_SECRET_KEY> --rpc-url <rpcUrl> --network-passphrase <networkPassphrase>`. Parses a `C…` contract ID from stdout.
 3. **Initialize** — `initialize(token, admin)` unless `contract_health_check` already reports `admin_configured` and `token_configured`.
 4. **Health gate (in-pipeline)** — re-reads `contract_health_check` and aborts if token/admin are not configured.
@@ -169,7 +174,7 @@ VITE_NETWORK_PASSPHRASE=Public Global Stellar Network ; September 2015
 Before deploying or depositing real funds on Mainnet, verify every item below (see also [`security/SECURITY-MODEL.md`](security/SECURITY-MODEL.md#audit-preparation)):
 
 - [ ] **Audit gate:** Independent security audit completed and all high/critical findings resolved.
-- [ ] **Reproducible build & WASM size:** `stellar contract build` succeeds cleanly and optimized WASM is within the Soroban size limit (`<= 64 KB`).
+- [ ] **Reproducible build & WASM size:** `npm run build:wasm` succeeds cleanly and the WASM is within the Soroban size limit (`<= 128 KiB`, checked by `npm run check:wasm-size`).
 - [ ] **Security gates:** Fee bounds (`MinFeeBps` / `MaxFeeBps`), volume cap, and `health-check.ts` verified on Testnet.
 - [ ] **Constructor / initialize:** `initialize()` called once with the Mainnet admin, fee collector, and token addresses; subsequent `initialize()` calls fail with `AlreadyInitialized (1)`.
 - [ ] **Post-deploy verification:** `health-check.ts` exits `0`, `get_schema_version` matches, and admin/operator keys are hardware-backed or multisig.

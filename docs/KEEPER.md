@@ -483,7 +483,7 @@ If `last_ledger` in the DLQ stops advancing, or no new report appears in
 
 The local observability stack in `scripts/docker-compose.yml` includes
 Prometheus and Grafana. Grafana provisions its dashboards from the repository's
-single source directory, [`scripts/grafana/dashboards/`](../scripts/grafana/dashboards/):
+single source directory, `scripts/grafana/dashboards/`:
 
 - `payflow-keeper-metrics.json` — keeper metrics overview.
 - `payflow-keeper-fees-alerts.json` — fee and alerting metrics.

@@ -1,5 +1,4 @@
 import React, { RefObject } from "react";
-import { useI18n } from "../i18n";
 
 interface PauseSubscriptionDialogProps {
   dialogRef: RefObject<HTMLDivElement>;
@@ -31,8 +30,6 @@ export function PauseSubscriptionDialog({
   onDateChange,
   onConfirm,
 }: PauseSubscriptionDialogProps) {
-  const { t } = useI18n();
-
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div
@@ -44,10 +41,10 @@ export function PauseSubscriptionDialog({
         aria-labelledby="pause-modal-title"
         data-testid="pause-dialog"
       >
-        <h3 id="pause-modal-title">{t("cards.actions.pauseTitle")}</h3>
-        <p>{t("cards.actions.pauseDescription")}</p>
+        <h3 id="pause-modal-title">Pause subscription?</h3>
+        <p>You won&apos;t be charged while paused.</p>
 
-        <div className="form-group" role="radiogroup" aria-label={t("cards.actions.pauseDurationLabel")}>
+        <div className="form-group" role="radiogroup" aria-label="Pause duration">
           <label className="form-label" style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <input
               type="radio"
@@ -55,7 +52,7 @@ export function PauseSubscriptionDialog({
               checked={pauseMode === "indefinite"}
               onChange={() => onModeChange("indefinite")}
             />
-            {t("cards.actions.pauseIndefinitely")}
+            Pause indefinitely — resume manually
           </label>
           <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6 }}>
             <input
@@ -64,7 +61,7 @@ export function PauseSubscriptionDialog({
               checked={pauseMode === "until"}
               onChange={() => onModeChange("until")}
             />
-            {t("cards.actions.pauseUntilDate")}
+            Pause until a specific date &amp; time
           </label>
 
           {pauseMode === "until" && (
@@ -73,7 +70,7 @@ export function PauseSubscriptionDialog({
                 type="datetime-local"
                 className="input"
                 data-testid="pause-until-input"
-                aria-label={t("cards.actions.resumeDateTimeLabel")}
+                aria-label="Resume date and time"
                 value={pauseUntilInput}
                 min={toDateTimeLocalValue(new Date(Date.now() + 60_000))}
                 onChange={(event) => onDateChange(event.target.value)}
@@ -94,7 +91,7 @@ export function PauseSubscriptionDialog({
 
         <div className="modal-actions">
           <button onClick={onClose} className="btn-secondary">
-            {t("cards.actions.cancel")}
+            Cancel
           </button>
           <button
             onClick={onConfirm}
@@ -102,7 +99,7 @@ export function PauseSubscriptionDialog({
             disabled={pending}
             className="btn-primary"
           >
-            {pending ? t("cards.actions.pausing") : t("cards.actions.pause")}
+            {pending ? "Pausing…" : "Pause"}
           </button>
         </div>
       </div>
@@ -123,8 +120,6 @@ export function CancelSubscriptionDialog({
   onClose,
   onConfirm,
 }: CancelSubscriptionDialogProps) {
-  const { t } = useI18n();
-
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div
@@ -136,14 +131,14 @@ export function CancelSubscriptionDialog({
         aria-labelledby="cancel-modal-title"
         data-testid="cancel-dialog"
       >
-        <h3 id="cancel-modal-title">{t("cards.actions.cancelTitle")}</h3>
-        <p>{t("cards.actions.cancelDescription")}</p>
+        <h3 id="cancel-modal-title">Cancel subscription?</h3>
+        <p>Are you sure you want to cancel your subscription? This cannot be undone.</p>
         <div className="modal-actions">
           <button onClick={onClose} className="btn-secondary">
-            {t("cards.actions.back")}
+            Back
           </button>
           <button onClick={onConfirm} type="button" disabled={loading} className="btn-danger">
-            {loading ? t("cards.actions.cancelling") : t("cards.actions.confirmCancel")}
+            {loading ? "Cancelling…" : "Confirm Cancel"}
           </button>
         </div>
       </div>

@@ -23,12 +23,11 @@
  */
 import { useEffect } from "react";
 import { useLocalStorage } from "./useLocalStorage";
-import { STORAGE_KEYS } from "../services/storage";
 
 type Theme = "dark" | "light";
 
 export function useTheme() {
-  const [theme, setTheme] = useLocalStorage<Theme>(STORAGE_KEYS.THEME, "dark");
+  const [theme, setTheme] = useLocalStorage<Theme>("flowpay_theme", "dark");
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);

@@ -1,14 +1,7 @@
 import React, { useCallback, useState } from "react";
-import {
-  getSubscriptionToken,
-  getReferral,
-  getReferrer,
-  getSubscriptionHealth,
-  getSubscriptionMetadata,
-} from "../stellar";
+import { getSubscriptionToken, getReferral, getReferrer, getSubscriptionHealth } from "../stellar";
 import Spinner from "./Spinner";
 import { useToast } from "../hooks/useToast";
-import { useI18n } from "../i18n";
 
 type ExportFormat = "csv" | "json";
 
@@ -116,11 +109,9 @@ interface SubscriptionExportProps {
 export default function SubscriptionExport({
   data,
   filename = "export",
-  label,
+  label = "Export",
   className,
 }: SubscriptionExportProps) {
-  const { t } = useI18n();
-  const resolvedLabel = label ?? t("cards.export.button");
   const [format, setFormat] = useState<ExportFormat>("csv");
   const [exporting, setExporting] = useState(false);
   const [exported, setExported] = useState(false);
@@ -145,7 +136,6 @@ export default function SubscriptionExport({
           let token: string | null = null;
           let referral: string | null = null;
           let referrer: string | null = null;
-          let label: string | null = null;
           let healthActive: boolean | null = null;
           let healthPaused: boolean | null = null;
           let healthChargeDue: boolean | null = null;
@@ -153,17 +143,15 @@ export default function SubscriptionExport({
 
           if (subscriber) {
             try {
-              const [tokenRes, referralRes, referrerRes, healthRes, labelRes] = await Promise.all([
+              const [tokenRes, referralRes, referrerRes, healthRes] = await Promise.all([
                 getSubscriptionToken(subscriber),
                 getReferral(subscriber),
                 getReferrer(subscriber),
                 getSubscriptionHealth(subscriber),
-                getSubscriptionMetadata(subscriber),
               ]);
               token = tokenRes;
               referral = referralRes;
               referrer = referrerRes;
-              label = labelRes;
               if (healthRes) {
                 healthActive = healthRes.active;
                 healthPaused = healthRes.is_paused;
@@ -187,9 +175,6 @@ export default function SubscriptionExport({
               enriched[header] = referral;
             } else if (header === "referrer") {
               enriched[header] = referrer;
-            } else if (header === "label") {
-              // On-chain metadata wins; fall back to a label the caller already passed in.
-              enriched[header] = label ?? (record[header] !== undefined ? record[header] : null);
             } else if (header === "health_active") {
               enriched[header] = healthActive;
             } else if (header === "health_paused") {
@@ -210,7 +195,7 @@ export default function SubscriptionExport({
       if (failedEnrichmentCount > 0) {
         setDroppedRows(failedEnrichmentCount);
         addToast(
-          t("cards.export.toast.partialFailure", { count: failedEnrichmentCount }),
+          `Export completed with ${failedEnrichmentCount} dropped/failed enrichment row(s)`,
           "error"
         );
       }
@@ -229,23 +214,19 @@ export default function SubscriptionExport({
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setLastError(msg);
-      addToast(t("cards.export.toast.failed", { message: msg }), "error");
+      addToast(`Export failed: ${msg}`, "error");
       console.error("Export enrichment failed:", err);
     } finally {
       setExporting(false);
     }
-  }, [data, filename, format, exporting, addToast, t]);
+  }, [data, filename, format, exporting, addToast]);
 
   const isEmpty = data.length === 0;
 
   return (
     <div className={`subscription-export${className ? ` ${className}` : ""}`}>
       <div className="subscription-export__controls">
-        <div
-          className="subscription-export__format-group"
-          role="group"
-          aria-label={t("cards.export.formatGroupLabel")}
-        >
+        <div className="subscription-export__format-group" role="group" aria-label="Export format">
           <label className="subscription-export__format-label">
             <input
               type="radio"
@@ -279,32 +260,24 @@ export default function SubscriptionExport({
           type="button"
           title={
             isEmpty
-              ? t("cards.export.title.empty")
+              ? "No data to export"
               : exporting
-                ? t("cards.export.title.fetching")
-                : t("cards.export.title.download", { format: format.toUpperCase() })
+                ? "Fetching on-chain data..."
+                : `Download ${format.toUpperCase()}`
           }
           aria-label={
-            exporting
-              ? t("cards.export.aria.enriching")
-              : t("cards.export.aria.downloadAs", {
-                  label: resolvedLabel,
-                  format: format.toUpperCase(),
-                })
+            exporting ? "Enriching and downloading..." : `${label} as ${format.toUpperCase()}`
           }
         >
           {exporting ? (
             <span className="flex gap-2 items-center">
               <Spinner size="sm" />
-              {t("cards.export.exporting")}
+              Exporting…
             </span>
           ) : exported ? (
-            t("cards.export.downloaded")
+            "✓ Downloaded"
           ) : (
-            t("cards.export.buttonWithFormat", {
-              label: resolvedLabel,
-              format: format.toUpperCase(),
-            })
+            `${label} (${format.toUpperCase()})`
           )}
         </button>
       </div>
@@ -316,8 +289,8 @@ export default function SubscriptionExport({
         >
           <span className="text-xs text-danger" data-testid="export-error-message">
             {lastError
-              ? t("cards.export.error.failed", { message: lastError })
-              : t("cards.export.warning.droppedRows", { count: droppedRows })}
+              ? `Export failed: ${lastError}`
+              : `Warning: ${droppedRows} row(s) failed enrichment`}
           </span>
           <button
             type="button"
@@ -325,14 +298,14 @@ export default function SubscriptionExport({
             onClick={handleExport}
             data-testid="export-retry-btn"
           >
-            {t("cards.export.retry")}
+            Retry
           </button>
         </div>
       )}
 
       {isEmpty && (
         <p className="text-xs text-muted subscription-export__empty">
-          {t("cards.export.empty")}
+          No data available to export.
         </p>
       )}
     </div>

@@ -11,7 +11,6 @@ import Spinner from "../Spinner";
 import ToastContainer from "../Toast";
 import { AdminAddressListSkeleton } from "../Skeleton";
 import { CONTRACT_LIMITS } from "../../constants";
-import { useI18n } from "../../i18n";
 
 /**
  * Contract hard limit per `batch_pause_subscriptions` call.
@@ -56,7 +55,6 @@ interface Props {
  * a newer, faster one.
  */
 export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: Props) {
-  const { t } = useI18n();
   const { toasts, addToast, removeToast, pauseToast, resumeToast } = useToast();
   const tx = useTransaction();
 
@@ -136,18 +134,14 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
       }
 
       addToast(
-        t("admin.batchPause.success", {
-          count: valid.length,
-          plural: valid.length !== 1 ? "s" : "",
-        }),
+
+        `Paused ${valid.length} subscription${valid.length !== 1 ? "s" : ""} successfully.`,
         "success"
       );
       setRawInput("");
     } catch (e: unknown) {
       addToast(
-        t("admin.batchPause.failed", {
-          error: friendlyError(e instanceof Error ? e.message : String(e)),
-        }),
+        `Batch pause failed: ${friendlyError(e instanceof Error ? e.message : String(e))}`,
         "error"
       );
     }
@@ -155,15 +149,8 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
 
   const confirmMessage =
     txCount > 1
-      ? t("admin.batchPause.confirmMulti", {
-          count: valid.length,
-          txCount,
-          perTx: MAX_PAUSE_BATCH,
-        })
-      : t("admin.batchPause.confirmSingle", {
-          count: valid.length,
-          plural: valid.length !== 1 ? "s" : "",
-        });
+      ? `Pause ${valid.length} subscriptions across ${txCount} transactions (${MAX_PAUSE_BATCH} per tx)?`
+      : `Pause ${valid.length} subscription${valid.length !== 1 ? "s" : ""}?`;
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
@@ -182,17 +169,19 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
 
       <header className="mb-3">
         <h4 id="batch-pause-heading" className="text-base font-semibold">
-          {t("admin.batchPause.heading")}
+          Batch Pause Subscriptions
         </h4>
         <p className="text-sm text-muted">
-          {t("admin.batchPause.description", { max: MAX_PAUSE_BATCH })}
+          Paste subscriber addresses (one per line) to pause multiple subscriptions at once. Lists
+          longer than {MAX_PAUSE_BATCH} addresses are split into multiple transactions
+          automatically.
         </p>
       </header>
 
       {!isAdmin && (
         <div className="network-warning mb-3" role="alert">
           <span>🔒</span>
-          <span>{t("admin.batchPause.adminRequired")}</span>
+          <span>Admin access required to pause subscriptions.</span>
         </div>
       )}
 
@@ -208,7 +197,7 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
           style={{ borderColor: "var(--color-danger)" }}
         >
           <p className="text-sm text-error mb-2">
-            {t("admin.batchPause.loadFailed", { error: initError ?? "" })}
+            Failed to load panel: {initError}
           </p>
           <button
             type="button"
@@ -236,7 +225,7 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
               );
             }}
           >
-            {t("admin.batchPause.retry")}
+            Retry
           </button>
         </div>
       )}
@@ -245,7 +234,7 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
       {panelState === "ready" && (
         <>
           <AddressListInput
-            label={t("admin.batchPause.addressesLabel")}
+            label="Subscriber addresses"
             value={rawInput}
             onChange={setRawInput}
             disabled={!isAdmin || tx.status === "pending"}
@@ -258,7 +247,7 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
               data-testid="batch-pause-empty"
               aria-live="polite"
             >
-              {t("admin.batchPause.emptyHint")}
+              Enter subscriber addresses above to begin.
             </p>
           )}
 
@@ -272,15 +261,12 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
               role="status"
               aria-live="polite"
             >
-              <strong>{t("admin.batchPause.previewLabel")}</strong>{" "}
-              {t("admin.batchPause.previewSummary", {
-                count: valid.length,
-                plural: valid.length !== 1 ? "es" : "",
-              })}
+              <strong>Preview:</strong> {valid.length} address{valid.length !== 1 ? "es" : ""} will
+              be paused
               {txCount > 1 && (
                 <span>
                   {" "}
-                  {t("admin.batchPause.previewInTransactions", { txCount })}
+                  in <strong>{txCount} transactions</strong>
                 </span>
               )}
               .
@@ -294,15 +280,15 @@ export default function BatchPausePanel({ adminKey, onSign, isAdmin, onInit }: P
             disabled={!canSubmit}
             aria-disabled={!canSubmit}
             aria-busy={tx.status === "pending"}
-            title={!isAdmin ? t("admin.batchPause.adminRequiredShort") : undefined}
+            title={!isAdmin ? "Admin access required" : undefined}
           >
             {tx.status === "pending" ? (
               <span className="flex gap-2 items-center">
                 <Spinner size="sm" />
-                {t("admin.batchPause.pausing")}
+                Pausing…
               </span>
             ) : (
-              t("admin.batchPause.pauseButton")
+              "Pause subscriptions"
             )}
           </button>
 

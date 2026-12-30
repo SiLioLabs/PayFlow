@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { getDailyLimit, getDailySpent, getDayStart } from "../stellar";
 import { useAmountDisplay } from "../hooks/useAmountDisplay";
-import { useI18n } from "../i18n";
 import { dailyLimitProgress } from "../utils/format";
 import Spinner from "./Spinner";
 
@@ -18,7 +17,6 @@ export default function DailyLimitCard({ userKey, refreshTrigger, onOpen }: Prop
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const { displayCurrentAmount } = useAmountDisplay();
-  const { t } = useI18n();
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -55,8 +53,8 @@ export default function DailyLimitCard({ userKey, refreshTrigger, onOpen }: Prop
 
   if (loading) {
     return (
-      <div className="card" aria-busy="true" aria-label={t("cards.dailyLimit.loadingAria")}>
-        <h3 className="subscription-card__title">{t("cards.dailyLimit.title")}</h3>
+      <div className="card" aria-busy="true" aria-label="Loading daily spending limit">
+        <h3 className="subscription-card__title">Daily Spending</h3>
         <div style={{ padding: "var(--space-4) 0", textAlign: "center" }}>
           <Spinner />
         </div>
@@ -68,43 +66,45 @@ export default function DailyLimitCard({ userKey, refreshTrigger, onOpen }: Prop
     <div className="card">
       <div className="subscription-card__header">
         <div>
-          <h3 className="subscription-card__title">{t("cards.dailyLimit.title")}</h3>
-          <p className="subscription-card__label">{t("cards.dailyLimit.description")}</p>
+          <h3 className="subscription-card__title">Daily Spending</h3>
+          <p className="subscription-card__label">
+            Control your pay-per-use spending cap and view today’s usage.
+          </p>
         </div>
         <button className="btn-secondary" onClick={onOpen}>
-          {t("cards.dailyLimit.setLimit")}
+          Set limit
         </button>
       </div>
 
       {error ? (
         <div role="alert" className="error-state">
-          <p className="text-error">{t("cards.dailyLimit.loadError")}</p>
+          <p className="text-error">Unable to load daily spending data.</p>
           <p>{error}</p>
         </div>
       ) : (
         <>
           <div className="subscription-rows">
             <Row
-              label={t("cards.dailyLimit.dailyLimit")}
-              value={dailyLimit !== null ? displayCurrentAmount(dailyLimit) : t("cards.dailyLimit.notSet")}
+              label="Daily limit"
+              value={dailyLimit !== null ? displayCurrentAmount(dailyLimit) : "Not set"}
             />
             <Row
-              label={t("cards.dailyLimit.todaysSpend")}
+              label="Today's spend"
               value={dailySpent !== null ? displayCurrentAmount(dailySpent) : "—"}
             />
             <Row
-              label={t("cards.dailyLimit.remaining")}
+              label="Remaining"
               value={
                 remaining !== null
                   ? remaining >= 0n
                     ? displayCurrentAmount(remaining)
-                    : t("cards.dailyLimit.exceeded")
+                    : "Exceeded"
                   : "—"
               }
             />
             <Row
-              label={t("cards.dailyLimit.dayWindow")}
-              value={dayActive ? t("cards.dailyLimit.dayWindowActive") : t("cards.dailyLimit.dayWindowInactive")}
+              label="Day window"
+              value={dayActive ? "Active — resets ~24h after first spend" : "Inactive"}
             />
           </div>
 
@@ -112,7 +112,7 @@ export default function DailyLimitCard({ userKey, refreshTrigger, onOpen }: Prop
             <div style={{ marginTop: 12 }}>
               <div
                 role="progressbar"
-                aria-label={t("cards.dailyLimit.progressAria")}
+                aria-label="Daily limit usage"
                 aria-valuenow={progress}
                 aria-valuemin={0}
                 aria-valuemax={100}
@@ -138,10 +138,10 @@ export default function DailyLimitCard({ userKey, refreshTrigger, onOpen }: Prop
                 />
               </div>
               <p className="text-xs text-muted" style={{ marginTop: 6 }}>
-                {t("cards.dailyLimit.progressUsed", { progress })}{" "}
+                {progress}% used —{" "}
                 {dayActive
-                  ? t("cards.dailyLimit.resetsNote")
-                  : t("cards.dailyLimit.windowStartsNote")}
+                  ? "Resets about 24 hours after your first spend today."
+                  : "Window starts on first pay-per-use."}
               </p>
             </div>
           )}
@@ -152,13 +152,14 @@ export default function DailyLimitCard({ userKey, refreshTrigger, onOpen }: Prop
               style={{ marginTop: 8, color: "var(--color-warning)" }}
               role="status"
             >
-              {t("cards.dailyLimit.expiredWarning")}
+              Limit expired but window still active — spending is currently uncapped until you set a
+              new limit.
             </p>
           )}
 
           {dailyLimit === null && !dayActive && (
             <p className="text-xs text-muted" style={{ marginTop: 8 }}>
-              {t("cards.dailyLimit.noCapNote")}
+              No cap set — pay-per-use is uncapped. Set a limit to protect against unexpected spend.
             </p>
           )}
         </>

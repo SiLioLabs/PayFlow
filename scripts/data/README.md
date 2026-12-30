@@ -56,24 +56,21 @@ This will:
 
 ## Secret Scanning
 
-The pre-commit hook uses `gitleaks` when installed and falls back to the built-in Node scanner otherwise. Run a staged scan manually with:
+This repository uses `gitleaks` for secret detection:
 
 ```bash
-# Scan staged changes (does not require gitleaks)
-npm run secrets:scan
-
-# Install gitleaks for broader detection
+# Install gitleaks
 brew install gitleaks  # macOS
 # or see https://github.com/gitleaks/gitleaks
 
-# Scan the repository
+# Scan for secrets
 gitleaks detect --config .gitleaks.toml
 
 # Scan staged changes (pre-commit)
-gitleaks protect --staged --config .gitleaks.toml --redact
+gitleaks protect --staged --config .gitleaks.toml
 ```
 
-The Node fallback checks Stellar secret keys, configured API-key patterns, `.env` files, and testnet account files. Example and template files are allowlisted.
+The pre-commit hook automatically runs secret scanning to prevent accidental commits of sensitive data.
 
 ## Historical Note
 

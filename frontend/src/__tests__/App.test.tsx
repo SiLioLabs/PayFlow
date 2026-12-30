@@ -1,6 +1,5 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 
 // Mock Stellar BEFORE importing App
 vi.mock("../stellar", () => ({
@@ -135,39 +134,6 @@ import { useWallet, AVAILABLE_WALLETS } from "../hooks/useWallet";
 import { useAdmin } from "../hooks/useAdmin";
 import { ShortcutRegistryProvider, useRegisterShortcuts } from "../context/ShortcutRegistry";
 
-// ── router helpers ───────────────────────────────────────────────────────────
-
-function renderApp(initialEntries: string[] = ["/"]) {
-  return render(
-    <MemoryRouter initialEntries={initialEntries}>
-      <App />
-    </MemoryRouter>
-  );
-}
-
-let navigateRef: ReturnType<typeof useNavigate> | null = null;
-
-function LocationProbe() {
-  const location = useLocation();
-  const navigate = useNavigate();
-  navigateRef = navigate;
-  return (
-    <div data-testid="location-probe">
-      {location.pathname}
-      {location.search}
-    </div>
-  );
-}
-
-function renderAppWithRouter(initialEntries: string[] = ["/"]) {
-  return render(
-    <MemoryRouter initialEntries={initialEntries}>
-      <LocationProbe />
-      <App />
-    </MemoryRouter>
-  );
-}
-
 const REGISTERED_TEST_SHORTCUT = [
   { key: "x", description: "Cancel subscription", action: vi.fn() },
 ];
@@ -218,28 +184,28 @@ describe("App — wallet connect UX", () => {
   });
 
   it("renders without crashing", () => {
-    renderApp();
+    render(<App />);
     expect(document.body).toBeTruthy();
   });
 
   it("shows Connect Wallet button when disconnected", () => {
-    renderApp();
+    render(<App />);
     expect(screen.getByRole("button", { name: /connect wallet/i })).toBeInTheDocument();
   });
 
   it("does NOT show Freighter-only copy when disconnected", () => {
-    renderApp();
+    render(<App />);
     // The old "Connect your Freighter wallet" copy must be gone
     expect(screen.queryByText(/freighter/i)).not.toBeInTheDocument();
   });
 
   it("shows generic 'Connect a wallet' prompt instead of Freighter-only copy", () => {
-    renderApp();
+    render(<App />);
     expect(screen.getByText(/connect a wallet to get started/i)).toBeInTheDocument();
   });
 
   it("opens wallet selector modal when Connect Wallet is clicked", async () => {
-    renderApp();
+    render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /connect wallet/i }));
     await waitFor(() =>
       expect(screen.getByRole("heading", { name: /connect wallet/i })).toBeInTheDocument()
@@ -247,7 +213,7 @@ describe("App — wallet connect UX", () => {
   });
 
   it("renders all seven wallet adapters in the modal", async () => {
-    renderApp();
+    render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /connect wallet/i }));
     await waitFor(() => {
       expect(screen.getByText("Freighter")).toBeInTheDocument();
@@ -264,7 +230,7 @@ describe("App — wallet connect UX", () => {
     const mockConnect = vi.fn();
     mockUseWallet({ connect: mockConnect });
 
-    renderApp();
+    render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /connect wallet/i }));
     await waitFor(() => expect(screen.getByText("Freighter")).toBeInTheDocument());
 
@@ -277,7 +243,7 @@ describe("App — wallet connect UX", () => {
     const mockConnect = vi.fn();
     mockUseWallet({ connect: mockConnect });
 
-    renderApp();
+    render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /connect wallet/i }));
     await waitFor(() => expect(screen.getByText("xBull")).toBeInTheDocument());
 
@@ -290,7 +256,7 @@ describe("App — wallet connect UX", () => {
     const mockConnect = vi.fn();
     mockUseWallet({ connect: mockConnect });
 
-    renderApp();
+    render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /connect wallet/i }));
     await waitFor(() => expect(screen.getByText("WalletConnect")).toBeInTheDocument());
 
@@ -300,7 +266,7 @@ describe("App — wallet connect UX", () => {
   });
 
   it("closes the modal when Cancel is clicked", async () => {
-    renderApp();
+    render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /connect wallet/i }));
     await waitFor(() => expect(screen.getByText("Freighter")).toBeInTheDocument());
 
@@ -311,14 +277,14 @@ describe("App — wallet connect UX", () => {
 
   it("shows error message when connect fails", () => {
     mockUseWallet({ error: "Freighter wallet not found. Install it from freighter.app" });
-    renderApp();
+    render(<App />);
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(/freighter wallet not found/i);
   });
 
   it("shows Connecting… label and disables button while connecting", () => {
     mockUseWallet({ connecting: true });
-    renderApp();
+    render(<App />);
     const btn = screen.getByRole("button", { name: /connecting/i });
     expect(btn).toBeInTheDocument();
     expect(btn).toBeDisabled();
@@ -326,7 +292,7 @@ describe("App — wallet connect UX", () => {
 
   it("shows WalletBar when connected", () => {
     mockUseWallet(CONNECTED_STATE);
-    renderApp();
+    render(<App />);
     expect(screen.getByTestId("wallet-bar")).toBeInTheDocument();
     expect(screen.getByText("GABCDEF1234567890")).toBeInTheDocument();
   });
@@ -334,13 +300,13 @@ describe("App — wallet connect UX", () => {
   it("calls disconnect when Disconnect is clicked in WalletBar", () => {
     const mockDisconnect = vi.fn();
     mockUseWallet({ ...CONNECTED_STATE, disconnect: mockDisconnect });
-    renderApp();
+    render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /disconnect/i }));
     expect(mockDisconnect).toHaveBeenCalledOnce();
   });
 
   it("does not render the wallet modal before Connect is clicked", () => {
-    renderApp();
+    render(<App />);
     expect(screen.queryByRole("heading", { name: /connect wallet/i })).not.toBeInTheDocument();
   });
 });
@@ -353,7 +319,7 @@ describe("App — tab shell navigation", () => {
 
   it("shows TabBar with Dashboard, Subscribe, Merchant tabs when connected (non-admin)", () => {
     mockUseWallet(CONNECTED_STATE);
-    renderApp();
+    render(<App />);
     expect(screen.getByRole("tab", { name: "Dashboard" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Subscribe" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Merchant" })).toBeInTheDocument();
@@ -362,40 +328,46 @@ describe("App — tab shell navigation", () => {
   it("does NOT show Admin tab for non-admin wallet", () => {
     mockUseWallet(CONNECTED_STATE);
     mockUseAdmin(false);
-    renderApp();
+    render(<App />);
     expect(screen.queryByRole("tab", { name: "Admin" })).not.toBeInTheDocument();
   });
 
   it("shows Admin tab when connected wallet is contract admin", () => {
     mockUseWallet(CONNECTED_STATE);
     mockUseAdmin(true);
-    renderApp();
+    render(<App />);
     expect(screen.getByRole("tab", { name: "Admin" })).toBeInTheDocument();
   });
 
   it("renders Dashboard view by default when connected", () => {
     mockUseWallet(CONNECTED_STATE);
-    renderApp();
+    render(<App />);
     expect(screen.getByTestId("dashboard")).toBeInTheDocument();
   });
 
   it("opens Subscribe view when loaded with a referral link", () => {
-    mockUseWallet(CONNECTED_STATE);
-    renderApp(["/subscribe?ref=GREFERRER&merchant=GMERCHANT"]);
-    expect(screen.getByTestId("subscribe-form")).toBeInTheDocument();
-    expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
-  });
+    const originalSearch = window.location.search;
+    Object.defineProperty(window, "location", {
+      writable: true,
+      value: { ...window.location, search: "?ref=GREFERRER&merchant=GMERCHANT" },
+    });
 
-  it("opens Subscribe view when loaded with legacy query-only referral link", () => {
-    mockUseWallet(CONNECTED_STATE);
-    renderApp(["/?ref=GREFERRER&merchant=GMERCHANT"]);
-    expect(screen.getByTestId("subscribe-form")).toBeInTheDocument();
-    expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
+    try {
+      mockUseWallet(CONNECTED_STATE);
+      render(<App />);
+      expect(screen.getByTestId("subscribe-form")).toBeInTheDocument();
+      expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, "location", {
+        writable: true,
+        value: { ...window.location, search: originalSearch },
+      });
+    }
   });
 
   it("switches to Subscribe view when Subscribe tab is clicked", () => {
     mockUseWallet(CONNECTED_STATE);
-    renderApp();
+    render(<App />);
     fireEvent.click(screen.getByRole("tab", { name: "Subscribe" }));
     expect(screen.getByTestId("subscribe-form")).toBeInTheDocument();
     expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
@@ -403,7 +375,7 @@ describe("App — tab shell navigation", () => {
 
   it("switches to Merchant view when Merchant tab is clicked", async () => {
     mockUseWallet(CONNECTED_STATE);
-    renderApp();
+    render(<App />);
     fireEvent.click(screen.getByRole("tab", { name: "Merchant" }));
     await waitFor(() => {
       expect(screen.getByTestId("merchant-dashboard")).toBeInTheDocument();
@@ -414,7 +386,7 @@ describe("App — tab shell navigation", () => {
   it("switches to Admin view when Admin tab is clicked by an admin", async () => {
     mockUseWallet(CONNECTED_STATE);
     mockUseAdmin(true);
-    renderApp();
+    render(<App />);
     fireEvent.click(screen.getByRole("tab", { name: "Admin" }));
     await waitFor(() => {
       expect(screen.getByTestId("admin-dashboard")).toBeInTheDocument();
@@ -424,18 +396,16 @@ describe("App — tab shell navigation", () => {
 
   it("does not render TabBar when disconnected", () => {
     mockUseWallet({});
-    renderApp();
+    render(<App />);
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
   });
 
   it("shows registered shortcuts and restores focus when help closes with Escape", async () => {
     mockUseWallet(CONNECTED_STATE);
     render(
-      <MemoryRouter initialEntries={["/"]}>
-        <ShortcutRegistryProvider>
-          <AppWithRegisteredShortcut />
-        </ShortcutRegistryProvider>
-      </MemoryRouter>
+      <ShortcutRegistryProvider>
+        <AppWithRegisteredShortcut />
+      </ShortcutRegistryProvider>
     );
 
     const trigger = screen.getByRole("button", { name: "Show keyboard shortcuts" });
@@ -450,91 +420,6 @@ describe("App — tab shell navigation", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: /keyboard shortcuts/i })).not.toBeInTheDocument();
       expect(document.activeElement).toBe(trigger);
-    });
-  });
-});
-
-describe("App — URL routing", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    navigateRef = null;
-    mockUseAdmin(false);
-  });
-
-  it("deep links to /merchant and renders the merchant dashboard", async () => {
-    mockUseWallet(CONNECTED_STATE);
-    renderAppWithRouter(["/merchant"]);
-    await waitFor(() => {
-      expect(screen.getByTestId("merchant-dashboard")).toBeInTheDocument();
-    });
-    expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
-  });
-
-  it("deep links to /admin for an admin wallet and renders the admin dashboard", async () => {
-    mockUseWallet(CONNECTED_STATE);
-    mockUseAdmin(true);
-    renderAppWithRouter(["/admin"]);
-    await waitFor(() => {
-      expect(screen.getByTestId("admin-dashboard")).toBeInTheDocument();
-    });
-    expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
-  });
-
-  it("deep links to /subscribe and renders the subscribe form", () => {
-    mockUseWallet(CONNECTED_STATE);
-    renderAppWithRouter(["/subscribe"]);
-    expect(screen.getByTestId("subscribe-form")).toBeInTheDocument();
-    expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
-  });
-
-  it("survives a reload by deriving the view from the URL", async () => {
-    mockUseWallet(CONNECTED_STATE);
-    const { unmount } = renderAppWithRouter(["/merchant"]);
-    await waitFor(() => {
-      expect(screen.getByTestId("merchant-dashboard")).toBeInTheDocument();
-    });
-    unmount();
-
-    // Simulate a reload at the same URL
-    renderAppWithRouter(["/merchant"]);
-    await waitFor(() => {
-      expect(screen.getByTestId("merchant-dashboard")).toBeInTheDocument();
-    });
-    expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
-  });
-
-  it("updates the URL when switching tabs", async () => {
-    mockUseWallet(CONNECTED_STATE);
-    renderAppWithRouter(["/"]);
-    expect(screen.getByTestId("location-probe")).toHaveTextContent("/");
-
-    fireEvent.click(screen.getByRole("tab", { name: "Merchant" }));
-    await waitFor(() => {
-      expect(screen.getByTestId("location-probe")).toHaveTextContent("/merchant");
-    });
-  });
-
-  it("supports browser back and forward navigation between routes", async () => {
-    mockUseWallet(CONNECTED_STATE);
-    renderAppWithRouter(["/"]);
-
-    expect(screen.getByTestId("dashboard")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("tab", { name: "Merchant" }));
-    await waitFor(() => {
-      expect(screen.getByTestId("merchant-dashboard")).toBeInTheDocument();
-    });
-
-    // Back → dashboard
-    navigateRef!(-1);
-    await waitFor(() => {
-      expect(screen.getByTestId("dashboard")).toBeInTheDocument();
-    });
-
-    // Forward → merchant
-    navigateRef!(1);
-    await waitFor(() => {
-      expect(screen.getByTestId("merchant-dashboard")).toBeInTheDocument();
     });
   });
 });

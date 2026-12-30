@@ -135,7 +135,7 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design, storage 
 ### Contract
 
 ```bash
-stellar contract build --package flowpay
+stellar contract build --package flowpay   # dev build; use `npm run build:wasm` for the deployable artifact
 cargo test -p flowpay
 cargo test --workspace
 ```
