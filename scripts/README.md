@@ -14,9 +14,17 @@ written in TypeScript and executed with [tsx](https://github.com/privatenumber/t
 | `lib/`, `db/`, `utils/`, `logger.ts`, `config.ts`, `rpc-client.ts`, `allowance-utils.ts`, `batch-optimizer.ts`, `event-dedup.ts` | **Libraries** shared by the above |
 | `alerts.yml`, `prometheus.yml`, `grafana*`, `docker-compose.yml`, `Dockerfile*` | **Config / deployment** |
 | `tests/` (`tests/fixtures/`, `tests/support/`) | All tests and fixtures (see [docs/TESTING.md](../docs/TESTING.md#scripts-test-layout)) |
-| `data/` | Runtime output only (DBs, backups, benchmarks) |
+| [`data/`](data/README.md) | Runtime output only (DBs, backups, benchmarks) |
 
 The physical move into `bin/`, `ops/`, `reports/`, `lib/`, `config/` is intentionally not done yet: every npm script, Dockerfile, doc link and import uses the current flat paths, so the grouping above is the contract new files should follow until the move lands with compatibility wrappers.
+
+### Runtime data
+
+The [`data/` directory](data/README.md) is reserved for files generated while
+running scripts locally, including SQLite databases, backups, benchmark reports,
+and testnet account data. It is not a fixture directory, and tests must not
+write there. Committed sample inputs belong in `scripts/tests/fixtures/`; test
+output should go to a temporary directory that the test removes afterwards.
 
 ### Keeper exit codes
 
