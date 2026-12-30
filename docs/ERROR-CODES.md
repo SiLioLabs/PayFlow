@@ -661,7 +661,7 @@ batch. See [`EVENTS.md`](EVENTS.md#batch_charge_skips).
 1. Choose a positive cap in stroops.
 2. Retry `set_global_volume_cap` as admin.
 
-**Prevention:** Validate `new_cap > 0` in admin tooling. See [`MAINNET-DEPLOYMENT.md`](./MAINNET-DEPLOYMENT.md).
+**Prevention:** Validate `new_cap > 0` in admin tooling. See [`DEPLOYMENT.md`](./DEPLOYMENT.md#mainnet-readiness-checklist).
 
 ---
 
