@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { StrKey } from "@stellar/stellar-sdk";
 import { useDebounce } from "../hooks/useDebounce";
-import { useI18n } from "../i18n";
 
 interface Props {
   label: string;
@@ -18,7 +17,6 @@ export default function AddressInput({
   id = "stellar-address-input",
   testId = "address-input",
 }: Props) {
-  const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
   const debouncedValue = useDebounce(value, 300);
 
@@ -28,11 +26,11 @@ export default function AddressInput({
       return;
     }
     if (!StrKey.isValidEd25519PublicKey(debouncedValue)) {
-      setError(t("addressBook.input.invalidAddress"));
+      setError("Invalid Stellar address");
     } else {
       setError(null);
     }
-  }, [debouncedValue, t]);
+  }, [debouncedValue]);
 
   const isValid = !!debouncedValue && !error;
   const stateClass = !value ? "" : isValid ? "input--valid" : error ? "input--error" : "";
@@ -44,7 +42,7 @@ export default function AddressInput({
       return;
     }
     if (!StrKey.isValidEd25519PublicKey(val)) {
-      setError(t("addressBook.input.invalidAddress"));
+      setError("Invalid Stellar address");
     } else {
       setError(null);
     }
@@ -60,7 +58,7 @@ export default function AddressInput({
         data-testid={testId}
         className={`input ${stateClass}`.trim()}
         type="text"
-        placeholder={t("addressBook.input.placeholder")}
+        placeholder="G…"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onBlur={() => validateNow(value)}

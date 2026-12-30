@@ -17,7 +17,6 @@
  */
 import React from "react";
 import type { ContractPausedStatus } from "../hooks/useContractPaused";
-import { useI18n } from "../i18n";
 
 interface ContractPauseBannerProps {
   /** When true the paused banner is visible; when false it is not rendered. */
@@ -34,8 +33,6 @@ export default function ContractPauseBanner({
   paused,
   contractStatus,
 }: ContractPauseBannerProps) {
-  const { t } = useI18n();
-
   if (paused) {
     return (
       <div
@@ -49,7 +46,8 @@ export default function ContractPauseBanner({
           🔒
         </span>
         <span className="contract-pause-banner__message">
-          {t("common.pauseBanner.pausedMessage")}
+          PayFlow is currently paused for maintenance. Subscriptions and payments are temporarily
+          unavailable.
         </span>
       </div>
     );
@@ -68,7 +66,7 @@ export default function ContractPauseBanner({
           ⚠️
         </span>
         <span className="contract-status-unknown-banner__message">
-          {t("common.pauseBanner.unknownMessage")}
+          Contract status unavailable — some actions may be temporarily disabled.
         </span>
       </div>
     );

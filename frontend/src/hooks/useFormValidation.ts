@@ -2,7 +2,6 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import { StrKey } from "@stellar/stellar-sdk";
 import { server } from "../stellar";
 import { CONTRACT_LIMITS } from "../constants";
-import { useI18n } from "../i18n";
 import {
   validateStroopAmount as validateStroopAmountCore,
   type StroopValidationResult,
@@ -40,20 +39,7 @@ interface UseFormValidationResult {
   cancelValidation: () => void;
 }
 
-const ACCOUNT_NOT_FOUND_ERROR_KEY = "validation.accountNotFound";
-
-const defaultTranslate = (key: string, params?: Record<string, string | number>): string => {
-  const fallback: Record<string, string> = {
-    "validation.amountGreaterThanZero": "Amount must be greater than 0.",
-    "validation.amountExceedsMax": `Amount exceeds maximum of ${params?.max ?? ""} stroops.`,
-    "validation.intervalGreaterThanZero": "Interval must be greater than 0.",
-    "validation.intervalMinSeconds": `Interval must be at least ${params?.min ?? ""} seconds.`,
-    "validation.addressRequired": "Address is required.",
-    "validation.invalidAddress": "Invalid Stellar address or contract ID.",
-    "validation.accountNotFound": "Account not found on network.",
-  };
-  return fallback[key] ?? key;
-};
+const ACCOUNT_NOT_FOUND_ERROR = "Account not found on network.";
 
 /**
  * validateStroopAmount - Validates a subscription amount entered as a decimal string.
@@ -71,32 +57,25 @@ const defaultTranslate = (key: string, params?: Record<string, string | number>)
  */
 export function validateStroopAmount(
   value: string,
-  maxStroops: bigint,
-  t: (key: string, params?: Record<string, string | number>) => string = defaultTranslate
+  maxStroops: bigint
 ): ValidationResult {
   const num = parseFloat(value);
   if (!value || isNaN(num) || num <= 0) {
-    return { valid: false, error: t("validation.amountGreaterThanZero") };
+    return { valid: false, error: "Amount must be greater than 0." };
   }
 
   const result: StroopValidationResult = validateStroopAmountCore(value, "XLM", maxStroops);
   if (result.error !== null) {
     if (result.error.toLowerCase().includes("at most")) {
-      return {
-        valid: false,
-        error: t("validation.amountExceedsMax", { max: maxStroops.toString() }),
-      };
+      return { valid: false, error: `Amount exceeds maximum of ${maxStroops} stroops.` };
     }
     return { valid: false, error: result.error };
   }
   if (result.stroops === null) {
-    return { valid: false, error: t("validation.amountGreaterThanZero") };
+    return { valid: false, error: "Amount must be greater than 0." };
   }
   if (result.stroops > maxStroops) {
-    return {
-      valid: false,
-      error: t("validation.amountExceedsMax", { max: maxStroops.toString() }),
-    };
+    return { valid: false, error: `Amount exceeds maximum of ${maxStroops} stroops.` };
   }
   return { valid: true };
 }
@@ -108,19 +87,15 @@ export function validateStroopAmount(
  * @param minSeconds - Minimum allowed interval in seconds
  * @returns {ValidationResult} Validation outcome
  */
-export function validateInterval(
-  seconds: number,
-  minSeconds: number,
-  t: (key: string, params?: Record<string, string | number>) => string = defaultTranslate
-): ValidationResult {
+export function validateInterval(seconds: number, minSeconds: number): ValidationResult {
   if (!seconds || seconds <= 0) {
-    return { valid: false, error: t("validation.intervalGreaterThanZero") };
+    return { valid: false, error: "Interval must be greater than 0." };
   }
 
   if (seconds < minSeconds) {
     return {
       valid: false,
-      error: t("validation.intervalMinSeconds", { min: minSeconds }),
+      error: `Interval must be at least ${minSeconds} seconds.`,
     };
   }
 
@@ -145,16 +120,13 @@ export function validateInterval(
  * validateAddress("GABC..."); // { valid: true }
  * validateAddress("");        // { valid: false, error: "Address is required." }
  */
-export function validateAddress(
-  addr: string,
-  t: (key: string, params?: Record<string, string | number>) => string = defaultTranslate
-): ValidationResult {
+export function validateAddress(addr: string): ValidationResult {
   if (!addr) {
-    return { valid: false, error: t("validation.addressRequired") };
+    return { valid: false, error: "Address is required." };
   }
 
   if (!StrKey.isValidEd25519PublicKey(addr) && !StrKey.isValidContract(addr)) {
-    return { valid: false, error: t("validation.invalidAddress") };
+    return { valid: false, error: "Invalid Stellar address or contract ID." };
   }
 
   return { valid: true };
@@ -206,7 +178,6 @@ export function validateAddress(
  * cancelValidation();
  */
 export function useFormValidation(): UseFormValidationResult {
-  const { t } = useI18n();
   const [errors, setErrors] = useState<FormErrors>({});
   const [isValidating, setIsValidating] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -214,37 +185,32 @@ export function useFormValidation(): UseFormValidationResult {
   const validate = useCallback((fields: FormFields): boolean => {
     const next: FormErrors = {};
 
-    const addressResult = validateAddress(fields.merchant, t);
+    const addressResult = validateAddress(fields.merchant);
     if (!addressResult.valid) {
       next.merchant = addressResult.error;
     }
 
-    const tokenAddressResult = validateAddress(fields.tokenAddress, t);
+    const tokenAddressResult = validateAddress(fields.tokenAddress);
     if (!tokenAddressResult.valid) {
       next.tokenAddress = tokenAddressResult.error;
     }
 
     const amountResult = validateStroopAmount(
       fields.amount,
-      CONTRACT_LIMITS.MAX_SUBSCRIPTION_AMOUNT,
-      t
+      CONTRACT_LIMITS.MAX_SUBSCRIPTION_AMOUNT
     );
     if (!amountResult.valid) {
       next.amount = amountResult.error;
     }
 
-    const intervalResult = validateInterval(
-      fields.interval,
-      CONTRACT_LIMITS.MIN_INTERVAL_SECONDS,
-      t
-    );
+    const intervalResult = validateInterval(fields.interval, CONTRACT_LIMITS.MIN_INTERVAL_SECONDS);
     if (!intervalResult.valid) {
       next.interval = intervalResult.error;
     }
 
     setErrors(next);
     return Object.keys(next).length === 0;
-  }, [t]);
+  }, []);
 
   const cancelValidation = useCallback(() => {
     abortControllerRef.current?.abort();
@@ -281,7 +247,7 @@ export function useFormValidation(): UseFormValidationResult {
 
         // Clear merchant error if we previously set it.
         setErrors((prev: FormErrors) => {
-          if (prev.merchant === t(ACCOUNT_NOT_FOUND_ERROR_KEY)) {
+          if (prev.merchant === ACCOUNT_NOT_FOUND_ERROR) {
             const rest = { ...prev };
             delete rest.merchant;
             return rest;
@@ -297,7 +263,7 @@ export function useFormValidation(): UseFormValidationResult {
 
         setErrors((prev: FormErrors) => ({
           ...prev,
-          merchant: t(ACCOUNT_NOT_FOUND_ERROR_KEY),
+          merchant: ACCOUNT_NOT_FOUND_ERROR,
         }));
 
         return false;
@@ -310,7 +276,7 @@ export function useFormValidation(): UseFormValidationResult {
         }
       }
     },
-    [validate, t]
+    [validate]
   );
 
   useEffect(() => {

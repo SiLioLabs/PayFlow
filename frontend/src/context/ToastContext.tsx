@@ -10,7 +10,6 @@ import React, {
 } from "react";
 import type { Toast, ToastVariant, Notification } from "../hooks/useToast";
 import { useLocalStorage } from "../hooks/useLocalStorage";
-import { useI18n } from "../i18n";
 
 export type NotificationPreferences = Record<ToastVariant, boolean>;
 
@@ -39,15 +38,13 @@ const ToastContext = createContext<ToastContextValue | null>(null);
 
 export function useToastContext(): ToastContextValue {
   const context = useContext(ToastContext);
-  const { t } = useI18n();
   if (!context) {
-    throw new Error(t("common.toast.providerRequired"));
+    throw new Error("useToastContext must be used within a ToastProvider");
   }
   return context;
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const { t } = useI18n();
   const [storedPreferences, persistPreferences] = useLocalStorage<NotificationPreferences>(
     NOTIFICATION_PREFERENCES_KEY,
     DEFAULT_NOTIFICATION_PREFERENCES
@@ -242,15 +239,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           const overflow = updated.length - 50;
           updated = updated.slice(0, 50);
           const last = updated[updated.length - 1];
-          const olderNotificationMarker = t("common.toast.olderNotificationMarker");
-          if (!last.message.includes(olderNotificationMarker)) {
-            const count = overflow + 1;
+          if (!last.message.includes("older notification")) {
             updated[updated.length - 1] = {
               id: last.id,
-              message:
-                count === 1
-                  ? t("common.toast.olderNotificationCleared", { count })
-                  : t("common.toast.olderNotificationsCleared", { count }),
+              message: `${overflow + 1} older notification${overflow + 1 !== 1 ? "s" : ""} cleared`,
               variant: "info",
               timestamp: last.timestamp,
               read: true,
@@ -266,7 +258,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         return updated;
       });
     },
-    [notificationPreferences, startTimer, t]
+    [notificationPreferences, startTimer]
   );
 
   const markAllRead = useCallback(() => {

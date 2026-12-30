@@ -19,7 +19,6 @@
  */
 
 import { StrKey } from "@stellar/stellar-sdk";
-import { t } from "../i18n";
 
 // ── Persistence key ───────────────────────────────────────────────────────────
 
@@ -79,13 +78,13 @@ export function validateAddressBookEntry(
   address: string
 ): { valid: true } | { valid: false; error: string } {
   if (!name.trim()) {
-    return { valid: false, error: t("validation.address.nameRequired") };
+    return { valid: false, error: "Name is required." };
   }
   if (!address.trim()) {
-    return { valid: false, error: t("validation.address.addressRequired") };
+    return { valid: false, error: "Address is required." };
   }
   if (!isValidEd25519Address(address.trim())) {
-    return { valid: false, error: t("validation.address.invalidStellarAddress") };
+    return { valid: false, error: "Invalid Stellar address." };
   }
   return { valid: true };
 }

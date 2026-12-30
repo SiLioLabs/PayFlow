@@ -20,7 +20,6 @@ import { useTransaction } from "../hooks/useTransaction";
 import { useToast } from "../hooks/useToast";
 import { friendlyError } from "../utils/errors";
 import { stroopsToXlm } from "../utils/format";
-import { useI18n } from "../i18n";
 import Spinner from "./Spinner";
 import ConfirmModal from "./ConfirmModal";
 import ToastContainer from "./Toast";
@@ -75,7 +74,6 @@ export default function SubscriberRecoveryPanel({
   const archivedFromError = subscriptionError != null ? isArchivedError(subscriptionError) : false;
   const archived = isArchivedProp ?? archivedFromError;
 
-  const { t } = useI18n();
   const tx = useTransaction();
   const { toasts, addToast, removeToast, pauseToast, resumeToast } = useToast();
 
@@ -118,13 +116,13 @@ export default function SubscriberRecoveryPanel({
         const xdr = await buildExtendSubscriptionTtlTx(userKey, target);
         return onSign(xdr);
       });
-      addToast(t("cards.recovery.restoreSuccessToast"), "success");
+      addToast("Subscription restored successfully.", "success");
       onRestored?.();
     } catch (e: unknown) {
       const msg = friendlyError(e instanceof Error ? e.message : String(e));
-      addToast(t("cards.recovery.restoreFailedToast", { message: msg }), "error");
+      addToast(`Restore failed: ${msg}`, "error");
     }
-  }, [t, tx, userKey, target, onSign, onRestored, addToast]);
+  }, [tx, userKey, target, onSign, onRestored, addToast]);
 
   // Only render when there is an archived state to handle
   if (!archived) return null;
@@ -151,22 +149,23 @@ export default function SubscriberRecoveryPanel({
       </div>
 
       <h3 id="ttl-repair-heading" className="subscription-repair-panel__title">
-        {t("cards.recovery.title")}
+        Subscription Archived
       </h3>
 
       <p className="subscription-repair-panel__description">
-        {t("cards.recovery.description")}
+        Your subscription data has been archived by the Stellar network. This happens when an
+        on-chain storage entry is not accessed for an extended period — the data still exists but
+        must be restored before it can be used again.
       </p>
 
       {/* ── Owner vs. observer ── */}
       {!isOwner && (
-        <div
-          className="network-warning"
-          role="alert"
-          aria-label={t("cards.recovery.ownershipNoticeAria")}
-        >
+        <div className="network-warning" role="alert" aria-label="Ownership notice">
           <span aria-hidden="true">⚠️</span>
-          <span>{t("cards.recovery.ownershipNotice")}</span>
+          <span>
+            You are viewing a subscription that belongs to a different address. Only the
+            subscription owner can initiate a restore.
+          </span>
         </div>
       )}
 
@@ -175,15 +174,17 @@ export default function SubscriberRecoveryPanel({
         <div
           className="subscription-repair-panel__success"
           role="status"
-          aria-label={t("cards.recovery.restoreSuccessfulAria")}
+          aria-label="Restore successful"
           style={{ background: "var(--color-success-bg)", color: "var(--color-success-text)" }}
         >
-          <strong>{t("cards.recovery.restoredHeading")}</strong>
-          <p className="text-sm mb-0 mt-1">{t("cards.recovery.restoredBody")}</p>
+          <strong>✓ Subscription restored</strong>
+          <p className="text-sm mb-0 mt-1">
+            Your subscription data is active again. Refresh the page if the dashboard does not
+            update automatically.
+          </p>
           {tx.hash && (
             <p className="text-xs mt-1 text-muted">
-              {t("cards.recovery.transactionLabel")}{" "}
-              <code className="text-xs">{tx.hash.slice(0, 12)}…</code>
+              Transaction: <code className="text-xs">{tx.hash.slice(0, 12)}…</code>
             </p>
           )}
         </div>
@@ -195,24 +196,18 @@ export default function SubscriberRecoveryPanel({
           {/* Fee estimate */}
           <div
             className="subscription-repair-panel__fee"
-            aria-label={t("cards.recovery.estimatedCostAria", {
-              amount: stroopsToXlm(displayFee),
-            })}
+            aria-label={`Estimated restore cost: ${stroopsToXlm(displayFee)} XLM`}
           >
-            <span className="subscription-repair-panel__fee-label">
-              {t("cards.recovery.estimatedCostLabel")}
-            </span>
+            <span className="subscription-repair-panel__fee-label">Estimated cost</span>
             {feeLoading ? (
               <span className="subscription-repair-panel__fee-value">
                 <Spinner size="sm" />
-                <span className="sr-only">{t("cards.recovery.calculatingFee")}</span>
+                <span className="sr-only">Calculating fee…</span>
               </span>
             ) : (
               <span className="subscription-repair-panel__fee-value">
                 ≈ {stroopsToXlm(displayFee)} XLM
-                <span className="text-muted text-xs ml-1">
-                  {t("cards.recovery.networkFee")}
-                </span>
+                <span className="text-muted text-xs ml-1">(network fee)</span>
               </span>
             )}
           </div>
@@ -222,7 +217,7 @@ export default function SubscriberRecoveryPanel({
             <div
               className="subscription-repair-panel__error"
               role="alert"
-              aria-label={t("cards.recovery.restoreErrorAria")}
+              aria-label="Restore error"
             >
               <span aria-hidden="true">✕</span>
               <span>{friendlyError(tx.error)}</span>
@@ -236,22 +231,22 @@ export default function SubscriberRecoveryPanel({
             onClick={() => setShowConfirm(true)}
             disabled={!isOwner || isPending}
             aria-disabled={!isOwner || isPending}
-            aria-label={t("cards.recovery.restoreButtonAria")}
+            aria-label="Restore subscription"
             aria-busy={isPending}
           >
             {isPending ? (
               <span className="flex gap-2 items-center">
                 <Spinner size="sm" />
-                {t("cards.recovery.restoring")}
+                Restoring…
               </span>
             ) : (
-              t("cards.recovery.restoreButton")
+              "Restore Subscription"
             )}
           </button>
 
           {!isOwner && (
             <p className="text-sm text-muted mt-2" role="note">
-              {t("cards.recovery.ownerOnlyNote")}
+              Only the subscription owner can restore this entry.
             </p>
           )}
         </div>
@@ -259,23 +254,29 @@ export default function SubscriberRecoveryPanel({
 
       {/* ── Help text ── */}
       <details className="subscription-repair-panel__details mt-4">
-        <summary className="text-sm font-medium cursor-pointer">
-          {t("cards.recovery.whyHeading")}
-        </summary>
+        <summary className="text-sm font-medium cursor-pointer">Why does this happen?</summary>
         <div className="text-sm text-muted mt-2">
-          <p>{t("cards.recovery.whyBody1")}</p>
-          <p className="mt-2">{t("cards.recovery.whyBody2")}</p>
-          <p className="mt-2">{t("cards.recovery.whyBody3")}</p>
+          <p>
+            The Stellar network enforces a time-to-live (TTL) on persistent contract storage. If
+            your subscription entry is not accessed for a long time, the network marks it as
+            archived to reclaim ledger space.
+          </p>
+          <p className="mt-2">
+            Restoring the entry pays a small network fee to extend its TTL. Your subscription
+            settings (amount, merchant, interval) are preserved exactly as they were.
+          </p>
+          <p className="mt-2">
+            If the contract itself is archived (not just your subscription), contact the service
+            operator — that requires a separate restore step that only the contract admin can
+            perform.
+          </p>
         </div>
       </details>
 
       {/* ── Confirmation modal ── */}
       {showConfirm && (
         <ConfirmModal
-          message={t("cards.recovery.confirmMessage", {
-            address: `${target.slice(0, 8)}…${target.slice(-6)}`,
-            amount: stroopsToXlm(displayFee),
-          })}
+          message={`Restore archived subscription for ${target.slice(0, 8)}…${target.slice(-6)}? This submits an on-chain transaction (≈ ${stroopsToXlm(displayFee)} XLM).`}
           onConfirm={handleRestore}
           onCancel={() => setShowConfirm(false)}
         />

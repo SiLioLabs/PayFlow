@@ -11,7 +11,6 @@ import Spinner from "../Spinner";
 import ToastContainer from "../Toast";
 import { AdminAddressListSkeleton } from "../Skeleton";
 import { CONTRACT_LIMITS } from "../../constants";
-import { useI18n } from "../../i18n";
 
 /**
  * Contract hard limit per `whitelist_batch_add` / `whitelist_batch_remove` call.
@@ -54,7 +53,6 @@ interface Props {
  * and a monotonic sequence counter. Results from superseded calls are dropped.
  */
 export default function BatchWhitelistPanel({ adminKey, onSign, isAdmin, onInit }: Props) {
-  const { t } = useI18n();
   const { toasts, addToast, removeToast, pauseToast, resumeToast } = useToast();
   const tx = useTransaction();
 
@@ -123,7 +121,7 @@ export default function BatchWhitelistPanel({ adminKey, onSign, isAdmin, onInit 
     setShowConfirm(false);
 
     const builder = action === "add" ? buildWhitelistBatchAddTx : buildWhitelistBatchRemoveTx;
-    const verb = action === "add" ? t("admin.batchWhitelist.added") : t("admin.batchWhitelist.removed");
+    const verb = action === "add" ? "Added" : "Removed";
 
     try {
       for (let i = 0; i < chunks.length; i++) {
@@ -140,39 +138,23 @@ export default function BatchWhitelistPanel({ adminKey, onSign, isAdmin, onInit 
         );
       }
       addToast(
-        t("admin.batchWhitelist.successToast", {
-          verb,
-          count: valid.length,
-          plural: valid.length !== 1 ? "s" : "",
-        }),
+        `${verb} ${valid.length} merchant${valid.length !== 1 ? "s" : ""} successfully.`,
         "success"
       );
       setRawInput("");
     } catch (e: unknown) {
       addToast(
-        t("admin.batchWhitelist.failureToast", {
-          error: friendlyError(e instanceof Error ? e.message : String(e)),
-        }),
+        `Whitelist operation failed: ${friendlyError(e instanceof Error ? e.message : String(e))}`,
         "error"
       );
     }
   }
 
-  const verbLabel = action === "add" ? t("admin.batchWhitelist.addTo") : t("admin.batchWhitelist.removeFrom");
+  const verbLabel = action === "add" ? "add to" : "remove from";
   const confirmMessage =
     txCount > 1
-      ? t("admin.batchWhitelist.confirmMulti", {
-          action: action === "add" ? t("admin.batchWhitelist.add") : t("admin.batchWhitelist.remove"),
-          count: valid.length,
-          direction: action === "add" ? t("admin.batchWhitelist.to") : t("admin.batchWhitelist.from"),
-          txCount,
-        })
-      : t("admin.batchWhitelist.confirmSingle", {
-          action: action === "add" ? t("admin.batchWhitelist.add") : t("admin.batchWhitelist.remove"),
-          count: valid.length,
-          plural: valid.length !== 1 ? "s" : "",
-          verbLabel,
-        });
+      ? `${action === "add" ? "Add" : "Remove"} ${valid.length} merchants ${action === "add" ? "to" : "from"} the whitelist across ${txCount} transactions?`
+      : `${action === "add" ? "Add" : "Remove"} ${valid.length} merchant${valid.length !== 1 ? "s" : ""} ${verbLabel} the whitelist?`;
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
@@ -191,17 +173,18 @@ export default function BatchWhitelistPanel({ adminKey, onSign, isAdmin, onInit 
 
       <header className="mb-3">
         <h4 id="batch-whitelist-heading" className="text-base font-semibold">
-          {t("admin.batchWhitelist.heading")}
+          Batch Whitelist Management
         </h4>
         <p className="text-sm text-muted">
-          {t("admin.batchWhitelist.description", { max: MAX_WHITELIST_BATCH })}
+          Add or remove multiple merchant addresses from the whitelist. Lists longer than{" "}
+          {MAX_WHITELIST_BATCH} addresses are split automatically.
         </p>
       </header>
 
       {!isAdmin && (
         <div className="network-warning mb-3" role="alert">
           <span>🔒</span>
-          <span>{t("admin.batchWhitelist.adminRequired")}</span>
+          <span>Admin access required to modify the whitelist.</span>
         </div>
       )}
 
@@ -217,14 +200,14 @@ export default function BatchWhitelistPanel({ adminKey, onSign, isAdmin, onInit 
           style={{ borderColor: "var(--color-danger)" }}
         >
           <p className="text-sm text-error mb-2">
-            {t("admin.batchWhitelist.loadFailed", { error: initError ?? "" })}
+            Failed to load panel: {initError}
           </p>
           <button
             type="button"
             className="btn-secondary"
             onClick={runInit}
           >
-            {t("admin.batchWhitelist.retry")}
+            Retry
           </button>
         </div>
       )}
@@ -235,7 +218,7 @@ export default function BatchWhitelistPanel({ adminKey, onSign, isAdmin, onInit 
           {/* Action selector */}
           <div className="form-group mb-3" role="group" aria-labelledby="whitelist-action-label">
             <span id="whitelist-action-label" className="form-label">
-              {t("admin.batchWhitelist.action")}
+              Action
             </span>
             <div className="flex gap-3 mt-1">
               <label className="flex gap-2 items-center" style={{ cursor: "pointer" }}>
@@ -247,7 +230,7 @@ export default function BatchWhitelistPanel({ adminKey, onSign, isAdmin, onInit 
                   onChange={() => setAction("add")}
                   disabled={!isAdmin || tx.status === "pending"}
                 />
-                <span>{t("admin.batchWhitelist.addMerchants")}</span>
+                <span>Add merchants</span>
               </label>
               <label className="flex gap-2 items-center" style={{ cursor: "pointer" }}>
                 <input
@@ -258,13 +241,13 @@ export default function BatchWhitelistPanel({ adminKey, onSign, isAdmin, onInit 
                   onChange={() => setAction("remove")}
                   disabled={!isAdmin || tx.status === "pending"}
                 />
-                <span>{t("admin.batchWhitelist.removeMerchants")}</span>
+                <span>Remove merchants</span>
               </label>
             </div>
           </div>
 
           <AddressListInput
-            label={t("admin.batchWhitelist.merchantAddresses")}
+            label="Merchant addresses"
             value={rawInput}
             onChange={setRawInput}
             disabled={!isAdmin || tx.status === "pending"}
@@ -277,7 +260,7 @@ export default function BatchWhitelistPanel({ adminKey, onSign, isAdmin, onInit 
               data-testid="batch-whitelist-empty"
               aria-live="polite"
             >
-              {t("admin.batchWhitelist.emptyHint")}
+              Enter merchant addresses above to begin.
             </p>
           )}
 
@@ -291,19 +274,12 @@ export default function BatchWhitelistPanel({ adminKey, onSign, isAdmin, onInit 
               role="status"
               aria-live="polite"
             >
-              <strong>{t("admin.batchWhitelist.previewLabel")}</strong>{" "}
-              {t("admin.batchWhitelist.previewSummary", {
-                count: valid.length,
-                plural: valid.length !== 1 ? "s" : "",
-                direction:
-                  action === "add"
-                    ? t("admin.batchWhitelist.addedTo")
-                    : t("admin.batchWhitelist.removedFrom"),
-              })}
+              <strong>Preview:</strong> {valid.length} merchant{valid.length !== 1 ? "s" : ""} will
+              be {action === "add" ? "added to" : "removed from"} the whitelist
               {txCount > 1 && (
                 <span>
                   {" "}
-                  {t("admin.batchWhitelist.previewInTransactions", { txCount })}
+                  in <strong>{txCount} transactions</strong>
                 </span>
               )}
               .
@@ -317,19 +293,17 @@ export default function BatchWhitelistPanel({ adminKey, onSign, isAdmin, onInit 
             disabled={!canSubmit}
             aria-disabled={!canSubmit}
             aria-busy={tx.status === "pending"}
-            title={!isAdmin ? t("admin.batchWhitelist.adminAccessRequired") : undefined}
+            title={!isAdmin ? "Admin access required" : undefined}
           >
             {tx.status === "pending" ? (
               <span className="flex gap-2 items-center">
                 <Spinner size="sm" />
-                {action === "add"
-                  ? t("admin.batchWhitelist.adding")
-                  : t("admin.batchWhitelist.removing")}
+                {action === "add" ? "Adding…" : "Removing…"}
               </span>
             ) : action === "add" ? (
-              t("admin.batchWhitelist.addToWhitelist")
+              "Add to whitelist"
             ) : (
-              t("admin.batchWhitelist.removeFromWhitelist")
+              "Remove from whitelist"
             )}
           </button>
 

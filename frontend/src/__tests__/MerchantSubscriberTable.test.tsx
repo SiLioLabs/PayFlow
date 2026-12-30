@@ -17,13 +17,7 @@ const { buildCancelAndRefundTxMock } = vi.hoisted(() => ({
 
 vi.mock("../stellar", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../stellar")>();
-  return {
-    ...actual,
-    buildCancelAndRefundTx: buildCancelAndRefundTxMock,
-    // Trial ends are fetched for rows when a merchant wallet is connected;
-    // stubbed so tests never reach the network. null = "no active trial".
-    getTrialEnd: vi.fn().mockResolvedValue(null),
-  };
+  return { ...actual, buildCancelAndRefundTx: buildCancelAndRefundTxMock };
 });
 
 // ── Test data ──────────────────────────────────────────────────────────────────

@@ -4,7 +4,6 @@ import { useToast } from "../hooks/useToast";
 import ToastContainer from "./Toast";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import { useAmountDisplay } from "../hooks/useAmountDisplay";
-import { useI18n } from "../i18n";
 import StroopInput from "./StroopInput";
 
 interface Props {
@@ -22,7 +21,6 @@ export default function DailyLimitModal({ userKey, onSign, onClose, onSuccess, a
   const [error, setError] = useState<string | null>(null);
   const { toasts, addToast, removeToast, pauseToast, resumeToast } = useToast();
   const { displayCurrentAmount } = useAmountDisplay();
-  const { t } = useI18n();
   const modalRef = useRef<HTMLDivElement>(null);
 
   useFocusTrap(modalRef, true, onClose);
@@ -51,23 +49,23 @@ export default function DailyLimitModal({ userKey, onSign, onClose, onSuccess, a
   async function handleSubmit() {
     setError(null);
     if (amountStroops === null) {
-      setError(t("cards.dailyLimit.invalidAmount"));
+      setError("Please enter a valid daily spending limit.");
       return;
     }
 
     setSubmitting(true);
-    announce(t("cards.dailyLimit.submittingAnnouncement"));
+    announce("Submitting daily limit transaction");
 
     try {
       const xdr = await buildSetDailyLimitTx(userKey, amountStroops);
       const hash = await onSign(xdr);
-      addToast(t("cards.dailyLimit.updatedToast", { hash: hash.slice(0, 12) }), "success");
-      announce(t("cards.dailyLimit.updatedAnnouncement"));
+      addToast(`Daily limit updated! tx: ${hash.slice(0, 12)}…`, "success");
+      announce("Daily spending limit updated");
       onSuccess();
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : t("cards.dailyLimit.failedError");
+      const message = e instanceof Error ? e.message : "Failed to set daily limit.";
       setError(message);
-      addToast(t("cards.dailyLimit.errorToast", { message }), "error");
+      addToast(`Error: ${message}`, "error");
       announce(message);
     } finally {
       setSubmitting(false);
@@ -84,17 +82,19 @@ export default function DailyLimitModal({ userKey, onSign, onClose, onSuccess, a
         aria-modal="true"
         aria-labelledby="daily-limit-title"
       >
-        <h3 id="daily-limit-title">{t("cards.dailyLimit.title")}</h3>
-        <p>{t("cards.dailyLimit.description")}</p>
+        <h3 id="daily-limit-title">Daily Spending Limit</h3>
+        <p>
+          Set a daily cap for pay-per-use charges. This limit helps you control how much you can
+          spend in a single day.
+        </p>
         {currentLimit !== null && (
           <p>
-            {t("cards.dailyLimit.currentLimit")}{" "}
-            <strong>{displayCurrentAmount(currentLimit)}</strong>
+            Current limit: <strong>{displayCurrentAmount(currentLimit)}</strong>
           </p>
         )}
         <StroopInput
           id="daily-limit-amount"
-          label={t("cards.dailyLimit.inputLabel")}
+          label="Daily limit"
           onChange={handleAmountChange}
           disabled={submitting}
           initialValue={currentLimit !== null ? currentLimit : undefined}
@@ -108,10 +108,10 @@ export default function DailyLimitModal({ userKey, onSign, onClose, onSuccess, a
         )}
         <div className="modal-actions">
           <button className="btn-secondary" onClick={onClose} disabled={submitting}>
-            {t("cards.dailyLimit.cancel")}
+            Cancel
           </button>
           <button className="btn-primary" onClick={handleSubmit} disabled={submitting}>
-            {submitting ? t("cards.dailyLimit.saving") : t("cards.dailyLimit.save")}
+            {submitting ? "Saving…" : "Save limit"}
           </button>
         </div>
 

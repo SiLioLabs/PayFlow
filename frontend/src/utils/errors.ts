@@ -4,42 +4,63 @@
  * Plain-language Q&A for these messages: `docs/FAQ.md`
  * (every code below is reachable from an FAQ answer).
  *
- * CANONICAL SOURCE: `contract/src/errors.rs` — the `ContractError` enum is the
- * wire contract for every numeric code below. This map derives from it and is
+ * CANONICAL SOURCE: `contract/src/errors.rs` — `ContractError` and
+ * `ContractErrorExt` together are the wire contract for every numeric code
+ * below. This map derives from them and is
  * checked against it: `src/utils/errors.test.ts` parses `errors.rs` at test
  * time and fails if a code is missing here, duplicated here, or mapped to two
  * different messages. Change a variant there and that test fails here.
  *
- * Conformance table (code → `ContractError` variant):
+ * Conformance table (code → `ContractError` / `ContractErrorExt` variant):
  *
- *    1 AlreadyInitialized              26 InvalidFeeCollector          51 TrialAlreadyUsed
- *    2 AmountMustBePositive            27 InvalidPauseExpiry          52 MigrationIncomplete
- *    3 IntervalMustBePositive          28 GlobalVolumeExceeded        53 InvalidKeeperTipBps
- *    4 NoSubscriptionFound             29 InvalidBatchSize            54 InvalidAdminAddress
- *    5 SubscriptionInactive            30 ContractPausedError (dep.)  55 InvalidMerchantFeeBps
- *    6 IntervalNotElapsed              31 Reserved31 (reserved)       56 SubscriptionIdAlreadyExists
- *    7 NotInitialized                  32 InvalidRecipient            57 Unauthorized
- *    8 InsufficientAllowance           33 InvalidVolumeCap            58 NonceAlreadyUsed
- *    9 GracePeriodElapsed              34 InvalidFeeBounds            59 InvalidOperatorAddress
- *   10 MerchantNotWhitelisted          35 FeeOutOfBoundsAtCommit      60 PauseExceedsMaxDuration
- *   11 SelfReferral                    36 ArithmeticOverflow          61 InvalidEndCondition
- *   12 InvalidTokenAddress             37 Reserved37 (deprecated)     62 PlanNotFound
- *   13 InvalidFeeBps                   38 RefundMerchantMismatch      63 PlanAlreadyExists
- *   14 MetadataLabelTooLong            39 RefundAmountMustBePositive  64 PlanDeprecated
- *   15 AmountExceedsMaximum            40 InsufficientMerchantBalance 65 MerchantNameTooLong
- *   16 SubscriptionNotActive           41 CannotClearActiveSubscriber 66 MerchantMetadataHashTooLong
- *   17 SubscriptionPaused              42 SchemaMigrationRequired     67 AdditionalSubscriptionLimitReached
- *   18 ContractPaused                  43 ResumeGraceLapsed           68 AmountBelowMinimum
- *   19 IntervalTooShort                44 AdminAlreadySet             69 PendingProposalExpired
- *   20 BatchTooLarge                   45 NoPendingAdmin              70 PauseReasonTooLong
- *   21 ZeroBalanceAvailable            46 IntervalExceedsMaximum      71 ReferralRewardAlreadyWithdrawn
- *   22 MerchantFrozen                  47 FreezeReasonTooLong         72 InvalidGracePeriodBounds
- *   23 NoPendingProposal               48 TrialExtensionExceedsMaximum 73 MerchantGracePeriodOutOfBounds
- *   24 SubscriptionAlreadyActive       49 SkipCooldownActive
- *   25 DailyLimitExceeded              50 NoLastChargeToRefund
+ *    1 AlreadyInitialized              17 SubscriptionPaused         33 InvalidVolumeCap
+ *    2 AmountMustBePositive           18 ContractPaused             34 InvalidFeeBounds
+ *    3 IntervalMustBePositive         19 IntervalTooShort           35 FeeOutOfBoundsAtCommit
+ *    4 NoSubscriptionFound            20 BatchTooLarge              36 ArithmeticOverflow
+ *    5 SubscriptionInactive            21 ZeroBalanceAvailable       37 Reserved37 (reserved)
+ *    6 IntervalNotElapsed             22 MerchantFrozen             38 RefundMerchantMismatch
+ *    7 NotInitialized                 23 NoPendingProposal          39 RefundAmountMustBePositive
+ *    8 InsufficientAllowance          24 SubscriptionAlreadyActive  40 InsufficientMerchantBalance
+ *    9 GracePeriodElapsed             25 DailyLimitExceeded         41 CannotClearActiveSubscriber
+ *   10 MerchantNotWhitelisted         26 InvalidFeeCollector        42 SchemaMigrationRequired
+ *   11 SelfReferral                   27 InvalidPauseExpiry         43 ResumeGraceLapsed
+ *   12 InvalidTokenAddress            28 GlobalVolumeExceeded       44 AdminAlreadySet
+ *   13 InvalidFeeBps                  29 InvalidBatchSize           45 NoPendingAdmin
+ *   14 MetadataLabelTooLong           30 ContractPausedError (dep.) 46 IntervalExceedsMaximum
+ *   15 AmountExceedsMaximum           31 Reserved31 (reserved)      47 FreezeReasonTooLong
+ *   16 SubscriptionNotActive          32 InvalidRecipient           48 TrialExtensionExceedsMaximum
+ *   49 SkipCooldownActive              50 NoLastChargeToRefund       54 InvalidAdminAddress (base)
+ *   51 TrialAlreadyUsed (Ext)          52 MigrationIncomplete (Ext)  53 InvalidKeeperTipBps (Ext)
+ *   55 InvalidMerchantFeeBps (Ext)     56 SubscriptionIdAlreadyExists (Ext) 57 Unauthorized (Ext)
+ *   58 NonceAlreadyUsed (Ext)          59 InvalidOperatorAddress (Ext) 60 PauseExceedsMaxDuration (Ext)
+ *   61 InvalidEndCondition (Ext)
+ *   14 MetadataLabelTooLong           30 ContractPausedError (dep.) 31 Reserved31 (reserved)
+ *   15 AmountExceedsMaximum           32 InvalidRecipient
+ *   16 SubscriptionNotActive          —
+ *   46 IntervalExceedsMaximum
+ *   47 FreezeReasonTooLong
+ *   48 TrialExtensionExceedsMaximum
+ *   54 SkipCooldownActive
+ *   50 NoLastChargeToRefund
+ *   53 MigrationIncomplete
+ *   51 TrialAlreadyUsed
+ *   52 MigrationIncomplete
+ *   53 InvalidKeeperTipBps
+ *   54 InvalidAdminAddress
+ *   48 MigrationIncomplete
+ *   49 InvalidKeeperTipBps
+ *   52 InvalidAdminAddress
+ *   53 MigrationIncomplete            (ContractErrorExt)
+ *   54 InvalidKeeperTipBps            (ContractErrorExt)
+ *   55 InvalidMerchantFeeBps          (ContractErrorExt)
+ *   56 PauseExceedsMaxDuration        (ContractErrorExt)
+ *   57 InvalidEndCondition            (ContractErrorExt)
  *
- * Codes 51, 53 and 55+ live in the `ContractErrorExt` enum because Soroban caps
- * an exported error enum at 50 cases; the numbering is one shared catalog.
+ * Codes 1–50 and 54 are `ContractError`; codes 51–53 and 55+ are
+ * `ContractErrorExt` because Soroban SDK 30 caps an exported error enum at 50
+ * cases. Numbering is one shared catalog: a client generated from one enum
+ * will not recognise a code owned by the other, so decode by numeric code.
+ * See docs/ERROR-CODES.md for the split and the wire-compatibility notes.
  *
  * Codes 30, 31 and 37 (deprecated / reserved) are documented
  * and mapped, not dropped — see the inline notes at those codes below.
@@ -85,6 +106,8 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   // Code 30 `ContractPausedError` — DEPRECATED alias of ContractPaused (18).
   // Documented, not dropped: a contract deployed before the alias was retired
   // can still emit it, and an unmapped code falls through to the raw panic text.
+  // It previously carried two further messages ("Service temporarily
+  // unavailable." and the admin-pause text) under different key casings.
   "error(contract, #30)": "Payments are temporarily paused by the contract administrator.",
   // Code 31 `Reserved31` — reserved gap in the catalog, never emitted.
   "error(contract, #31)": "This error code is reserved and is not used by the current contract.",
@@ -120,42 +143,25 @@ export const CONTRACT_ERRORS: Record<string, string> = {
   "error(contract, #53)": "Keeper tip must be at most 5000 bps (half of the protocol fee).",
   // 54 `InvalidAdminAddress` — admin transfer target is the current admin or this contract.
   "error(contract, #54)": "Choose an admin address different from the current admin and contract.",
-  // 55 `InvalidMerchantFeeBps` — merchant override outside the configured protocol bounds.
   "error(contract, #55)": "Merchant fee must be within the configured protocol fee bounds.",
-  // 56 `SubscriptionIdAlreadyExists` — the next allocated subscription ID is taken.
   "error(contract, #56)": "Subscription ID is already in use.",
-  // 57 `Unauthorized` — the named actor is neither the operator nor the admin.
   "error(contract, #57)": "This action requires the contract admin or operator.",
-  // 58 `NonceAlreadyUsed` — pay_per_use_with_nonce replayed a (user, nonce) pair.
   "error(contract, #58)": "This nonce has already been used.",
-  // 59 `InvalidOperatorAddress` — operator cannot be the contract address.
   "error(contract, #59)": "Operator cannot be the contract address.",
-  // 60 `PauseExceedsMaxDuration` — pause beyond the admin-configured cap.
   "error(contract, #60)": "Pause length exceeds the maximum the admin has configured.",
-  // 61 `InvalidEndCondition` — max_cycles = 0 or end_at not in the future.
   "error(contract, #61)": "Subscription end conditions must allow at least one future charge.",
-  // 62–64 `ContractErrorExt` — merchant-defined plans (issue #1600).
-  "error(contract, #62)": "This subscription plan was not found.",
-  "error(contract, #63)": "This plan ID is already used by this merchant.",
-  "error(contract, #64)": "This subscription plan is no longer available to new subscribers.",
-  // 65 `MerchantNameTooLong` — merchant profile name exceeds 64 bytes.
-  "error(contract, #65)": "Merchant name must be 64 bytes or fewer.",
-  // 66 `MerchantMetadataHashTooLong` — merchant profile metadata hash exceeds 128 bytes.
-  "error(contract, #66)": "Merchant metadata hash must be 128 bytes or fewer.",
-  // 67 `AdditionalSubscriptionLimitReached` — per-user additional subscription cap reached.
-  "error(contract, #67)": "You have reached the maximum number of additional subscriptions for this account.",
-  // 68 `AmountBelowMinimum` — amount is below the configured contract minimum.
-  "error(contract, #68)": "Amount is below the contract's configured minimum.",
-  // 69 `PendingProposalExpired` — commit_fee after the fee proposal TTL elapsed.
-  "error(contract, #69)": "The pending fee proposal expired; propose it again and commit promptly.",
-  // 70 `PauseReasonTooLong` — pause reason exceeds MAX_PAUSE_REASON_BYTES (128).
-  "error(contract, #70)": "Pause reason must be 128 bytes or fewer.",
-  // 71 `ReferralRewardAlreadyWithdrawn` — the by-ID refund cannot reverse a paid reward.
-  "error(contract, #71)": "This charge cannot be refunded because its referral reward was already withdrawn.",
-  // 72 `InvalidGracePeriodBounds` — set_grace_period_bounds with min > max or max above u64::MAX / 2.
+  "error(contract, #62)": "That subscription plan does not exist for this merchant.",
+  "error(contract, #63)": "A plan with this ID already exists for this merchant.",
+  "error(contract, #64)": "This subscription plan has been deprecated and can no longer be used or changed.",
+  "error(contract, #65)": "The merchant display name is too long.",
+  "error(contract, #66)": "The merchant metadata hash is too long.",
+  "error(contract, #67)": "You have reached the maximum number of additional subscriptions.",
+  "error(contract, #68)": "The amount is below the minimum allowed by the contract.",
+  "error(contract, #69)": "The fee proposal has expired. Propose it again before committing.",
+  "error(contract, #70)": "The pause reason is too long.",
+  "error(contract, #71)": "The referral reward for this charge was already withdrawn, so it cannot be refunded.",
   "error(contract, #72)": "Grace period bounds are invalid: the minimum must not exceed the maximum.",
-  // 73 `MerchantGracePeriodOutOfBounds` — set_merchant_grace_period outside admin bounds.
-  "error(contract, #73)": "Merchant grace period must be within the configured bounds.",
+  "error(contract, #73)": "That grace period is outside the bounds configured by the admin.",
 
   // ── Bare-code aliases ──────────────────────────────────────────────────────
   // For transports that surface just the number ("#18", "ContractError #18").

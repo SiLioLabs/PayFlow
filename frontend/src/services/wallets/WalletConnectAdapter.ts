@@ -36,15 +36,7 @@ export class WalletConnectAdapter implements WalletAdapter {
         "WalletConnect provider not found. Open PayFlow in a WalletConnect-enabled mobile wallet."
       );
     }
-    try {
-      return await window.walletConnect.connect();
-    } catch (error) {
-      throw new Error(
-        `WalletConnect connection rejected: ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      );
-    }
+    return window.walletConnect.connect();
   }
 
   async disconnect(): Promise<void> {
@@ -54,25 +46,10 @@ export class WalletConnectAdapter implements WalletAdapter {
   }
 
   async signTransaction(xdr: string, networkPassphrase?: string): Promise<string> {
-    if (!window.walletConnect) {
-      throw new Error(
-        "WalletConnect provider not found. Open PayFlow in a WalletConnect-enabled mobile wallet."
-      );
-    }
-    const passphrase = networkPassphrase || DEFAULT_NETWORK_PASSPHRASE;
-    if (passphrase !== DEFAULT_NETWORK_PASSPHRASE) {
-      throw new Error(
-        `Network mismatch: WalletConnect expects "${DEFAULT_NETWORK_PASSPHRASE}" but received "${passphrase}".`
-      );
-    }
-    try {
-      return await window.walletConnect.signTransaction(xdr, passphrase);
-    } catch (error) {
-      throw new Error(
-        `WalletConnect signing rejected: ${
-          error instanceof Error ? error.message : String(error)
-        }`
-      );
-    }
+    if (!window.walletConnect) throw new Error("WalletConnect not available");
+    return window.walletConnect.signTransaction(
+      xdr,
+      networkPassphrase || DEFAULT_NETWORK_PASSPHRASE
+    );
   }
 }

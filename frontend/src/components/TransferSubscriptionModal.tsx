@@ -4,7 +4,6 @@ import { buildTransferSubscriptionTx } from "../stellar";
 import { friendlyError } from "../utils/errors";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import { useDirtyPreroute } from "../hooks/useDirtyPreroute";
-import { useI18n } from "../i18n";
 import AddressBook from "./AddressBook";
 
 interface Props {
@@ -14,17 +13,16 @@ interface Props {
   onSuccess: () => void;
 }
 
-const CHECKLIST_KEYS = [
-  "cards.transfer.checklist.verified",
-  "cards.transfer.checklist.recipientAuthorize",
-  "cards.transfer.checklist.irreversible",
+const CHECKLIST_ITEMS = [
+  "I have verified this address is correct and does not already have an active subscription.",
+  "I understand the recipient must also authorize this transfer in their own wallet.",
+  "I understand this action is irreversible and cannot be undone.",
 ] as const;
 
 export default function TransferSubscriptionModal({ userKey, onSign, onClose, onSuccess }: Props) {
-  const { t } = useI18n();
   const [targetAddress, setTargetAddress] = useState("");
   const [showAddressBook, setShowAddressBook] = useState(false);
-  const [checklist, setChecklist] = useState<boolean[]>(CHECKLIST_KEYS.map(() => false));
+  const [checklist, setChecklist] = useState<boolean[]>(CHECKLIST_ITEMS.map(() => false));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const modalRef = useRef<HTMLDivElement>(null);
@@ -46,10 +44,10 @@ export default function TransferSubscriptionModal({ userKey, onSign, onClose, on
 
   const addressError = useMemo(() => {
     if (trimmedTarget.length === 0) return null;
-    if (!isValidFormat) return t("cards.transfer.errors.invalidAddress");
-    if (isSelf) return t("cards.transfer.errors.selfTransfer");
+    if (!isValidFormat) return "Enter a valid Stellar address.";
+    if (isSelf) return "You cannot transfer a subscription to your own address.";
     return null;
-  }, [trimmedTarget, isValidFormat, isSelf, t]);
+  }, [trimmedTarget, isValidFormat, isSelf]);
 
   const allChecked = checklist.every(Boolean);
   const canConfirm = isValidFormat && !isSelf && allChecked && !submitting;
@@ -84,17 +82,20 @@ export default function TransferSubscriptionModal({ userKey, onSign, onClose, on
         aria-modal="true"
         aria-labelledby="transfer-subscription-title"
       >
-        <h3 id="transfer-subscription-title">{t("cards.transfer.title")}</h3>
-        <p>{t("cards.transfer.description")}</p>
+        <h3 id="transfer-subscription-title">Transfer Subscription Ownership</h3>
+        <p>
+          Move this subscription to a different Stellar address. Both you and the recipient must
+          authorize the transfer in your wallets.
+        </p>
 
         <div className="form-group">
           <label htmlFor="transfer-address-input" className="form-label">
-            {t("cards.transfer.targetAddressLabel")}
+            Target address
           </label>
           <input
             id="transfer-address-input"
             type="text"
-            placeholder={t("cards.transfer.targetAddressPlaceholder")}
+            placeholder="G… (Stellar address)"
             value={targetAddress}
             onChange={(e) => setTargetAddress(e.target.value)}
             disabled={submitting}
@@ -110,7 +111,7 @@ export default function TransferSubscriptionModal({ userKey, onSign, onClose, on
           disabled={submitting}
           data-testid="transfer-address-book-button"
         >
-          {t("cards.transfer.chooseFromAddressBook")}
+          Choose from Address Book
         </button>
         {addressError && (
           <p id="transfer-address-error" className="text-error" role="alert">
@@ -119,9 +120,9 @@ export default function TransferSubscriptionModal({ userKey, onSign, onClose, on
         )}
 
         <fieldset className="form-group">
-          <legend className="form-label">{t("cards.transfer.checklistLegend")}</legend>
-          {CHECKLIST_KEYS.map((key, index) => (
-            <label key={key} className="checklist-item">
+          <legend className="form-label">Before you continue, confirm the following</legend>
+          {CHECKLIST_ITEMS.map((item, index) => (
+            <label key={item} className="checklist-item">
               <input
                 type="checkbox"
                 checked={checklist[index]}
@@ -129,12 +130,15 @@ export default function TransferSubscriptionModal({ userKey, onSign, onClose, on
                 disabled={submitting}
                 data-testid={`transfer-checklist-item-${index}`}
               />
-              {t(key)}
+              {item}
             </label>
           ))}
         </fieldset>
 
-        <p className="text-sm text-muted">{t("cards.transfer.warning")}</p>
+        <p className="text-sm text-muted">
+          Warning: transferring ownership is irreversible. Once confirmed, this subscription can no
+          longer be managed from your wallet.
+        </p>
 
         {error && (
           <p className="text-error" role="alert">
@@ -149,7 +153,7 @@ export default function TransferSubscriptionModal({ userKey, onSign, onClose, on
             disabled={submitting}
             data-testid="transfer-cancel-button"
           >
-            {t("cards.transfer.cancel")}
+            Cancel
           </button>
           <button
             className="btn-danger"
@@ -157,7 +161,7 @@ export default function TransferSubscriptionModal({ userKey, onSign, onClose, on
             disabled={!canConfirm}
             data-testid="transfer-confirm-button"
           >
-            {submitting ? t("cards.transfer.transferring") : t("cards.transfer.confirm")}
+            {submitting ? "Transferring…" : "Confirm Transfer"}
           </button>
         </div>
       </div>

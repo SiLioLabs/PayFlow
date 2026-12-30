@@ -1,6 +1,5 @@
 import React from "react";
 import { friendlyError } from "../utils/errors";
-import { useI18n } from "../i18n";
 import {
   CHARGE_SIM_LABELS,
   ChargeSimResult,
@@ -42,7 +41,6 @@ export default function ErrorRecovery({
   health,
   simulateResult,
 }: ErrorRecoveryProps) {
-  const { t } = useI18n();
   const healthMessage = healthGuidanceMessage(health, simulateResult);
   if (!error && !healthMessage) return null;
 
@@ -85,40 +83,38 @@ export default function ErrorRecovery({
 
   if (allowanceIssue) {
     message = error
-      ? t("errors.recovery.allowanceTooLow")
+      ? "Your token allowance is too low to complete this charge."
       : (healthMessage as string);
     if (onIncreaseAllowance) {
       action = (
         <button className="btn-primary" onClick={onIncreaseAllowance}>
-          {t("errors.recovery.increaseAllowance")}
+          Increase Allowance
         </button>
       );
     }
   } else if (dailyLimitIssue) {
-    message = dailyLimit
-      ? t("errors.recovery.dailyLimitExceededWithLimit", { limit: dailyLimit })
-      : t("errors.recovery.dailyLimitExceeded");
+    message = `You have exceeded your daily spending limit${dailyLimit ? ` of ${dailyLimit}` : ""}. It resets in 24 hours.`;
     if (onViewDailyLimit) {
       action = (
         <button className="btn-secondary" onClick={onViewDailyLimit}>
-          {t("errors.recovery.viewDailyLimit")}
+          View Daily Limit
         </button>
       );
     }
   } else if (pausedIssue) {
     message = error
-      ? t("errors.recovery.subscriptionPaused")
+      ? "Subscription is paused. Resume it before paying or charging."
       : (healthMessage as string);
   } else if (graceIssue) {
     message = error
-      ? t("errors.recovery.gracePeriodElapsed")
+      ? "The grace period for this subscription has elapsed or is active. Recurring charges may fail."
       : (healthMessage as string);
   } else if (merchantFrozen) {
-    message = t("errors.recovery.merchantFrozen");
+    message = "Merchant is suspended. Contact support.";
   } else if (contractPaused) {
-    message = t("errors.recovery.contractPaused");
+    message = "Protocol is paused for maintenance. Try again later.";
   } else if (error && message === error) {
-    message = t("errors.recovery.contractError", { error });
+    message = `Contract Error: ${error}`;
     action = (
       <a
         href="https://github.com/Dantama022/PayFlow/tree/main/docs/ERROR-CODES.md"
@@ -127,7 +123,7 @@ export default function ErrorRecovery({
         className="btn-secondary"
         style={{ textDecoration: "none", display: "inline-block", fontSize: "0.875rem" }}
       >
-        {t("errors.recovery.viewErrorCodes")}
+        View Error Codes
       </a>
     );
   }

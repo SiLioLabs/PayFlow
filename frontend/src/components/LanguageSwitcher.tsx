@@ -5,27 +5,12 @@
  * Supported locales are discovered from the SUPPORTED_LOCALES export in
  * `src/i18n/index.tsx`; adding a new locale there is sufficient to surface it
  * here automatically.
- *
- * Locale persistence is handled through the typed, versioned storage helper
- * (`src/services/storage.ts`) using the registered `locale` key, so no direct
- * `localStorage` access happens in this component.
  */
 import React from "react";
 import { useTranslation, SUPPORTED_LOCALES, type LocaleCode } from "../i18n";
-import { storage, STORAGE_KEYS } from "../services/storage";
 
 export default function LanguageSwitcher() {
-  const { locale, setLocale, t } = useTranslation();
-
-  const handleChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const next = e.target.value as LocaleCode;
-    setLocale(next);
-    try {
-      storage.set(STORAGE_KEYS.locale, next);
-    } catch {
-      // Persistence is best-effort; the in-memory locale still updates.
-    }
-  };
+  const { locale, setLocale } = useTranslation();
 
   if (SUPPORTED_LOCALES.length <= 1) {
     // Don't render a switcher when only one locale is registered.
@@ -35,9 +20,9 @@ export default function LanguageSwitcher() {
   return (
     <select
       data-testid="language-switcher"
-      aria-label={t("common.language.select")}
+      aria-label="Select language"
       value={locale}
-      onChange={handleChange}
+      onChange={(e) => setLocale(e.target.value as LocaleCode)}
       className="language-switcher"
     >
       {SUPPORTED_LOCALES.map(({ code, label }) => (

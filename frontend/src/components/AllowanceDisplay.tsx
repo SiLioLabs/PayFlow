@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { getAllowance } from "../stellar";
 import { formatXlm } from "../utils/format";
-import { useI18n } from "../i18n";
 
 interface Props {
   userKey: string;
@@ -16,7 +15,6 @@ export default function AllowanceDisplay({
   refreshTrigger,
   tokenId,
 }: Props) {
-  const { t } = useI18n();
   const [allowance, setAllowance] = useState<bigint | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -38,8 +36,8 @@ export default function AllowanceDisplay({
   if (loading) {
     return (
       <div className="allowance-display">
-        <span className="text-muted">{t("wallet.allowance.label")}</span>
-        <span className="text-mono">{t("wallet.allowance.loading")}</span>
+        <span className="text-muted">Allowance:</span>
+        <span className="text-mono">Loading…</span>
       </div>
     );
   }
@@ -47,8 +45,8 @@ export default function AllowanceDisplay({
   if (allowance === null) {
     return (
       <div className="allowance-display">
-        <span className="text-muted">{t("wallet.allowance.label")}</span>
-        <span className="text-error">{t("wallet.allowance.unavailable")}</span>
+        <span className="text-muted">Allowance:</span>
+        <span className="text-error">Unavailable</span>
       </div>
     );
   }
@@ -56,20 +54,20 @@ export default function AllowanceDisplay({
   const warningMultiplier = 3n;
   const criticalMultiplier = 1n;
 
-  let healthState = t("wallet.allowance.healthy");
+  let healthState = "Healthy";
   let badgeClass = "badge-success";
 
   if (allowance < subscriptionAmount * criticalMultiplier) {
-    healthState = t("wallet.allowance.critical");
+    healthState = "Critical";
     badgeClass = "badge-error";
   } else if (allowance < subscriptionAmount * warningMultiplier) {
-    healthState = t("wallet.allowance.warning");
+    healthState = "Warning";
     badgeClass = "badge-warning";
   }
 
   return (
     <div className="allowance-display">
-      <span className="text-muted">{t("wallet.allowance.label")}</span>
+      <span className="text-muted">Allowance:</span>
       <span className="text-mono">{formatXlm(allowance)}</span>
       <span className={`badge ${badgeClass}`}>{healthState}</span>
     </div>

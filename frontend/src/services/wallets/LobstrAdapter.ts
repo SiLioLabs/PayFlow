@@ -38,12 +38,8 @@ export class LobstrAdapter implements WalletAdapter {
   }
 
   async signTransaction(xdr: string): Promise<string> {
-    if (!window.lobstr) {
-      throw new Error("Lobstr wallet not found. Install it from lobstr.co");
-    }
-    if (!window.lobstr.isConnected()) {
-      throw new Error("Lobstr wallet is not connected. Please connect first.");
-    }
+    if (!window.lobstr) throw new Error("Lobstr not available");
+
     return window.lobstr.signTransaction(xdr);
   }
 }

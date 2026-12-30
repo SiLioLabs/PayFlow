@@ -3,8 +3,6 @@ import type { Notification, ToastVariant } from "../hooks/useToast";
 import { formatTime } from "../utils/format";
 import { explorerTxUrl, NETWORK_PASSPHRASE } from "../stellar";
 import type { NotificationPreferences } from "../context/ToastContext";
-import { storage, STORAGE_KEYS } from "../services/storage";
-import { useI18n } from "../i18n";
 
 interface Props {
   notifications: Notification[];
@@ -49,7 +47,6 @@ function variantIcon(variant: ToastVariant): string {
 const MAX_MSG_LENGTH = 120;
 
 function NotificationMessage({ message }: { message: string }) {
-  const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
   if (message.length <= MAX_MSG_LENGTH) {
     return <span>{message}</span>;
@@ -67,9 +64,9 @@ function NotificationMessage({ message }: { message: string }) {
           fontSize: "inherit",
           padding: 0,
         }}
-        aria-label={expanded ? t("notifications.collapseMessage") : t("notifications.expandMessage")}
+        aria-label={expanded ? "Collapse message" : "Expand message"}
       >
-        {expanded ? t("notifications.less") : t("notifications.more")}
+        {expanded ? "less" : "more"}
       </button>
     </span>
   );
@@ -86,15 +83,9 @@ export default function NotificationCenter({
   notificationPreferences = { success: true, error: true, info: true },
   onNotificationPreferenceChange = () => {},
 }: Props) {
-  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-
-  // Persist notification preferences through the typed, versioned storage helper.
-  useEffect(() => {
-    storage.set(STORAGE_KEYS.NOTIFICATION_PREFERENCES, notificationPreferences);
-  }, [notificationPreferences]);
 
   // Close on outside click
   useEffect(() => {
@@ -141,11 +132,7 @@ export default function NotificationCenter({
         ref={triggerRef}
         className="btn-secondary notification-center__trigger"
         onClick={togglePanel}
-        aria-label={
-          unreadCount > 0
-            ? t("notifications.triggerUnread", { count: unreadCount })
-            : t("notifications.trigger")
-        }
+        aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`}
         aria-haspopup="true"
         aria-expanded={open}
         data-testid="notification-bell"
@@ -184,7 +171,7 @@ export default function NotificationCenter({
           ref={panelRef}
           className="notification-center__panel card"
           role="dialog"
-          aria-label={t("notifications.centre")}
+          aria-label="Notification centre"
           aria-modal="false"
           data-testid="notification-panel"
           style={{
@@ -209,7 +196,7 @@ export default function NotificationCenter({
               borderBottom: "1px solid var(--color-border)",
             }}
           >
-            <h4 style={{ margin: 0, fontSize: "0.95rem" }}>{t("notifications.title")}</h4>
+            <h4 style={{ margin: 0, fontSize: "0.95rem" }}>Notifications</h4>
             <div style={{ display: "flex", gap: "var(--space-2)" }}>
               {notifications.length > 0 && (
                 <button
@@ -217,16 +204,16 @@ export default function NotificationCenter({
                   onClick={onClearAll}
                   data-testid="clear-all-notifications"
                   style={{ fontSize: "0.75rem", padding: "2px 8px" }}
-                  aria-label={t("notifications.clearAllAria")}
+                  aria-label="Clear all notifications"
                 >
-                  {t("notifications.clearAll")}
+                  Clear all
                 </button>
               )}
               <button
                 className="btn-secondary"
                 onClick={() => setOpen(false)}
                 style={{ fontSize: "0.75rem", padding: "2px 8px" }}
-                aria-label={t("notifications.close")}
+                aria-label="Close notifications"
               >
                 ✕
               </button>
@@ -242,13 +229,13 @@ export default function NotificationCenter({
             }}
           >
             <legend style={{ fontSize: "0.8rem", fontWeight: 600, marginBottom: "var(--space-2)" }}>
-              {t("notifications.preferences")}
+              Notification preferences
             </legend>
             {(
               [
-                ["success", t("notifications.prefSuccess")],
-                ["error", t("notifications.prefError")],
-                ["info", t("notifications.prefInfo")],
+                ["success", "Successful transactions"],
+                ["error", "Failures and errors"],
+                ["info", "General updates"],
               ] as const
             ).map(([category, label]) => (
               <label
@@ -258,14 +245,9 @@ export default function NotificationCenter({
                 <input
                   type="checkbox"
                   checked={notificationPreferences[category]}
-                  onChange={(event) => {
-                    const enabled = event.currentTarget.checked;
-                    storage.set(STORAGE_KEYS.NOTIFICATION_PREFERENCES, {
-                      ...notificationPreferences,
-                      [category]: enabled,
-                    });
-                    onNotificationPreferenceChange(category, enabled);
-                  }}
+                  onChange={(event) =>
+                    onNotificationPreferenceChange(category, event.currentTarget.checked)
+                  }
                   aria-label={label}
                 />
                 {label}
@@ -284,7 +266,7 @@ export default function NotificationCenter({
                 padding: "var(--space-4) 0",
               }}
             >
-              {t("notifications.empty")}
+              No notifications yet.
             </p>
           ) : (
             <ul
@@ -334,7 +316,7 @@ export default function NotificationCenter({
                       }}
                       data-testid={`notification-explorer-link-${n.id}`}
                     >
-                      {t("notifications.viewOnExplorer")}
+                      View on Explorer ↗
                     </a>
                   )}
                 </li>

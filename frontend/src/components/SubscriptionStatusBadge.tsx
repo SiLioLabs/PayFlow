@@ -1,6 +1,5 @@
 import React from "react";
 import { formatDateTime } from "../utils/format";
-import { useI18n } from "../i18n";
 
 export type AllowanceHealth = "healthy" | "low" | "none" | "unknown";
 
@@ -111,17 +110,10 @@ export function SubscriptionStatusBadge({
   paused,
   isInTrial,
 }: SubscriptionStatusBadgeProps) {
-  const { t } = useI18n();
   const className = `badge ${
     active && !paused ? "badge-active" : paused ? "badge-warning" : "badge-inactive"
   }`;
-  const label = active
-    ? paused
-      ? t("cards.status.paused")
-      : isInTrial
-        ? t("cards.status.trialActive")
-        : t("cards.status.active")
-    : t("cards.status.cancelled");
+  const label = active ? (paused ? "Paused" : isInTrial ? "Trial Active" : "Active") : "Cancelled";
 
   return <span className={className}>{label}</span>;
 }
