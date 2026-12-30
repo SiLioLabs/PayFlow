@@ -126,7 +126,7 @@ Source: `contract/src/migration.rs`, [`ARCHITECTURE.md`](./ARCHITECTURE.md#stora
 
 On-chain diagnostic via `contract_health_check()` returning [`HealthReport`](#healthreport). Aggregates protocol-level flags (`contract_paused`, token/admin configured, `schema_version`, volume utilization). **`is_healthy`** is `true` when the contract is unpaused and both token and admin are configured. This is **not** the keeper HTTP `/health` endpoint and **not** per-user [`SubscriptionHealth`](#subscriptionhealth).
 
-Source: [`API.md`](./API.md), [`MAINNET-DEPLOYMENT.md`](./MAINNET-DEPLOYMENT.md).
+Source: [`API.md`](./API.md), [`DEPLOYMENT.md`](./DEPLOYMENT.md#mainnet-readiness-checklist).
 
 ## D
 
@@ -210,7 +210,7 @@ Source: [`API.md`](./API.md), [`SUBSCRIBER-LIFECYCLE.md`](./SUBSCRIBER-LIFECYCLE
 
 Admin-configured minimum and maximum fee rates (`MinFeeBps` and `MaxFeeBps`). The bounds are checked when set and again when a proposed fee is committed; violations are errors 34 and 35.
 
-Source: [`MAINNET-DEPLOYMENT.md`](./MAINNET-DEPLOYMENT.md), [`API.md`](./API.md).
+Source: [`DEPLOYMENT.md`](./DEPLOYMENT.md#mainnet-readiness-checklist), [`API.md`](./API.md).
 
 See also: [Fee BPS](#fee-bps), [Protocol Fee](#protocol-fee).
 
@@ -240,7 +240,7 @@ Source: `contract/src/grace.rs`, `DataKey::PendingGracePeriod`.
 
 A protocol-wide hourly transfer-volume limit. `GLOBAL_MAX_VOLUME_PER_HOUR` is the default; `set_global_volume_cap()` stores an instance `GlobalVolumeCapOverride`. `get_global_volume_cap()` and `get_global_volume_window()` expose the effective cap and current window. Exceeding the cap raises error 28, a non-positive override raises error 33, and updates emit `global_volume_cap_set`.
 
-Source: [`LIMITS.md`](./LIMITS.md#global-hourly-volume-cap), [`MAINNET-DEPLOYMENT.md`](./MAINNET-DEPLOYMENT.md), `contract/src/events.rs`.
+Source: [`LIMITS.md`](./LIMITS.md#global-hourly-volume-cap), [`DEPLOYMENT.md`](./DEPLOYMENT.md#mainnet-readiness-checklist), `contract/src/events.rs`.
 
 See also: [`API.md`](./API.md#contractconfig), [`ERROR-CODES.md`](./ERROR-CODES.md).
 

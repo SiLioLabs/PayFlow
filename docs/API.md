@@ -357,7 +357,7 @@ Previous partial coverage tracked these symbols from Issue 110:
 - [x] pause-expiry getter — **not exposed** (internal `storage::get_pause_expiry` only; no public contract method)
 - [x] `get_active_subscriber_page`
 
-Related ops: [`EVENTS.md`](./EVENTS.md) (`paused`, `subscription_auto_resumed`, `charged`, `batch_charge_skips`), [`KEEPER.md`](./KEEPER.md) (`batch_charge`), [`MAINNET-DEPLOYMENT.md`](./MAINNET-DEPLOYMENT.md) (fee bounds / health gates).
+Related ops: [`EVENTS.md`](./EVENTS.md) (`paused`, `subscription_auto_resumed`, `charged`, `batch_charge_skips`), [`KEEPER.md`](./KEEPER.md) (`batch_charge`), [`DEPLOYMENT.md`](./DEPLOYMENT.md#post-deployment-health-gates) (fee bounds / health gates).
 
 ## Data Types
 
@@ -7006,7 +7006,7 @@ None.
 
 **Description**
 
-Operational gate: [`MAINNET-DEPLOYMENT.md`](./MAINNET-DEPLOYMENT.md).
+Operational gate: [`DEPLOYMENT.md`](./DEPLOYMENT.md#post-deployment-health-gates).
 
 **Errors**
 
@@ -9511,7 +9511,7 @@ Read-only snapshot of protocol health. Safe at any time: **no auth, no storage w
 
 **Success behavior:** builds the struct; does not panic on the normal path. `is_healthy` is true only when the contract is not paused and token and admin are set. Instance TTL is not part of that decision.
 
-**Operational notes.** The deep monitor alerts when maintenance age is missing or exceeds 17,280 ledgers. Shallow monitoring probes the schema version and active count. See [deployment health checks](./MAINNET-DEPLOYMENT.md).
+**Operational notes.** The deep monitor alerts when maintenance age is missing or exceeds 17,280 ledgers. Shallow monitoring probes the schema version and active count. See [deployment health checks](./DEPLOYMENT.md#post-deployment-health-gates).
 
 **Errors**
 
