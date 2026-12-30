@@ -1,3 +1,7 @@
+---
+verified_against: 0.1.0
+---
+
 # Subscriber & Merchant FAQ
 
 Plain-language answers for subscribers (payers) and merchants (receivers). Operators should use [operations/TROUBLESHOOTING.md](operations/TROUBLESHOOTING.md) and the full [ERROR-CODES.md](ERROR-CODES.md) recovery playbook instead.

@@ -197,6 +197,14 @@ The value is the version `get_version` returns, which is the `[package] version`
 
 **Fix:** Review the page against the current contract and set `verified_against` to the current version. This check never fails the build.
 
+### Marker workflow
+
+When updating a page, first re-read it against the current contract, API, and
+scripts. Then run the relevant documentation guards and update the marker only
+after the page matches the current implementation. Keep the marker at the top
+of the file in the YAML front matter shown above. A marker records a completed
+review, so it must not be bumped just to suppress a warning.
+
 ---
 
 ### check-events-doc

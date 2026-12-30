@@ -1,3 +1,7 @@
+---
+verified_against: 0.1.0
+---
+
 # Testing Guide
 
 This document explains how to run the FlowPay test suite, how the benchmark file works, and how to interpret snapshot outputs. It also covers integration testing against a real testnet deployment, end-to-end testing of the full subscriber flow, testing keeper scripts, managing reproducible test data, and what runs in CI versus what requires manual testing.
