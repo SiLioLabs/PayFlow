@@ -11,7 +11,14 @@
  * Issue #661
  */
 import React, { useEffect, useMemo, useState } from "react";
-import { fetchEvents } from "../stellar";
+import {
+  DEFAULT_TOKEN,
+  buildWithdrawReferralRewardsTx,
+  fetchEvents,
+  getReferralRewardBalance,
+} from "../stellar";
+import { formatXlm } from "../utils/format";
+import { friendlyError } from "../utils/errors";
 import { useClipboard } from "../hooks/useClipboard";
 import { buildReferralUrl, getReferrerFromSearch } from "../utils/subscribeLink";
 
@@ -86,11 +93,23 @@ interface Props {
   publicKey: string | null;
   /** Merchant address to pre-fill in the generated subscribe link. */
   merchant?: string | null;
+  /**
+   * Signs and submits a transaction. When provided, the panel also shows the
+   * accrued referral reward balance and lets the referrer withdraw it.
+   */
+  onSign?: (xdr: string) => Promise<string>;
+  /** Token contract whose rewards are shown; defaults to the app's default token. */
+  token?: string;
 }
 
-export default function ReferralPanel({ publicKey, merchant }: Props) {
+export default function ReferralPanel({ publicKey, merchant, onSign, token = DEFAULT_TOKEN }: Props) {
   const [referredCount, setReferredCount] = useState<number | null>(null);
   const [loadingCount, setLoadingCount] = useState(false);
+  const [rewardBalance, setRewardBalance] = useState<bigint | null>(null);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawStatus, setWithdrawStatus] = useState<{ ok: boolean; message: string } | null>(
+    null
+  );
 
   // Detect self-referral: check if current URL contains ?ref=<publicKey>
   const selfReferralWarning = useMemo(() => {
@@ -122,6 +141,39 @@ export default function ReferralPanel({ publicKey, merchant }: Props) {
       .catch(() => setReferredCount(null))
       .finally(() => setLoadingCount(false));
   }, [publicKey]);
+
+  const canWithdraw = Boolean(onSign && publicKey);
+
+  // Referral rewards accrue per token; only fetched when withdrawal is possible.
+  useEffect(() => {
+    if (!canWithdraw || !publicKey) return;
+    let cancelled = false;
+    getReferralRewardBalance(token, publicKey).then((balance) => {
+      if (!cancelled) setRewardBalance(balance);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [canWithdraw, publicKey, token]);
+
+  async function handleWithdraw() {
+    if (!onSign || !publicKey || withdrawing) return;
+    setWithdrawing(true);
+    setWithdrawStatus(null);
+    try {
+      const xdr = await buildWithdrawReferralRewardsTx(publicKey, token);
+      await onSign(xdr);
+      setWithdrawStatus({ ok: true, message: "Rewards withdrawn." });
+      setRewardBalance(0n);
+    } catch (e) {
+      setWithdrawStatus({
+        ok: false,
+        message: friendlyError(e instanceof Error ? e.message : String(e)),
+      });
+    } finally {
+      setWithdrawing(false);
+    }
+  }
 
   return (
     <section className="referral-panel card" aria-label="Referral program">
@@ -204,6 +256,33 @@ export default function ReferralPanel({ publicKey, merchant }: Props) {
           )}
         </span>
       </div>
+
+      {canWithdraw && (
+        <div className="referral-panel__stats" data-testid="referral-rewards">
+          <span className="referral-panel__stat-label text-sm text-muted">Reward balance</span>
+          <span className="referral-panel__stat-value" data-testid="referral-reward-balance">
+            {rewardBalance === null ? "—" : formatXlm(rewardBalance)}
+          </span>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={handleWithdraw}
+            disabled={withdrawing || rewardBalance === null || rewardBalance <= 0n}
+          >
+            {withdrawing ? "Withdrawing…" : "Withdraw rewards"}
+          </button>
+          {withdrawStatus && (
+            <p
+              role={withdrawStatus.ok ? "status" : "alert"}
+              className="text-sm"
+              style={{ color: withdrawStatus.ok ? "var(--color-success)" : "var(--color-danger)" }}
+              data-testid="referral-withdraw-status"
+            >
+              {withdrawStatus.message}
+            </p>
+          )}
+        </div>
+      )}
     </section>
   );
 }
