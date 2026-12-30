@@ -1,6 +1,8 @@
 # Local checks
 
-Run these checks locally before opening a PR.
+Run these checks locally before opening a PR or merging one.
+
+**One command for everything:** `npm run check:all` runs every row below (contract, frontend, scripts and docs) and prints a pass/fail summary you can paste into a PR. `npm run check:all -- --quick` skips the slow contract tests and wasm build; `npm run check:all -- --only frontend,docs` limits it to some areas.
 
 | Area | Command (from repo root unless noted) | What it covers |
 | --- | --- | --- |
