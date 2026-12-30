@@ -1,3 +1,7 @@
+---
+verified_against: 0.1.0
+---
+
 # Contributor Onboarding: First Issue to First PR
 
 Welcome! This guide walks you from "I just heard about FlowPay" to "my first PR is open," assuming only general Rust and TypeScript experience — no prior Soroban, Stellar, or smart-contract background required.

@@ -1,3 +1,7 @@
+---
+verified_against: 0.1.0
+---
+
 # Events Reference
 
 This document provides a complete reference for all events emitted by the FlowPay smart contract. Events are grouped by functional area for easy navigation.
