@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The cleanup in [#1776](https://github.com/SiLioLabs/PayFlow/pull/1776) reverted
+  unverified merge results that could not be built or tested on the current
+  tree. This includes the unfinished frontend i18n migration, virtualised
+  lists, component splits, per-section error boundaries, lazy wallet loading,
+  and Playwright work, plus unfinished script work for keyset pagination,
+  typed event decoders, materialised state tables, and a pluggable DLQ. The
+  commits remain in history and can be reworked against the current codebase.
+
 - `docs/REFERRAL.md` compatibility stub removed. All inbound links now point directly to the canonical `docs/REFERRALS.md`. Any external links to `docs/REFERRAL.md` should be updated to `docs/REFERRALS.md`.
 
 - **BREAKING** `contract_health_check` returns the optional `instance_bump_age_ledgers` field in place of `instance_ttl_ledgers`. Update consumers and submit a TTL maintenance call to initialize telemetry on idle upgraded deployments.
@@ -26,6 +34,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING** Disambiguate conflicting error codes. Migration incomplete is 53, skip cooldown is 54, and invalid merchant fee basis points is 55.
 
 ### Added
+
+- [#1777](https://github.com/SiLioLabs/PayFlow/pull/1777) adds the unified
+  `npm run check:all` workflow, indexer API-key authentication and token-bucket
+  rate limiting. The new optional variables are `API_KEYS`,
+  `API_RATE_LIMIT_CAPACITY`, and `API_RATE_LIMIT_REFILL_PER_SECOND`.
+
+- [#1776](https://github.com/SiLioLabs/PayFlow/pull/1776) adds the committed
+  contract ABI snapshot and the `strip-spec-docs.mjs` release step used by the
+  deployable WASM build.
 
 - Add `subscribe_additional_with_params` so each subscription ID can store its own referrer, trial, fixed-term conditions and metadata. Add by-ID prorated cancellation and last-charge refunds with per-ID charge snapshots and accounting reversal.
 - Add `get_version()`, which returns the release semver embedded from `contract/Cargo.toml` (`CARGO_PKG_VERSION`), and a matching `version` field on `ContractConfig` (`get_contract_config`). `scripts/deploy-pipeline.ts` gains a `contract-version` gate and records `contractVersion`/`buildVersion` in `deployments/manifest.json`. **ABI:** `ContractConfig` has a new trailing field, so clients that decode it must regenerate bindings.
@@ -47,6 +64,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Deployments now use `npm run build:wasm`, which strips embedded rustdoc text
+  before the WASM size check. The plain `stellar contract build` output is a
+  development artifact and can exceed Soroban's 128 KiB upload limit. See
+  [#1776](https://github.com/SiLioLabs/PayFlow/pull/1776).
+
+- Configuration uses `SECRET_KEY` and `NETWORK_PASSPHRASE` as the canonical
+  names. `KEEPER_SECRET` and the misspelled `NETWORK_PASSTHRASE` remain as
+  deprecated aliases with warnings for backwards compatibility.
+
 - Added `pause_contract_with_reason` and `set_paused_as_with_reason`, which accept an optional reason (max 128 bytes) while the existing no-reason entrypoints keep their signatures. The `contract_paused` event payload is now `ContractPauseInfo` (reason, actor, timestamp) instead of `()` while topics remain unchanged; event consumers must decode the new shape. `unpause_contract` clears the recorded provenance.
 - `commit_fee` returns `PendingProposalExpired` (63) after the `PENDING_PROPOSAL_TTL_LEDGERS` window elapses, distinct from `NoPendingProposal` (23). All pending two-step proposal TTLs now use the shared constant in `contract/src/caps.rs`.
 - Add pause validation checks in subscription and charge operations.
@@ -57,6 +83,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Fixed:** `scripts/migrate-contract.ts` resumes from `migrated_accounts` and simulates `finalize_migration`. It previously referenced an undefined `RPC_URL` and always failed its own version check.
 
 ### Fixed
+
+- [#1776](https://github.com/SiLioLabs/PayFlow/pull/1776) restored a building
+  repository after unchecked merges. Frontend, scripts, contract, and
+  documentation guards were repaired and verified together. The remaining
+  bundle-size and legacy scraper follow-ups are listed in that PR.
 
 - **Broken build on `master`:** `contract/src/lib.rs` (`get_next_charge_batch`) and `contract/src/test.rs` had leftover fragments from merge #1222 that did not parse. Removed them. `test.rs` also had three duplicate `test_cancelled_subscription_not_listed` definitions and a truncated grace-period test. Repaired.
 
