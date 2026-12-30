@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import CopyButton from "./CopyButton";
 import NextChargeCountdown from "./NextChargeCountdown";
 import SubscriptionActions from "./SubscriptionActions";
+import SubscriptionLabelEditor from "./SubscriptionLabelEditor";
 import SubscriptionCardModals from "./SubscriptionCardModals";
 import SubscriptionCardStatus from "./SubscriptionCardStatus";
 import SubscriptionHealthWidget from "./SubscriptionHealthWidget";
@@ -96,6 +97,14 @@ export default function SubscriptionCard({
         <div>
           <h2 className="subscription-card__title">Your Subscription</h2>
           {subscription.label && <p className="subscription-card__label">{subscription.label}</p>}
+          {active && (
+            <SubscriptionLabelEditor
+              userKey={userKey}
+              label={subscription.label}
+              onSign={onSign}
+              onChanged={onRefresh}
+            />
+          )}
         </div>
         <SubscriptionStatusBadge
           active={active}
