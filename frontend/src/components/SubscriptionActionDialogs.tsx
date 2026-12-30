@@ -145,3 +145,40 @@ export function CancelSubscriptionDialog({
     </div>
   );
 }
+
+interface SkipChargeDialogProps {
+  dialogRef: RefObject<HTMLDivElement>;
+  loading: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}
+
+export function SkipChargeDialog({ dialogRef, loading, onClose, onConfirm }: SkipChargeDialogProps) {
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div
+        ref={dialogRef}
+        className="modal"
+        onClick={(event) => event.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="skip-modal-title"
+        data-testid="skip-charge-dialog"
+      >
+        <h3 id="skip-modal-title">Skip next charge?</h3>
+        <p>
+          Your subscription stays active, but the next billing cycle is skipped and you won&apos;t be
+          charged for it. Charging resumes on the following cycle.
+        </p>
+        <div className="modal-actions">
+          <button onClick={onClose} className="btn-secondary">
+            Keep charge
+          </button>
+          <button onClick={onConfirm} type="button" disabled={loading} className="btn-primary">
+            {loading ? "Skipping…" : "Skip charge"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

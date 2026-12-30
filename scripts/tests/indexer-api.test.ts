@@ -74,6 +74,8 @@ async function start(overrides: Partial<ApiConfig> = {}): Promise<void> {
     corsOrigins: [],
     defaultLimit: 2,
     maxLimit: 5,
+    apiKeys: [],
+    rateLimit: null,
     ...overrides,
   };
   api = createApiServer(config);
@@ -361,5 +363,76 @@ describe("OpenAPI specification", () => {
   it("matches the committed docs/openapi/indexer-api.json (run `npm run api:openapi` to refresh)", () => {
     const committed = JSON.parse(readFileSync(new URL("../../docs/openapi/indexer-api.json", import.meta.url), "utf8"));
     expect(committed).toEqual(JSON.parse(JSON.stringify(buildOpenApiSpec(loadApiConfig({})))));
+  });
+});
+
+
+describe("authentication and rate limiting", () => {
+  const KEY = "test-api-key-123";
+
+  it("is off by default: requests need no key", async () => {
+    seed();
+    await start();
+    expect((await get(`/v1/users/${ALICE}/events`)).status).toBe(200);
+  });
+
+  it("rejects requests without a valid key when API_KEYS is set", async () => {
+    seed();
+    await start({ apiKeys: [KEY] });
+    const none = await get(`/v1/users/${ALICE}/events`);
+    expect(none.status).toBe(401);
+    expect(none.body.error).toEqual({ code: "unauthorized", message: "Missing or invalid API key" });
+    expect(none.res.headers.get("www-authenticate")).toContain("Bearer");
+    expect((await get(`/v1/users/${ALICE}/events`, { headers: { Authorization: "Bearer wrong" } })).status).toBe(401);
+  });
+
+  it("accepts a valid key as a Bearer token or X-API-Key, and keeps /health and /openapi.json open", async () => {
+    seed();
+    await start({ apiKeys: [KEY, "second-key"] });
+    expect((await get(`/v1/users/${ALICE}/events`, { headers: { Authorization: `Bearer ${KEY}` } })).status).toBe(200);
+    expect((await get(`/v1/users/${ALICE}/events`, { headers: { "X-API-Key": "second-key" } })).status).toBe(200);
+    expect((await get("/health")).status).toBe(200);
+    expect((await get("/openapi.json")).status).toBe(200);
+  });
+
+  it("rate limits after the burst and returns Retry-After", async () => {
+    seed();
+    await start({ rateLimit: { capacity: 2, refillPerSecond: 0.01 } });
+    expect((await get(`/v1/users/${ALICE}/events`)).status).toBe(200);
+    expect((await get(`/v1/users/${ALICE}/events`)).status).toBe(200);
+    const limited = await get(`/v1/users/${ALICE}/events`);
+    expect(limited.status).toBe(429);
+    expect(limited.body.error).toEqual({ code: "rate_limited", message: "Rate limit exceeded" });
+    expect(Number(limited.res.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect((await get("/health")).status).toBe(200);
+  });
+
+  it("limits per API key, not globally", async () => {
+    seed();
+    await start({ apiKeys: ["key-a", "key-b"], rateLimit: { capacity: 1, refillPerSecond: 0.01 } });
+    const a = { headers: { Authorization: "Bearer key-a" } };
+    const b = { headers: { Authorization: "Bearer key-b" } };
+    expect((await get(`/v1/users/${ALICE}/events`, a)).status).toBe(200);
+    expect((await get(`/v1/users/${ALICE}/events`, a)).status).toBe(429);
+    expect((await get(`/v1/users/${ALICE}/events`, b)).status).toBe(200);
+  });
+
+  it("does not spend rate-limit tokens on unauthenticated requests", async () => {
+    seed();
+    await start({ apiKeys: [KEY], rateLimit: { capacity: 1, refillPerSecond: 0.01 } });
+    for (let i = 0; i < 5; i++) expect((await get(`/v1/users/${ALICE}/events`)).status).toBe(401);
+    expect((await get(`/v1/users/${ALICE}/events`, { headers: { Authorization: `Bearer ${KEY}` } })).status).toBe(200);
+  });
+
+  it("parses keys and limits from the environment", () => {
+    const cfg = loadApiConfig({ API_KEYS: " a , b ,,", API_RATE_LIMIT_CAPACITY: "10", API_RATE_LIMIT_REFILL_PER_SECOND: "2.5" });
+    expect(cfg.apiKeys).toEqual(["a", "b"]);
+    expect(cfg.rateLimit).toEqual({ capacity: 10, refillPerSecond: 2.5 });
+    expect(loadApiConfig({}).apiKeys).toEqual([]);
+    expect(loadApiConfig({}).rateLimit).toBeNull();
+    // Both variables are required to enable limiting.
+    expect(loadApiConfig({ API_RATE_LIMIT_CAPACITY: "10" }).rateLimit).toBeNull();
+    expect(loadApiConfig({ API_RATE_LIMIT_CAPACITY: "0", API_RATE_LIMIT_REFILL_PER_SECOND: "1" }).rateLimit).toBeNull();
+    expect(() => loadApiConfig({ API_RATE_LIMIT_CAPACITY: "-1" })).toThrow(/non-negative/);
   });
 });

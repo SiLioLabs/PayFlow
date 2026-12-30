@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect, lazy, Suspense } from "react";
 import {
-  buildPayPerUseTx,
   buildPayPerUseToTx,
+  buildPayPerUseWithNonceTx,
   getDailyLimit,
   getDailySpent,
   getDayStart,
@@ -53,6 +53,12 @@ interface Props {
   isOffline?: boolean;
 }
 
+/** A random u64 nonce identifying one intended pay-per-use payment. */
+export function newPayPerUseNonce(): bigint {
+  const words = crypto.getRandomValues(new Uint32Array(2));
+  return (BigInt(words[0]) << 32n) | BigInt(words[1]);
+}
+
 export default function Dashboard({
   userKey,
   onSign,
@@ -68,6 +74,7 @@ export default function Dashboard({
   const { status: rpcStatus, latencyMs: rpcLatency, error: rpcError } = useRpcHealth();
   const { isMobile } = useResponsive();
   const ppuTx = useTransaction();
+  const payNonceRef = useRef<{ key: string; nonce: bigint } | null>(null);
   const [subHealth, setSubHealth] = useState<SubscriptionHealth | null>(null);
   const [simResult, setSimResult] = useState<ChargeSimResult | null>(null);
   const [showDailyLimit, setShowDailyLimit] = useState(false);
@@ -136,17 +143,35 @@ export default function Dashboard({
       }
       announce("Transaction submitted");
       try {
+        // Payments to the subscription's merchant use the idempotent nonce entry point:
+        // a retry of the same amount reuses the nonce, so a timed-out request that
+        // actually landed can never charge twice. Payments to another recipient have
+        // no nonce variant on-chain and keep the plain call.
+        const nonceKey = recipient ? null : stroops.toString();
+        if (nonceKey !== null && payNonceRef.current?.key !== nonceKey) {
+          payNonceRef.current = { key: nonceKey, nonce: newPayPerUseNonce() };
+        }
         const hash = await ppuTx.submit(async () => {
           const xdr = recipient
             ? await buildPayPerUseToTx(userKey, stroops, recipient)
-            : await buildPayPerUseTx(userKey, stroops);
+            : await buildPayPerUseWithNonceTx(userKey, stroops, payNonceRef.current!.nonce);
           return onSign(xdr);
         });
+        payNonceRef.current = null;
         addToast("Paid!", "success", hash);
         announce("Transaction confirmed");
         onPayPerUse?.(stroops);
       } catch (e: unknown) {
-        const msg = `Error: ${friendlyError(e instanceof Error ? e.message : String(e))}`;
+        const raw = e instanceof Error ? e.message : String(e);
+        if (/#58\b/.test(raw)) {
+          // NonceAlreadyUsed: the earlier attempt with this nonce already went through.
+          payNonceRef.current = null;
+          const note = "That payment was already processed — no second charge was made.";
+          addToast(note, "success");
+          announce(note);
+          return;
+        }
+        const msg = `Error: ${friendlyError(raw)}`;
         addToast(msg, "error");
         announce(msg);
       }
@@ -339,7 +364,7 @@ export default function Dashboard({
                 health={subHealth}
                 simulateResult={simResult}
               />
-              <ReferralPanel publicKey={userKey} merchant={sub.merchant} />
+              <ReferralPanel publicKey={userKey} merchant={sub.merchant} onSign={onSign} />
             </>
           )}
         </>

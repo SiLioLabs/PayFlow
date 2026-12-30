@@ -66,6 +66,11 @@ export const CONTRACT_LIMITS = {
    * Mirrors `caps::MAX_WHITELIST_BATCH_SIZE` in contract/src/caps.rs.
    */
   MAX_BATCH_WHITELIST: 50,
+  /**
+   * Max UTF-8 bytes in a subscription label (`set_metadata`); longer labels fail with
+   * `MetadataLabelTooLong`. Mirrors contract/src/subscription_metadata.rs.
+   */
+  MAX_METADATA_LABEL_BYTES: 64,
 } as const;
 
 /** Hard cap on the number of entries persisted to the address book. */

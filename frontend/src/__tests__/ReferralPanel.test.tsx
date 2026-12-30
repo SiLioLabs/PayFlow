@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 import ReferralPanel, {
@@ -14,8 +14,13 @@ import {
 
 // Mock fetchEvents so we don't hit real RPC
 const mockFetchEvents = vi.fn();
+const mockGetRewardBalance = vi.fn();
+const mockBuildWithdraw = vi.fn();
 vi.mock("../stellar", () => ({
+  DEFAULT_TOKEN: "CTOKEN",
   fetchEvents: (...args: unknown[]) => mockFetchEvents(...args),
+  getReferralRewardBalance: (...args: unknown[]) => mockGetRewardBalance(...args),
+  buildWithdrawReferralRewardsTx: (...args: unknown[]) => mockBuildWithdraw(...args),
 }));
 
 // Mock useClipboard so copy tests don't need real clipboard API
@@ -312,5 +317,59 @@ describe("subscribe link parsing", () => {
     expect(parsed.merchant).toBeNull();
     expect(parsed.notices.join(" ")).toMatch(/ignored invalid referral address/i);
     expect(parsed.notices.join(" ")).toMatch(/ignored invalid merchant address/i);
+  });
+});
+
+
+describe("ReferralPanel reward withdrawal", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFetchEvents.mockResolvedValue({ events: [] });
+  });
+
+  it("does not show the rewards section without a signer", () => {
+    render(<ReferralPanel publicKey={TEST_PUBLIC_KEY} />);
+    expect(screen.queryByTestId("referral-rewards")).toBeNull();
+    expect(mockGetRewardBalance).not.toHaveBeenCalled();
+  });
+
+  it("shows the balance and withdraws it through the signer", async () => {
+    mockGetRewardBalance.mockResolvedValue(25_000_000n);
+    mockBuildWithdraw.mockResolvedValue("XDR");
+    const onSign = vi.fn().mockResolvedValue("HASH");
+    render(<ReferralPanel publicKey={TEST_PUBLIC_KEY} onSign={onSign} />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("referral-reward-balance").textContent).toContain("2.5")
+    );
+    expect(mockGetRewardBalance).toHaveBeenCalledWith("CTOKEN", TEST_PUBLIC_KEY);
+
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw rewards" }));
+    await waitFor(() => expect(onSign).toHaveBeenCalledWith("XDR"));
+    expect(mockBuildWithdraw).toHaveBeenCalledWith(TEST_PUBLIC_KEY, "CTOKEN");
+    await waitFor(() =>
+      expect(screen.getByTestId("referral-withdraw-status").textContent).toBe("Rewards withdrawn.")
+    );
+    expect(screen.getByTestId("referral-reward-balance").textContent).toContain("0");
+  });
+
+  it("disables withdrawal when there is nothing to withdraw", async () => {
+    mockGetRewardBalance.mockResolvedValue(0n);
+    render(<ReferralPanel publicKey={TEST_PUBLIC_KEY} onSign={vi.fn()} />);
+    await waitFor(() => expect(mockGetRewardBalance).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: "Withdraw rewards" })).toBeDisabled();
+  });
+
+  it("surfaces a readable error and keeps the balance when the transaction fails", async () => {
+    mockGetRewardBalance.mockResolvedValue(10_000_000n);
+    mockBuildWithdraw.mockResolvedValue("XDR");
+    const onSign = vi.fn().mockRejectedValue(new Error("User declined"));
+    render(<ReferralPanel publicKey={TEST_PUBLIC_KEY} onSign={onSign} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Withdraw rewards" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw rewards" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("referral-withdraw-status").textContent).toContain("declined")
+    );
+    expect(screen.getByTestId("referral-reward-balance").textContent).toContain("1.0");
   });
 });

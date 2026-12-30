@@ -24,7 +24,7 @@ describe("secret-scan", () => {
   });
 
   it("flags generic API key assignments", () => {
-    const found = scanText("a.ts", `const apiKey = "abcdefghij1234567890ABCD";`);
+    const found = scanText("a.ts", `const apiKey = "abcdefghij1234567890ABCD";`); // secret-scan:allow
     expect(found.map((f) => f.rule)).toEqual(["generic-api-key"]);
   });
 

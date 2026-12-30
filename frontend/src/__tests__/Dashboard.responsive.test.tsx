@@ -27,6 +27,7 @@ vi.mock("../stellar", async (importOriginal) => {
     simulateCharge: vi.fn(() => Promise.resolve("WouldSucceed")),
     buildCancelTx: vi.fn(),
     buildPayPerUseTx: vi.fn(),
+    buildPayPerUseWithNonceTx: vi.fn(),
     explorerTxUrl: vi.fn((hash: string) => `https://stellar.expert/tx/${hash}`),
     server: { getTransaction: vi.fn(() => Promise.resolve({ status: "SUCCESS" })) },
   };

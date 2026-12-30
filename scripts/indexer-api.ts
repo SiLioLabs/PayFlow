@@ -40,6 +40,13 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { logger as rootLogger } from "./logger.js";
 import {
+  createKeyChecker,
+  createTokenBucketLimiter,
+  extractApiKey,
+  keyFingerprint,
+  type RateLimitConfig,
+} from "./lib/api-guard.js";
+import {
   checkFreshness,
   computeMerchantMetrics,
   computeMerchantReport,
@@ -58,6 +65,10 @@ export interface ApiConfig {
   corsOrigins: string[];
   defaultLimit: number;
   maxLimit: number;
+  /** API keys; when non-empty every request except /health and /openapi.json needs one. */
+  apiKeys: string[];
+  /** Token-bucket limiter per client; null disables rate limiting. */
+  rateLimit: RateLimitConfig | null;
 }
 
 function intEnv(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -68,7 +79,18 @@ function intEnv(env: NodeJS.ProcessEnv, name: string, fallback: number): number 
   return n;
 }
 
+/** A non-negative number from the environment; empty means "not set" (returned as 0). */
+function rateEnv(env: NodeJS.ProcessEnv, name: string): number {
+  const raw = env[name];
+  if (raw === undefined || raw.trim() === "") return 0;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) throw new Error(`${name} must be a non-negative number (got "${raw}")`);
+  return n;
+}
+
 export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
+  const capacity = rateEnv(env, "API_RATE_LIMIT_CAPACITY");
+  const refillPerSecond = rateEnv(env, "API_RATE_LIMIT_REFILL_PER_SECOND");
   const config: ApiConfig = {
     dbFile: env.DB_FILE ?? resolve(env.DATA_DIR ?? "data", "events.db"),
     port: intEnv(env, "API_PORT", 3100),
@@ -79,6 +101,12 @@ export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       .filter(Boolean),
     defaultLimit: intEnv(env, "API_DEFAULT_LIMIT", 50),
     maxLimit: intEnv(env, "API_MAX_LIMIT", 500),
+    apiKeys: (env.API_KEYS ?? "")
+      .split(",")
+      .map((k) => k.trim())
+      .filter(Boolean),
+    // Both variables must be set (and non-zero) to enable limiting.
+    rateLimit: capacity > 0 && refillPerSecond > 0 ? { capacity, refillPerSecond } : null,
   };
   if (config.defaultLimit > config.maxLimit) {
     throw new Error("API_DEFAULT_LIMIT must not exceed API_MAX_LIMIT");
@@ -93,6 +121,7 @@ class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    readonly headers: Record<string, string> = {},
   ) {
     super(message);
   }
@@ -488,6 +517,8 @@ export interface IndexerApi {
 export function createApiServer(config: ApiConfig): IndexerApi {
   const routes = buildRoutes(config);
   const openapi = JSON.stringify(buildOpenApiSpec(config));
+  const hasValidKey = config.apiKeys.length > 0 ? createKeyChecker(config.apiKeys) : null;
+  const limiter = config.rateLimit ? createTokenBucketLimiter(config.rateLimit) : null;
   let db: DatabaseSync | null = null;
 
   /** Lazily open (and re-open after failure) the read-only connection. */
@@ -530,7 +561,7 @@ export function createApiServer(config: ApiConfig): IndexerApi {
         res.writeHead(204, {
           ...headers,
           "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type",
+          "Access-Control-Allow-Headers": "Content-Type, Authorization, X-API-Key",
           "Access-Control-Max-Age": "600",
         });
         res.end();
@@ -541,6 +572,27 @@ export function createApiServer(config: ApiConfig): IndexerApi {
       }
 
       const url = new URL(req.url ?? "/", "http://localhost");
+
+      // Liveness and spec discovery stay reachable without a key; everything else is
+      // authenticated first, then rate limited (per key when auth is on, else per IP).
+      const exempt = url.pathname === "/health" || url.pathname === "/openapi.json";
+      const presentedKey = extractApiKey(req.headers);
+      if (hasValidKey && !exempt && !hasValidKey(presentedKey)) {
+        throw new ApiError(401, "unauthorized", "Missing or invalid API key", {
+          "WWW-Authenticate": 'Bearer realm="indexer-api"',
+        });
+      }
+      if (limiter && url.pathname !== "/health") {
+        const client =
+          hasValidKey && presentedKey ? keyFingerprint(presentedKey) : `ip:${req.socket.remoteAddress ?? "unknown"}`;
+        const decision = limiter.take(client);
+        if (!decision.allowed) {
+          throw new ApiError(429, "rate_limited", "Rate limit exceeded", {
+            "Retry-After": String(decision.retryAfterSeconds),
+          });
+        }
+      }
+
       if (url.pathname === "/openapi.json") return send(res, 200, null, headers, openapi);
       if (url.pathname === "/health") {
         getDb().prepare("SELECT 1").get();
@@ -564,7 +616,7 @@ export function createApiServer(config: ApiConfig): IndexerApi {
       send(res, 200, result, headers);
     } catch (err) {
       if (err instanceof ApiError) {
-        return send(res, err.status, { error: { code: err.code, message: err.message } }, headers);
+        return send(res, err.status, { error: { code: err.code, message: err.message } }, { ...headers, ...err.headers });
       }
       // Database or programming error: log details, return a generic body.
       logger.error("Unhandled API error", { error: err instanceof Error ? err.message : String(err), url: req.url });

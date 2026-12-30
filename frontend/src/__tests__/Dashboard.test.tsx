@@ -55,6 +55,7 @@ vi.mock("../stellar", async (importOriginal) => {
     fetchEvents: vi.fn(() => Promise.resolve([])),
     buildCancelTx: vi.fn(),
     buildPayPerUseTx: vi.fn(),
+    buildPayPerUseWithNonceTx: vi.fn(),
     explorerTxUrl: vi.fn((hash: string) => `https://stellar.expert/tx/${hash}`),
     server: {
       getTransaction: vi.fn(() => Promise.resolve({ status: "SUCCESS" })),
@@ -192,6 +193,7 @@ describe("Dashboard", () => {
 
   it("pay-per-use flow: submit amount → success toast", async () => {
     vi.mocked(stellar.buildPayPerUseTx).mockResolvedValue("ppu-xdr");
+    vi.mocked(stellar.buildPayPerUseWithNonceTx).mockResolvedValue("ppu-xdr");
     setup();
 
     await waitFor(() => screen.getAllByRole("spinbutton").length > 0);
@@ -220,6 +222,7 @@ describe("Dashboard", () => {
 
   it("shows health Good and keeps pay enabled for a healthy subscription", async () => {
     vi.mocked(stellar.buildPayPerUseTx).mockResolvedValue("ppu-xdr");
+    vi.mocked(stellar.buildPayPerUseWithNonceTx).mockResolvedValue("ppu-xdr");
     setup();
 
     await waitFor(() => {
@@ -263,5 +266,64 @@ describe("Dashboard", () => {
         name: /increase allowance/i,
       })
     ).toBeInTheDocument();
+  });
+});
+
+describe("Dashboard pay-per-use idempotency", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    toast.error.mockClear();
+    toast.success.mockClear();
+  });
+
+  async function pay(amount: string) {
+    await waitFor(() => screen.getAllByRole("spinbutton").length > 0);
+    const input = screen.getAllByRole("spinbutton")[0];
+    await userEvent.clear(input);
+    await userEvent.type(input, amount);
+    await userEvent.click(screen.getByRole("button", { name: /pay/i }));
+  }
+
+  it("uses the nonce entry point for payments to the merchant", async () => {
+    vi.mocked(stellar.buildPayPerUseWithNonceTx).mockResolvedValue("ppu-xdr");
+    setup();
+    await pay("10");
+    await waitFor(() => expect(screen.getByText(/Paid!/)).toBeTruthy());
+    expect(stellar.buildPayPerUseWithNonceTx).toHaveBeenCalledWith("GUSER", 100_000_000n, expect.any(BigInt));
+    expect(stellar.buildPayPerUseTx).not.toHaveBeenCalled();
+  });
+
+  it("reuses the same nonce when the same payment is retried after a failure", async () => {
+    vi.mocked(stellar.buildPayPerUseWithNonceTx).mockResolvedValue("ppu-xdr");
+    const { onSign } = setup();
+    onSign.mockRejectedValueOnce(new Error("request timed out"));
+    await pay("10");
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    await pay("10");
+    await waitFor(() => expect(screen.getByText(/Paid!/)).toBeTruthy());
+
+    const calls = vi.mocked(stellar.buildPayPerUseWithNonceTx).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[1][2]).toBe(calls[0][2]);
+  });
+
+  it("uses a fresh nonce for the next payment after a success", async () => {
+    vi.mocked(stellar.buildPayPerUseWithNonceTx).mockResolvedValue("ppu-xdr");
+    setup();
+    await pay("10");
+    await waitFor(() => expect(screen.getByText(/Paid!/)).toBeTruthy());
+    await pay("10");
+    await waitFor(() => expect(stellar.buildPayPerUseWithNonceTx).toHaveBeenCalledTimes(2));
+    const calls = vi.mocked(stellar.buildPayPerUseWithNonceTx).mock.calls;
+    expect(calls[1][2]).not.toBe(calls[0][2]);
+  });
+
+  it("tells the user the payment already went through when the nonce was used", async () => {
+    vi.mocked(stellar.buildPayPerUseWithNonceTx).mockResolvedValue("ppu-xdr");
+    const { onSign } = setup();
+    onSign.mockRejectedValueOnce(new Error("HostError: Error(Contract, #58)"));
+    await pay("10");
+    await waitFor(() => expect(screen.getByText(/already processed/i)).toBeTruthy());
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });

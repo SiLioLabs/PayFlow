@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   buildCancelTx,
+  buildSkipNextChargeTx,
   getAllowance,
   getPauseUntil,
   getTrialEnd,
@@ -14,6 +15,7 @@ import { useSubscriptionSync } from "./useSubscriptionSync";
 import { useToast } from "./useToast";
 import { computeAllowanceHealth } from "../components/SubscriptionStatusBadge";
 import { formatDateTime } from "../utils/format";
+import { friendlyError } from "../utils/errors";
 
 interface UseSubscriptionCardStateOptions {
   subscription: Subscription;
@@ -78,6 +80,8 @@ export function useSubscriptionCardState({
   const [trialEndTimestamp, setTrialEndTimestamp] = useState<number | null>(null);
   const [scheduledResumeAt, setScheduledResumeAt] = useState<number | null>(null);
   const [cancelLoading, setCancelLoading] = useState(false);
+  const [skipLoading, setSkipLoading] = useState(false);
+  const skipSubmittingRef = useRef(false);
   const [cancelStatus, setCancelStatus] = useState("");
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [subHealth, setSubHealth] = useState<SubscriptionHealth | null>(null);
@@ -161,6 +165,26 @@ export function useSubscriptionCardState({
     }
   };
 
+  const handleSkipCharge = async (): Promise<boolean> => {
+    if (skipSubmittingRef.current) return false;
+    skipSubmittingRef.current = true;
+    setSkipLoading(true);
+    try {
+      const xdr = await buildSkipNextChargeTx(userKey);
+      const hash = await onSign(xdr);
+      addToast("Next charge skipped.", "success", hash);
+      onRefresh();
+      return true;
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      addToast(`Error: ${friendlyError(message)}`, "error");
+      return false;
+    } finally {
+      skipSubmittingRef.current = false;
+      setSkipLoading(false);
+    }
+  };
+
   const handlePause = async (expirySeconds: number | null): Promise<boolean> => {
     if (pauseSubmittingRef.current) return false;
     pauseSubmittingRef.current = true;
@@ -229,6 +253,7 @@ export function useSubscriptionCardState({
     isInTrial: trialEndTimestamp !== null && trialEndTimestamp > Math.floor(Date.now() / 1000),
     scheduledResumeAt,
     cancelLoading,
+    skipLoading,
     cancelStatus,
     cancelError,
     pauseTx,
@@ -241,6 +266,7 @@ export function useSubscriptionCardState({
     healthUnhealthy,
     healthBlocksActions: subHealth != null && !isSubscriptionHealthy(subHealth),
     handleCancel,
+    handleSkipCharge,
     handlePause,
     handleResume,
     handleHealthChange,

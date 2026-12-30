@@ -21,6 +21,7 @@ import { debounce } from "../utils/debounce";
 import { friendlyError } from "../utils/errors";
 import { SECONDS_PER_DAY, SECONDS_PER_WEEK, SECONDS_PER_MONTH } from "../constants";
 import CopyButton from "./CopyButton";
+import MerchantRowActions from "./MerchantRowActions";
 import ConfirmModal from "./ConfirmModal";
 import { useVirtualList } from "../hooks/useVirtualList";
 
@@ -473,6 +474,12 @@ export default function MerchantSubscriberTable({
                           {(!walletMatchesRow || preview <= 0n) && !isRefunded && (
                             <span className="mst-refund-hint text-error">{refundHint}</span>
                           )}
+                          <MerchantRowActions
+                            subscriber={sub.subscriber}
+                            merchantKey={merchantKey}
+                            onSign={onSign}
+                            disabled={isPaused || !walletMatchesRow || isRefunded}
+                          />
                         </>
                       )}
                     </td>
