@@ -20,6 +20,7 @@ import RevenueSparkline from "./RevenueSparkline";
 import EventFeed from "./EventFeed";
 import SubscriptionExport from "./SubscriptionExport";
 import RevenueExport from "./RevenueExport";
+import MerchantSettingsPanel from "./MerchantSettingsPanel";
 import { MerchantSubscriberSkeleton } from "./Skeleton";
 import ErrorRecovery from "./ErrorRecovery";
 import LastUpdated from "./LastUpdated";
@@ -177,6 +178,8 @@ export default function MerchantDashboard({
       </div>
 
       <RevenueExport merchantKey={merchantKey} totalRevenue={revenue} />
+
+      <MerchantSettingsPanel merchantKey={merchantKey} onSign={onSign} disabled={isPaused} />
 
       {error && <ErrorRecovery error={error} />}
 
