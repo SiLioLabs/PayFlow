@@ -12,6 +12,7 @@ Explain what changed and why. Link the relevant issue (for example, `Fixes #1512
 
 ## Local checklist
 
+- [ ] `npm run check:all` passes (paste the summary in Test evidence)
 - [ ] `cargo test` or `npm run backend:test` passes (contract changes)
 - [ ] `npm run typecheck` passes (frontend changes)
 - [ ] `npm run lint` passes (frontend changes)
@@ -28,4 +29,7 @@ List the issue acceptance criteria and confirm each is met.
 
 ## Test evidence
 
-Add commands run and relevant results.
+Add commands run and relevant results. The recommended final command is
+`npm run check:all`. For a focused iteration, you can use
+`npm run check:all -- --quick` or `npm run check:all -- --only frontend,docs`,
+but run the full suite before opening the PR.

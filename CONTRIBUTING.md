@@ -130,7 +130,19 @@ See [`scripts/README.md`](scripts/README.md) and [`docs/ONBOARDING.md`](docs/ONB
 
 ## Local checks
 
-There are no automated pipelines in this repository. Run the checks listed in [`docs/development/LOCAL-CHECKS.md`](docs/development/LOCAL-CHECKS.md) (`cargo test`, `npm run typecheck`, `npm run lint`, …) before opening a PR.
+There are no automated pipelines in this repository. Run the complete local
+check suite before opening a PR:
+
+```bash
+npm run check:all
+```
+
+The command prints one summary line per area and exits non-zero if any step
+fails. During iteration, `npm run check:all -- --quick` skips the slow contract
+tests and WASM build, while `npm run check:all -- --only frontend,docs` limits
+the run to selected areas. Use the full command for the final check and paste
+its summary into the PR description. The individual commands and common
+prerequisites are listed in [`docs/development/LOCAL-CHECKS.md`](docs/development/LOCAL-CHECKS.md).
 
 ---
 
@@ -307,6 +319,7 @@ Prefix incompatible contract changes with `**BREAKING**`. Include the affected p
 
 Before opening a PR, confirm:
 
+- [ ] `npm run check:all` passes and its summary is included below
 - [ ] `cargo test` passes (contract changes)
 - [ ] `npm run lint` passes with no errors (frontend changes)
 - [ ] `npm run build` passes (frontend changes)

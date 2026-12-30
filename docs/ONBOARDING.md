@@ -392,6 +392,27 @@ Cross-check [`docs/CONTRIBUTING-CONTRACT.md`](CONTRIBUTING-CONTRACT.md) — it h
 - **How you validated it** — which commands you ran and that they passed (`cargo test`, `npm run test`, `npm run lint`, etc.).
 - Anything a reviewer should pay special attention to (e.g., "I changed a storage key layout — flagging for extra review").
 
+### Run the complete check suite
+
+This repository has no hosted CI, so the final local check is the source of
+truth for a PR. From the repository root, run:
+
+```bash
+npm run check:all
+```
+
+It runs the contract, frontend, scripts, and documentation checks and prints a
+summary that can be pasted into the PR. For a faster feedback loop, use
+`npm run check:all -- --quick` to skip slow contract tests and the WASM build,
+or `npm run check:all -- --only frontend,docs` to run selected areas. These
+focused modes do not replace the full run before submission.
+
+If a step fails, read the final lines printed for that step and check the
+prerequisites in [`docs/development/LOCAL-CHECKS.md`](development/LOCAL-CHECKS.md).
+Common causes are missing Rust targets, dependencies not installed in
+`frontend/` or `scripts/`, and a stale documentation link. Fix the first
+reported cause, then run the same command again.
+
 ### How the review process works
 
 1. Open the PR against `master` on the upstream repository (not your fork's `master`).
