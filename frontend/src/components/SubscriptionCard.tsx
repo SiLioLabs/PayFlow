@@ -191,9 +191,11 @@ export default function SubscriptionCard({
         pauseUntilPending={cardState.pauseUntilTx.state === "pending"}
         resumePending={cardState.resumeTx.state === "pending"}
         cancelLoading={cardState.cancelLoading}
+        skipLoading={cardState.skipLoading}
         onPause={cardState.handlePause}
         onResume={cardState.handleResume}
         onCancel={cardState.handleCancel}
+        onSkipCharge={cardState.handleSkipCharge}
         onTransfer={() => setShowTransferModal(true)}
       />
 

@@ -304,6 +304,11 @@ export async function buildSubscribeTx(
   ]);
 }
 
+/** `skip_next_charge(user)`: skips exactly one upcoming billing cycle without pausing. */
+export async function buildSkipNextChargeTx(user: string): Promise<string> {
+  return buildTx(user, "skip_next_charge", [addressVal(user)]);
+}
+
 export async function buildCancelTx(user: string): Promise<string> {
   return buildTx(user, "cancel", [addressVal(user)]);
 }

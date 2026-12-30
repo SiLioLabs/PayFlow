@@ -541,3 +541,24 @@ describe("calculateProratedRefund", () => {
     );
   });
 });
+
+// ── buildSkipNextChargeTx ─────────────────────────────────────────────────────
+
+describe("buildSkipNextChargeTx", () => {
+  it("calls skip_next_charge with the subscriber's address, built from the subscriber account", async () => {
+    simulateTransactionMock().mockResolvedValue({ result: {} });
+
+    const result = await stellar.buildSkipNextChargeTx(USER_A);
+
+    expect(result).toBe("signed-xdr-stub");
+    expect(getAccountMock()).toHaveBeenCalledWith(USER_A);
+    const [method, arg0] = callSpy.mock.calls[0];
+    expect(method).toBe("skip_next_charge");
+    expect((arg0 as any).toXDR("base64")).toBe(addressVal(USER_A).toXDR("base64"));
+  });
+
+  it("rejects when simulation fails instead of swallowing the error", async () => {
+    simulateTransactionMock().mockResolvedValue({ error: "skip_next_charge: nothing to skip" });
+    await expect(stellar.buildSkipNextChargeTx(USER_A)).rejects.toThrow("nothing to skip");
+  });
+});

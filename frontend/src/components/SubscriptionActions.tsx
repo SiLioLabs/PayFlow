@@ -5,6 +5,7 @@ import { friendlyError } from "../utils/errors";
 import {
   CancelSubscriptionDialog,
   PauseSubscriptionDialog,
+  SkipChargeDialog,
 } from "./SubscriptionActionDialogs";
 
 interface SubscriptionActionsProps {
@@ -15,9 +16,12 @@ interface SubscriptionActionsProps {
   pauseUntilPending: boolean;
   resumePending: boolean;
   cancelLoading: boolean;
+  skipLoading?: boolean;
   onPause: (expirySeconds: number | null) => Promise<boolean>;
   onResume: () => void;
   onCancel: () => Promise<boolean>;
+  /** Skip exactly one upcoming billing cycle. Omit to hide the action. */
+  onSkipCharge?: () => Promise<boolean>;
   onTransfer: () => void;
 }
 
@@ -29,13 +33,17 @@ export default function SubscriptionActions({
   pauseUntilPending,
   resumePending,
   cancelLoading,
+  skipLoading = false,
   onPause,
   onResume,
   onCancel,
+  onSkipCharge,
   onTransfer,
 }: SubscriptionActionsProps) {
   const [showPauseConfirm, setShowPauseConfirm] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [showSkipConfirm, setShowSkipConfirm] = useState(false);
+  const skipDialogRef = useRef<HTMLDivElement>(null);
   const [pauseMode, setPauseMode] = useState<"indefinite" | "until">("indefinite");
   const [pauseUntilInput, setPauseUntilInput] = useState("");
   const [pauseValidationError, setPauseValidationError] = useState<string | null>(null);
@@ -80,6 +88,7 @@ export default function SubscriptionActions({
 
   useFocusTrap(pauseDialogRef, showPauseConfirm, closePauseDialog);
   useFocusTrap(cancelDialogRef, showCancelConfirm, closeCancelDialog);
+  useFocusTrap(skipDialogRef, showSkipConfirm, () => setShowSkipConfirm(false));
 
   const handlePauseConfirm = async () => {
     let expirySeconds: number | null = null;
@@ -99,6 +108,10 @@ export default function SubscriptionActions({
     if (await onPause(expirySeconds)) closePauseDialog();
   };
 
+  const handleSkipConfirm = async () => {
+    if (onSkipCharge && (await onSkipCharge())) setShowSkipConfirm(false);
+  };
+
   const handleCancelConfirm = async () => {
     if (await onCancel()) closeCancelDialog();
   };
@@ -116,6 +129,15 @@ export default function SubscriptionActions({
             >
               Pause
             </button>
+            {onSkipCharge && (
+              <button
+                onClick={() => setShowSkipConfirm(true)}
+                className="btn-secondary skip-btn"
+                aria-label="Skip next charge"
+              >
+                Skip
+              </button>
+            )}
             <button
               onClick={(event) => openCancelDialog(event.currentTarget)}
               className="btn-danger cancel-btn"
@@ -174,6 +196,14 @@ export default function SubscriptionActions({
           loading={cancelLoading}
           onClose={closeCancelDialog}
           onConfirm={handleCancelConfirm}
+        />
+      )}
+      {showSkipConfirm && (
+        <SkipChargeDialog
+          dialogRef={skipDialogRef}
+          loading={skipLoading}
+          onClose={() => setShowSkipConfirm(false)}
+          onConfirm={handleSkipConfirm}
         />
       )}
     </>
