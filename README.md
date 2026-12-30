@@ -288,6 +288,9 @@ See [`docs/ONBOARDING.md`](docs/ONBOARDING.md) for a contributor walkthrough and
 | [`SECURITY.md`](SECURITY.md) | Vulnerability disclosure policy |
 | [`docs/TESTING.md`](docs/TESTING.md) | Running contract/frontend/scripts tests |
 | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Deploy pipeline and health gates |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Contribution workflow and local checks |
+| [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | Community standards and confidential conduct reports |
+| [`SUPPORT.md`](SUPPORT.md) | Questions, bug reports, feature requests, and security routing |
 | [`docs/MAINNET-DEPLOYMENT.md`](docs/MAINNET-DEPLOYMENT.md) | Mainnet go-live checklist |
 | [`docs/REFERRALS.md`](docs/REFERRALS.md) | Referral system (canonical guide) |
 | [`docs/DAILY-LIMITS.md`](docs/DAILY-LIMITS.md) | Daily spending limits for pay-per-use |

@@ -2,6 +2,9 @@
 
 Thank you for considering a contribution to PayFlow. This document covers everything you need to know to get your changes merged cleanly.
 
+Please read the [Code of Conduct](CODE_OF_CONDUCT.md) before participating.
+For questions, bug reports, and security reports, see [SUPPORT.md](SUPPORT.md).
+
 > **New to the project?** If this is your first contribution, start with [`docs/ONBOARDING.md`](docs/ONBOARDING.md) — a step-by-step walkthrough from environment setup to your first merged PR. Backend/keeper contributors: see [§2.5 Backend / scripts path](docs/ONBOARDING.md#25-backend--scripts-path-keeper--indexer). Come back here as the reference once you're up and running.
 
 ---
