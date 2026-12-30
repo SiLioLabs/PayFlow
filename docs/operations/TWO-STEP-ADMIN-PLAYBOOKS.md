@@ -204,7 +204,7 @@ tsx rotate-fee-collector.ts --new-collector <NEW_COLLECTOR>
 
 During upgrade ceremonies, keepers should be **stopped or paused** before `commit_upgrade` and restarted only after `contract_health_check` and optional `migrate()` succeed. Fee rotation does not require a keeper halt unless you also change BPS during high traffic (charges use live fee config at commit time).
 
-See [`KEEPER.md`](../KEEPER.md) and [`MAINNET-DEPLOYMENT.md`](../MAINNET-DEPLOYMENT.md#rollback--upgrade).
+See [`KEEPER.md`](../KEEPER.md) and [`MAINNET-DEPLOYMENT.md`](../MAINNET-DEPLOYMENT.md).
 
 ---
 

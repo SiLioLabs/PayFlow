@@ -219,7 +219,7 @@ This document tracks the public contract surface in [contract/src/lib.rs](../con
     - [get\_charge\_history](#get_charge_history)
     - [get\_charge\_history\_count](#get_charge_history_count)
     - [get\_charge\_history\_page](#get_charge_history_page)
-    - [get\_charge\_history\_ttl](#get_charge_history_ttl)
+    - get\_charge\_history\_ttl
     - [clear\_charge\_history](#clear_charge_history)
     - [prune\_charge\_history](#prune_charge_history)
     - [get\_protocol\_stats](#get_protocol_stats)
@@ -325,7 +325,7 @@ This document tracks the public contract surface in [contract/src/lib.rs](../con
   - [contract\_health\_check](#contract_health_check)
   - [clear\_charge\_history](#clear_charge_history)
   - [prune\_charge\_history](#clear_charge_history)
-  - [get\_charge\_history\_ttl](#get_charge_history_ttl)
+  - get\_charge\_history\_ttl
   - [get\_charge\_history\_page](#get_charge_history_page)
   - [transfer\_subscription](#transfer_subscription)
   - [validate\_subscription](#validate_subscription)
@@ -7006,7 +7006,7 @@ None.
 
 **Description**
 
-Operational gate: [`MAINNET-DEPLOYMENT.md`](./MAINNET-DEPLOYMENT.md#1-fee-bounds).
+Operational gate: [`MAINNET-DEPLOYMENT.md`](./MAINNET-DEPLOYMENT.md).
 
 **Errors**
 
@@ -9078,7 +9078,7 @@ Equivalently, on-chain: `offset = max(0, total - 5)`, `limit = 5`. If `total = 1
 
 _Example 3 — offset beyond the record count (returns empty, not an error):_
 
-For a subscriber with only 1 recorded charge, `offset=5 >= len(1)` so this returns `[]`. This mirrors the covering test [`test_get_charge_history_page_offset_beyond_length`](../contract/src/test.rs).
+For a subscriber with only 1 recorded charge, `offset=5 >= len(1)` so this returns `[]`. This mirrors the covering test `test_get_charge_history_page_offset_beyond_length`.
 
 **Offset / limit reference table** (history has 11 entries, `c4`..`c14`, oldest → newest):
 
@@ -9174,32 +9174,6 @@ soroban contract invoke --id <CONTRACT_ID> --network testnet -- \
   get_charge_history_page --user <USER_ADDRESS> --offset 5 --limit 2
 ```
 
-### `get_charge_history_ttl`
-
-> Summary: Returns ChargeHistory TTL in ledgers in test/testutils builds. On-chain always returns `0` because `get_ttl()` is unavailable; `0` also means the entry is absent in test builds. Not a live production TTL.
-
-**Signature**
-
-```rust
-pub fn get_charge_history_ttl(env: Env, user: Address) -> u32;
-```
-repair_subscription(env: Env, user: Address) -> u32
-```
-
-**Auth:** Contract admin only (`require_admin`).
-
-**Returns:** Count of fixed inconsistencies (also emitted in the `subscription_repaired` event).
-
-**Event emitted**
-
-| Event name              | Topic                                     | Data                         |
-| ----------------------- | ----------------------------------------- | ---------------------------- |
-| `subscription_repaired` | `("subscription_repaired", user_address)` | `fixed_inconsistencies: u32` |
-
-**Frontend authorization:** The repair button is enabled only when the connected Freighter wallet matches the on-chain admin returned by `get_admin`.
-
----
-
 ### Supplemental entrypoints
 
 The following contract methods are smaller configuration, lookup, maintenance, or compatibility entrypoints. They are listed here explicitly so every public entrypoint is represented in the reference.
@@ -9256,12 +9230,6 @@ The following contract methods are smaller configuration, lookup, maintenance, o
 
 ---
 
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `user` | `Address` | — |
-
 ### `subscribe_additional_with_params`
 
 > Summary: Creates an additional subscription with the same optional settings as `subscribe_with_params`, including its own referrer, terms and label.
@@ -9278,33 +9246,6 @@ deactivates only that subscription ID. `get_subscription_terms_by_id` and
 `get_subscription_metadata_by_id` read these options. Errors match
 `subscribe_with_params`, including `InvalidEndCondition` and
 `MetadataLabelTooLong`.
-
-### `get_subscription_by_id`
-**Returns**
-
-In **test/testutils** builds, the persistent TTL of `ChargeHistory(user)`, or `0` if the key is absent. **On-chain / production always returns `0`** because Soroban does not expose `get_ttl()` outside tests. Do not treat the production value as a live remaining-TTL measurement, and do not treat `0` as “history expired”.
-
-**Authorization**
-
-- None. Any account may call this entry point.
-
-**Description**
-
-See the summary above.
-
-**Errors**
-
-None.
-
-**Events**
-
-None.
-
-**Example**
-
-```bash
-soroban contract invoke --id <CONTRACT_ID> --network testnet -- get_charge_history_ttl --user <USER_ADDRESS>
-```
 
 ### `clear_charge_history`
 
@@ -9570,7 +9511,7 @@ Read-only snapshot of protocol health. Safe at any time: **no auth, no storage w
 
 **Success behavior:** builds the struct; does not panic on the normal path. `is_healthy` is true only when the contract is not paused and token and admin are set. Instance TTL is not part of that decision.
 
-**Operational notes.** The deep monitor alerts when maintenance age is missing or exceeds 17,280 ledgers. Shallow monitoring probes the schema version and active count. See [deployment health checks](./MAINNET-DEPLOYMENT.md#3-health).
+**Operational notes.** The deep monitor alerts when maintenance age is missing or exceeds 17,280 ledgers. Shallow monitoring probes the schema version and active count. See [deployment health checks](./MAINNET-DEPLOYMENT.md).
 
 **Errors**
 

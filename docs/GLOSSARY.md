@@ -126,7 +126,7 @@ Source: `contract/src/migration.rs`, [`ARCHITECTURE.md`](./ARCHITECTURE.md#stora
 
 On-chain diagnostic via `contract_health_check()` returning [`HealthReport`](#healthreport). Aggregates protocol-level flags (`contract_paused`, token/admin configured, `schema_version`, volume utilization). **`is_healthy`** is `true` when the contract is unpaused and both token and admin are configured. This is **not** the keeper HTTP `/health` endpoint and **not** per-user [`SubscriptionHealth`](#subscriptionhealth).
 
-Source: [`API.md`](./API.md#contract_health_check), [`MAINNET-DEPLOYMENT.md`](./MAINNET-DEPLOYMENT.md#3-health).
+Source: [`API.md`](./API.md), [`MAINNET-DEPLOYMENT.md`](./MAINNET-DEPLOYMENT.md).
 
 ## D
 
@@ -210,7 +210,7 @@ Source: [`API.md`](./API.md), [`SUBSCRIBER-LIFECYCLE.md`](./SUBSCRIBER-LIFECYCLE
 
 Admin-configured minimum and maximum fee rates (`MinFeeBps` and `MaxFeeBps`). The bounds are checked when set and again when a proposed fee is committed; violations are errors 34 and 35.
 
-Source: [`MAINNET-DEPLOYMENT.md`](./MAINNET-DEPLOYMENT.md#1-fee-bounds), [`API.md`](./API.md).
+Source: [`MAINNET-DEPLOYMENT.md`](./MAINNET-DEPLOYMENT.md), [`API.md`](./API.md).
 
 See also: [Fee BPS](#fee-bps), [Protocol Fee](#protocol-fee).
 
@@ -240,7 +240,7 @@ Source: `contract/src/grace.rs`, `DataKey::PendingGracePeriod`.
 
 A protocol-wide hourly transfer-volume limit. `GLOBAL_MAX_VOLUME_PER_HOUR` is the default; `set_global_volume_cap()` stores an instance `GlobalVolumeCapOverride`. `get_global_volume_cap()` and `get_global_volume_window()` expose the effective cap and current window. Exceeding the cap raises error 28, a non-positive override raises error 33, and updates emit `global_volume_cap_set`.
 
-Source: [`LIMITS.md`](./LIMITS.md#global-hourly-volume-cap), [`MAINNET-DEPLOYMENT.md`](./MAINNET-DEPLOYMENT.md#2-volume-cap), `contract/src/events.rs`.
+Source: [`LIMITS.md`](./LIMITS.md#global-hourly-volume-cap), [`MAINNET-DEPLOYMENT.md`](./MAINNET-DEPLOYMENT.md), `contract/src/events.rs`.
 
 See also: [`API.md`](./API.md#contractconfig), [`ERROR-CODES.md`](./ERROR-CODES.md).
 
@@ -262,7 +262,7 @@ Off-chain service that persists contract events in the SQLite `events` table for
 
 Source: [`EVENT-MAPPING.md`](../scripts/EVENT-MAPPING.md), [`COMPLIANCE.md`](./COMPLIANCE.md).
 
-See also: [Events](#events), [`EVENT-DRIVEN-GUIDE.md`](./EVENT-DRIVEN-GUIDE.md).
+See also: Events, [`EVENT-DRIVEN-GUIDE.md`](./EVENT-DRIVEN-GUIDE.md).
 
 ## K
 
@@ -340,7 +340,7 @@ Source: [`scripts/rpc-client.ts`](../scripts/rpc-client.ts), [`README.md`](../RE
 
 A caller-supplied uniqueness value passed to pay-per-use / one-time charge flows so that retrying the same request after a network timeout does not double-charge the subscriber.
 
-Source: [`API.md`](./API.md), [`PAY-PER-USE.md`](./PAY-PER-USE.md).
+Source: [`API.md`](./API.md), `PAY-PER-USE.md`.
 
 ## O
 
@@ -358,7 +358,7 @@ Source: [`API.md`](./API.md), [`KEEPER.md`](./KEEPER.md).
 
 A caller-supplied uniqueness value passed to pay-per-use / one-time charge flows so that retrying the same request after a network timeout does not double-charge the subscriber.
 
-Source: [`API.md`](./API.md), [`PAY-PER-USE.md`](./PAY-PER-USE.md).
+Source: [`API.md`](./API.md), `PAY-PER-USE.md`.
 
 ## O
 
@@ -380,7 +380,7 @@ Source: `docs/API.md` (Auth lines), `contract/src/charge_exec.rs`.
 
 A caller-supplied uniqueness value passed to pay-per-use / one-time charge flows so that retrying the same request after a network timeout does not double-charge the subscriber.
 
-Source: [`API.md`](./API.md), [`PAY-PER-USE.md`](./PAY-PER-USE.md).
+Source: [`API.md`](./API.md), `PAY-PER-USE.md`.
 
 ## O
 
@@ -412,7 +412,7 @@ See also: [Auto-Resume](#auto-resume), [`PAUSE-LIFECYCLE.md`](./architecture/PAU
 
 A caller-supplied uniqueness value passed to pay-per-use / one-time charge flows so that retrying the same request after a network timeout does not double-charge the subscriber.
 
-Source: [`API.md`](./API.md), [`PAY-PER-USE.md`](./PAY-PER-USE.md).
+Source: [`API.md`](./API.md), `PAY-PER-USE.md`.
 
 ## O
 
@@ -436,7 +436,7 @@ See also: [`API.md`](./API.md), [`CANCEL-RESULTS.md`](./CANCEL-RESULTS.md).
 
 A caller-supplied uniqueness value passed to pay-per-use / one-time charge flows so that retrying the same request after a network timeout does not double-charge the subscriber.
 
-Source: [`API.md`](./API.md), [`PAY-PER-USE.md`](./PAY-PER-USE.md).
+Source: [`API.md`](./API.md), `PAY-PER-USE.md`.
 
 ## O
 
@@ -460,7 +460,7 @@ See also: [Fee Bounds](#fee-bounds), [Fee Collector](#fee-collector), [Merchant 
 
 A caller-supplied uniqueness value passed to pay-per-use / one-time charge flows so that retrying the same request after a network timeout does not double-charge the subscriber.
 
-Source: [`API.md`](./API.md), [`PAY-PER-USE.md`](./PAY-PER-USE.md).
+Source: [`API.md`](./API.md), `PAY-PER-USE.md`.
 
 ## O
 

@@ -238,4 +238,4 @@ See `contract/src/charge_exec.rs` — the `DryRunSkipOutcome` enum and its
 - [`contract/src/batch.rs`](../../contract/src/batch.rs) — `batch_charge` implementation
 - [`contract/src/charge_exec.rs`](../../contract/src/charge_exec.rs) — shared precheck, `simulate_charge`
 - [`contract/src/lib.rs`](../../contract/src/lib.rs) — `get_batch_charge_estimate` implementation
-- [`contract/src/scenario.rs`](../../contract/src/scenario.rs) — deterministic estimate/live property and divergence whitelist
+- `contract/src/scenario.rs` — deterministic estimate/live property and divergence whitelist

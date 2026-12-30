@@ -79,7 +79,7 @@ with that file, the file is right and this page is a bug.
 [`API.md`](API.md) (per-endpoint signatures and errors) |
 [`ERROR-CODES.md`](ERROR-CODES.md) (`BatchTooLarge` = 20, `InvalidBatchSize` = 29, `GlobalVolumeExceeded` = 28, `InvalidVolumeCap` = 33) |
 [`DEPLOYMENT.md`](DEPLOYMENT.md) (post-deploy gates) |
-[`MAINNET-DEPLOYMENT.md`](MAINNET-DEPLOYMENT.md#2-volume-cap) (volume cap operational checklist) |
+[`MAINNET-DEPLOYMENT.md`](MAINNET-DEPLOYMENT.md) (volume cap operational checklist) |
 [`DAILY-LIMITS.md`](DAILY-LIMITS.md) (per-user `pay_per_use` daily cap - a different topic) |
 [`CHARGE-RESULTS.md`](CHARGE-RESULTS.md) (what a capped batch returns)
 
