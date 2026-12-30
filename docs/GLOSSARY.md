@@ -10,6 +10,16 @@
 
 ## A
 
+### ABI Snapshot
+
+The committed JSON representation of the public FlowPay contract interface at
+`contract/abi/flowpay.abi.json`. The ABI check compares it with a freshly built
+contract and reports added, removed, or changed entries so interface drift is
+reviewed before release.
+
+Source: [`contract/scripts/check-abi.mjs`](../contract/scripts/check-abi.mjs),
+[`API.md`](./API.md).
+
 ### Active Count
 
 The number of subscriptions currently considered active by the contract. It changes when users subscribe and cancel. See the `ActiveCount` storage key and `get_active_count()`.
@@ -158,6 +168,16 @@ Source: [`API.md`](./API.md#dailylimitstatus), [`DAILY-LIMITS.md`](./DAILY-LIMIT
 
 See also: [Daily Limit](#daily-limit), [Daily Limit Window](#daily-limit-window).
 
+### Doc-stripped WASM
+
+The deployable contract artifact produced after `stellar contract build` has
+the embedded Rust documentation fields removed from its contract specification.
+The strip keeps the public interface intact while leaving room under Soroban's
+128 KiB upload limit.
+
+Source: [`contract/scripts/strip-spec-docs.mjs`](../contract/scripts/strip-spec-docs.mjs),
+[`ADR 0005`](./adr/0005-KEEP-CONTRACT-SPEC-DOCS-SHORT.md).
+
 ### Dead-Letter Queue (DLQ)
 
 Off-chain queue (Redis list, SQS, or JSONL file) where keepers place `batch_charge` pages or addresses that exhausted retries. Operators drain transient failures via replay scripts; permanent failures (e.g. `GracePeriodElapsed`) are archived. Not an on-chain contract type.
@@ -292,6 +312,15 @@ The minimum allowed billing interval floor configured by admin. This prevents su
 
 Source: `contract/src/min_interval.rs`, `DataKey::MinInterval`.
 
+### Minimum Payment Amount
+
+The contract-wide floor, in token base units, for recurring subscriptions and
+pay-per-use payments. It defaults to `1` when unset, and an amount below the
+configured floor returns `AmountBelowMinimum`.
+
+Source: [`API.md`](./API.md#get_min_amount), `contract/src/validation.rs`,
+`DataKey::MinAmount`.
+
 ## M
 
 ### Merchant
@@ -309,6 +338,16 @@ Optional per-merchant destination for that merchant's protocol-fee share. If uns
 Source: [`MULTI-TOKEN.md`](./MULTI-TOKEN.md), [`EVENT-MAPPING.md`](../scripts/EVENT-MAPPING.md).
 
 See also: [Fee Collector](#fee-collector), [Protocol Fee](#protocol-fee).
+
+### Merchant Grace Period Override
+
+An optional per-merchant grace duration that replaces the contract-wide grace
+period for that merchant's recurring charges. The value must stay within the
+admin-configured grace bounds. Removing the override restores the contract-wide
+fallback.
+
+Source: [`API.md`](./API.md#set_merchant_grace_period),
+`contract/src/grace.rs`, `DataKey::MerchantGracePeriod(merchant)`.
 
 ### Merchant Frozen
 
@@ -405,6 +444,16 @@ Subscriber-initiated bounded pause: `pause_until(user, expiry)` sets `paused = t
 Source: [`SUBSCRIBER-LIFECYCLE.md`](./SUBSCRIBER-LIFECYCLE.md#bounded-pause--pause_untiluser-expiry), `contract/src/lib.rs`.
 
 See also: [Auto-Resume](#auto-resume), [`PAUSE-LIFECYCLE.md`](./architecture/PAUSE-LIFECYCLE.md).
+
+### Pause Reason
+
+An optional operator-supplied explanation recorded when the contract is paused.
+It is limited to `MAX_PAUSE_REASON_BYTES`, returned by `get_pause_reason()`, and
+included in the `contract_paused` event. Unpausing removes the stored pause
+information.
+
+Source: [`API.md`](./API.md#get_pause_reason), `contract/src/types.rs`,
+`DataKey::ContractPauseInfo`.
 
 ### N
 
@@ -525,6 +574,17 @@ See also: [Subscription Transfer](#subscription-transfer), [Subscription Metadat
 An identifier distinguishing multiple subscriptions belonging to the same subscriber address, allowing a user to hold additional subscriptions alongside their primary subscription.
 
 Source: [`API.md`](./API.md), [`SUBSCRIBER-LIFECYCLE.md`](./SUBSCRIBER-LIFECYCLE.md).
+
+### Subscription by ID
+
+An additional subscription addressed by an owner's address and a positive ID.
+ID `0` remains the legacy primary subscription slot. The by-ID views and
+mutations let one owner keep multiple subscriptions without changing the
+legacy calls.
+
+Source: [`API.md`](./API.md#get_subscription_by_id),
+[`ARCHITECTURE.md`](./ARCHITECTURE.md#concurrent-subscription-storage),
+`DataKey::SubscriptionById(user, id)`.
 
 ### Subscription Metadata
 
