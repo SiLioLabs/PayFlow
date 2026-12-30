@@ -562,3 +562,112 @@ describe("buildSkipNextChargeTx", () => {
     await expect(stellar.buildSkipNextChargeTx(USER_A)).rejects.toThrow("nothing to skip");
   });
 });
+
+// ── referral, label, trial, refund, merchant-settings and admin builders ──────
+
+function b64(v: unknown) {
+  return (v as any).toXDR("base64") as string;
+}
+const u64 = (n: bigint) => nativeToScVal(n, { type: "u64" });
+const i128 = (n: bigint) => nativeToScVal(n, { type: "i128" });
+const u32 = (n: number) => nativeToScVal(n, { type: "u32" });
+
+describe("new contract builders encode the ABI argument order", () => {
+  beforeEach(() => {
+    simulateTransactionMock().mockResolvedValue({ result: {} });
+  });
+
+  async function expectCall(
+    run: () => Promise<string>,
+    method: string,
+    args: unknown[],
+    source: string
+  ) {
+    expect(await run()).toBe("signed-xdr-stub");
+    expect(getAccountMock()).toHaveBeenCalledWith(source);
+    const [name, ...actual] = callSpy.mock.calls[0];
+    expect(name).toBe(method);
+    expect(actual.map(b64)).toEqual(args.map(b64));
+  }
+
+  it("withdraw_referral_rewards(token, referrer) is sourced from the referrer", async () => {
+    await expectCall(
+      () => stellar.buildWithdrawReferralRewardsTx(USER_A, MERCHANT_A),
+      "withdraw_referral_rewards",
+      [addressVal(MERCHANT_A), addressVal(USER_A)],
+      USER_A
+    );
+  });
+
+  it("set_metadata / clear_metadata", async () => {
+    await expectCall(
+      () => stellar.buildSetMetadataTx(USER_A, "Pro plan"),
+      "set_metadata",
+      [addressVal(USER_A), nativeToScVal("Pro plan", { type: "string" })],
+      USER_A
+    );
+    callSpy.mockClear();
+    await expectCall(() => stellar.buildClearMetadataTx(USER_A), "clear_metadata", [addressVal(USER_A)], USER_A);
+  });
+
+  it("extend_trial(user, seconds) is sourced from the merchant", async () => {
+    await expectCall(
+      () => stellar.buildExtendTrialTx(MERCHANT_A, USER_A, 86_400n),
+      "extend_trial",
+      [addressVal(USER_A), u64(86_400n)],
+      MERCHANT_A
+    );
+  });
+
+  it("refund_last_charge(user, merchant) is sourced from the merchant", async () => {
+    await expectCall(
+      () => stellar.buildRefundLastChargeTx(MERCHANT_A, USER_A),
+      "refund_last_charge",
+      [addressVal(USER_A), addressVal(MERCHANT_A)],
+      MERCHANT_A
+    );
+  });
+
+  it("merchant settings", async () => {
+    await expectCall(
+      () => stellar.buildSetMerchantMaxPerUseTx(MERCHANT_A, 5_000_000n),
+      "set_merchant_max_per_use",
+      [addressVal(MERCHANT_A), i128(5_000_000n)],
+      MERCHANT_A
+    );
+    callSpy.mockClear();
+    await expectCall(
+      () => stellar.buildSetMerchantFeeRecipientTx(MERCHANT_A, MERCHANT_B),
+      "set_merchant_fee_recipient",
+      [addressVal(MERCHANT_A), addressVal(MERCHANT_B)],
+      MERCHANT_A
+    );
+  });
+
+  it("pay_per_use_with_nonce(user, amount, nonce)", async () => {
+    await expectCall(
+      () => stellar.buildPayPerUseWithNonceTx(USER_A, 100n, 7n),
+      "pay_per_use_with_nonce",
+      [addressVal(USER_A), i128(100n), u64(7n)],
+      USER_A
+    );
+  });
+
+  it("set_operator encodes None as void and Some as the address", async () => {
+    await expectCall(() => stellar.buildSetOperatorTx(ADMIN, null), "set_operator", [xdr.ScVal.scvVoid()], ADMIN);
+    callSpy.mockClear();
+    await expectCall(() => stellar.buildSetOperatorTx(ADMIN, USER_B), "set_operator", [addressVal(USER_B)], ADMIN);
+  });
+
+  it("admin limit setters use the contract integer widths", async () => {
+    await expectCall(() => stellar.buildSetKeeperTipBpsTx(ADMIN, 250), "set_keeper_tip_bps", [u32(250)], ADMIN);
+    callSpy.mockClear();
+    await expectCall(() => stellar.buildSetMaxBatchSizeTx(ADMIN, 50), "set_max_batch_size", [u32(50)], ADMIN);
+    callSpy.mockClear();
+    await expectCall(() => stellar.buildSetMinIntervalTx(ADMIN, 86_400n), "set_min_interval", [u64(86_400n)], ADMIN);
+    callSpy.mockClear();
+    await expectCall(() => stellar.buildSetMaxPauseSecondsTx(ADMIN, 604_800n), "set_max_pause_seconds", [u64(604_800n)], ADMIN);
+    callSpy.mockClear();
+    await expectCall(() => stellar.buildSetGlobalVolumeCapTx(ADMIN, 10n ** 12n), "set_global_volume_cap", [i128(10n ** 12n)], ADMIN);
+  });
+});

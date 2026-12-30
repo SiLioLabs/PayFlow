@@ -1,11 +1,8 @@
 /**
- * stellar.ts — Re-export barrel for backward compatibility during deprecation period.
+ * stellar.ts — contract transaction builders and read helpers used by the UI.
  *
- * @deprecated This module is deprecated and will be removed in a future release.
- * Please import directly from the modular services:
- * - `services/rpc` for RPC configuration, Server instances, and explorer URLs
- * - `services/builders` for transaction construction functions
- * - `services/reads` for contract read, query, and simulation functions
+ * `services/rpc`, `services/builders` and `services/reads` hold an older split of
+ * the same functionality; components currently import from this module.
  */
 
 import {
@@ -15,6 +12,7 @@ import {
   TransactionBuilder,
   BASE_FEE,
   nativeToScVal,
+  scValToNative,
   Address,
   Account,
   xdr,
@@ -2274,4 +2272,160 @@ export async function buildCancelPendingUpgradeTx(adminPublicKey: string): Promi
  */
 export async function buildCommitUpgradeTx(adminPublicKey: string): Promise<string> {
   return buildTx(adminPublicKey, "commit_upgrade", []);
+}
+
+// ── Referral rewards, labels, trials, refunds, merchant settings and admin setters ──
+//
+// Argument order follows contract/abi/flowpay.abi.json exactly.
+
+const NONE_VAL = (): xdr.ScVal => xdr.ScVal.scvVoid();
+
+/** `withdraw_referral_rewards(token, referrer)`: referrer-signed withdrawal of accrued rewards. */
+export async function buildWithdrawReferralRewardsTx(referrer: string, token: string): Promise<string> {
+  return buildTx(referrer, "withdraw_referral_rewards", [addressVal(token), addressVal(referrer)]);
+}
+
+/** `set_metadata(user, label)`: stores the subscriber's own label (max 64 bytes on-chain). */
+export async function buildSetMetadataTx(user: string, label: string): Promise<string> {
+  return buildTx(user, "set_metadata", [addressVal(user), nativeToScVal(label, { type: "string" })]);
+}
+
+/** `clear_metadata(user)`: removes the subscriber's label. */
+export async function buildClearMetadataTx(user: string): Promise<string> {
+  return buildTx(user, "clear_metadata", [addressVal(user)]);
+}
+
+/**
+ * `extend_trial(user, additional_seconds)`: sourced from `caller` (the merchant);
+ * the contract also requires the subscriber's authorization.
+ */
+export async function buildExtendTrialTx(
+  caller: string,
+  user: string,
+  additionalSeconds: bigint
+): Promise<string> {
+  return buildTx(caller, "extend_trial", [
+    addressVal(user),
+    nativeToScVal(additionalSeconds, { type: "u64" }),
+  ]);
+}
+
+/** `refund_last_charge(user, merchant)`: merchant-initiated refund of the most recent charge. */
+export async function buildRefundLastChargeTx(merchant: string, user: string): Promise<string> {
+  return buildTx(merchant, "refund_last_charge", [addressVal(user), addressVal(merchant)]);
+}
+
+/** `set_merchant_max_per_use(merchant, max_amount)`: per-call pay-per-use cap (stroops). */
+export async function buildSetMerchantMaxPerUseTx(merchant: string, maxAmount: bigint): Promise<string> {
+  return buildTx(merchant, "set_merchant_max_per_use", [
+    addressVal(merchant),
+    nativeToScVal(maxAmount, { type: "i128" }),
+  ]);
+}
+
+/** `set_merchant_fee_recipient(merchant, recipient)`. */
+export async function buildSetMerchantFeeRecipientTx(merchant: string, recipient: string): Promise<string> {
+  return buildTx(merchant, "set_merchant_fee_recipient", [addressVal(merchant), addressVal(recipient)]);
+}
+
+/** `pay_per_use_with_nonce(user, amount, nonce)`: idempotent pay-per-use; a retry reuses the nonce. */
+export async function buildPayPerUseWithNonceTx(user: string, amount: bigint, nonce: bigint): Promise<string> {
+  return buildTx(user, "pay_per_use_with_nonce", [
+    addressVal(user),
+    nativeToScVal(amount, { type: "i128" }),
+    nativeToScVal(nonce, { type: "u64" }),
+  ]);
+}
+
+/** `set_operator(operator)`: admin assigns the emergency operator, or clears it with `null`. */
+export async function buildSetOperatorTx(admin: string, operator: string | null): Promise<string> {
+  return buildTx(admin, "set_operator", [operator === null ? NONE_VAL() : addressVal(operator)]);
+}
+
+/** `set_keeper_tip_bps(bps)`: keeper tip as basis points of the protocol fee. */
+export async function buildSetKeeperTipBpsTx(admin: string, bps: number): Promise<string> {
+  return buildTx(admin, "set_keeper_tip_bps", [nativeToScVal(bps, { type: "u32" })]);
+}
+
+/** `set_max_batch_size(size)`. */
+export async function buildSetMaxBatchSizeTx(admin: string, size: number): Promise<string> {
+  return buildTx(admin, "set_max_batch_size", [nativeToScVal(size, { type: "u32" })]);
+}
+
+/** `set_min_interval(seconds)`. */
+export async function buildSetMinIntervalTx(admin: string, seconds: bigint): Promise<string> {
+  return buildTx(admin, "set_min_interval", [nativeToScVal(seconds, { type: "u64" })]);
+}
+
+/** `set_max_pause_seconds(max_seconds)`. */
+export async function buildSetMaxPauseSecondsTx(admin: string, seconds: bigint): Promise<string> {
+  return buildTx(admin, "set_max_pause_seconds", [nativeToScVal(seconds, { type: "u64" })]);
+}
+
+/** `set_global_volume_cap(new_cap)` in stroops. */
+export async function buildSetGlobalVolumeCapTx(admin: string, cap: bigint): Promise<string> {
+  return buildTx(admin, "set_global_volume_cap", [nativeToScVal(cap, { type: "i128" })]);
+}
+
+/** `get_referral_reward_balance(token, referrer)`; 0 when unreadable. */
+export function getReferralRewardBalance(token: string, referrer: string): Promise<bigint> {
+  return dedupedCall(`getReferralRewardBalance:${token}:${referrer}`, async () => {
+    try {
+      const retval = await simulateContractRead(referrer, "get_referral_reward_balance", [
+        addressVal(token),
+        addressVal(referrer),
+      ]);
+      return retval ? ScValDecoder.decodeI128(retval) : 0n;
+    } catch {
+      return 0n;
+    }
+  });
+}
+
+/** `get_merchant_max_per_use(merchant)`; `null` when unset or unreadable. */
+export function getMerchantMaxPerUse(merchant: string): Promise<bigint | null> {
+  return dedupedCall(`getMerchantMaxPerUse:${merchant}`, async () => {
+    try {
+      const retval = await simulateContractRead(merchant, "get_merchant_max_per_use", [addressVal(merchant)]);
+      return retval ? ScValDecoder.decodeOption(retval, ScValDecoder.decodeI128) : null;
+    } catch {
+      return null;
+    }
+  });
+}
+
+/** `get_merchant_fee_recipient(merchant)`; `null` when unset or unreadable. */
+export function getMerchantFeeRecipient(merchant: string): Promise<string | null> {
+  return dedupedCall(`getMerchantFeeRecipient:${merchant}`, async () => {
+    try {
+      const retval = await simulateContractRead(merchant, "get_merchant_fee_recipient", [addressVal(merchant)]);
+      return retval ? ScValDecoder.decodeOption(retval, ScValDecoder.decodeAddress) : null;
+    } catch {
+      return null;
+    }
+  });
+}
+
+/** `get_operator()`; `null` when no operator is set or the read fails. */
+export function getOperator(sourcePublicKey: string): Promise<string | null> {
+  return dedupedCall(`getOperator:${sourcePublicKey}`, async () => {
+    try {
+      const retval = await simulateContractRead(sourcePublicKey, "get_operator", []);
+      return retval ? ScValDecoder.decodeOption(retval, ScValDecoder.decodeAddress) : null;
+    } catch {
+      return null;
+    }
+  });
+}
+
+/** `get_keeper_tip_bps()`; 0 (tips disabled) when unreadable. */
+export function getKeeperTipBps(sourcePublicKey: string): Promise<number> {
+  return dedupedCall(`getKeeperTipBps:${sourcePublicKey}`, async () => {
+    try {
+      const retval = await simulateContractRead(sourcePublicKey, "get_keeper_tip_bps", []);
+      return retval ? Number(scValToNative(retval)) : 0;
+    } catch {
+      return 0;
+    }
+  });
 }
