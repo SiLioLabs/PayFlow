@@ -14,6 +14,7 @@ For general contribution guidelines (branching, commit style, frontend), see [`C
 - [Benchmarks](#benchmarks)
 - [Event Emission Rules](#event-emission-rules)
 - [Error Variant Guidelines](#error-variant-guidelines)
+- [ABI and Deployable WASM Workflow](#abi-and-deployable-wasm-workflow)
 - [PR Checklist](#pr-checklist)
 
 ---
@@ -364,6 +365,48 @@ This checklist is a summary of the detailed guidance in the sections above. Use 
 
 ---
 
+## ABI and deployable WASM workflow
+
+The contract's public ABI snapshot is [`contract/abi/flowpay.abi.json`](../contract/abi/flowpay.abi.json).
+It records public functions, types, errors, events, and their field or variant
+ordering. Run the check whenever a contract interface changes:
+
+```bash
+# Build the release WASM, strip embedded documentation, and compare the ABI.
+node contract/scripts/check-abi.mjs
+
+# Update the committed snapshot only after reviewing the interface diff.
+node contract/scripts/check-abi.mjs --update
+```
+
+Use `--no-build` when a matching release artifact already exists under
+`target/wasm32v1-none/release/flowpay.wasm`. The check fails when an entry is
+added, removed, or changed, or when the canonical JSON differs. A new public
+function is usually a compatible addition for existing callers. Removing or
+renaming a function, changing a parameter or return type, changing an error
+number or event payload, or reordering enum variants or fields is a breaking
+ABI change and must be called out in the PR and changelog.
+
+`npm run build:wasm` is the deployable build. It runs `stellar contract build`
+and then [`strip-spec-docs.mjs`](../contract/scripts/strip-spec-docs.mjs), which
+removes only embedded rustdoc text from the contract specification. Source
+comments and [`docs/API.md`](API.md) remain the documentation source of truth.
+Run the upload-size guard before deployment:
+
+```bash
+npm run build:wasm
+npm run check:wasm-size
+```
+
+Soroban's upload limit is 128 KiB (131,072 bytes). The size check measures the
+stripped artifact, reports remaining headroom, and fails before deployment when
+the limit is exceeded.
+
+When a contract PR changes the public interface or its build pipeline, include
+the ABI check result and the final stripped WASM size in the PR description.
+
+---
+
 ## PR Checklist
 
 Before opening a pull request against `main`:
@@ -392,6 +435,8 @@ Before opening a pull request against `main`:
 - [ ] New events are added to [`docs/EVENTS.md`](EVENTS.md)
 - [ ] New error codes are added to [`docs/ERROR-CODES.md`](ERROR-CODES.md)
 - [ ] PR description explains what changed, why, and links to the relevant issue
+- [ ] ABI snapshot check passes when the public interface changes
+- [ ] Stripped WASM size is within 128 KiB when the contract build changes
 
 **Local checks**
 
